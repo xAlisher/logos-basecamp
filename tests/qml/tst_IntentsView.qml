@@ -106,7 +106,7 @@ TestCase {
             directory: [],
             history: []
         });
-        verify(!findChild(view, "intents.revokeAll").enabled, "nothing to revoke");
+        verify(!findChild(view, "intents.revokeAll").visible, "no Revoke all when there is nothing to revoke");
         compare(findChild(view, "intents.directory.hint").text, "No installed app provides or uses an intent.");
         compare(findChild(view, "intents.history.hint").text, "Nothing asked yet.");
     }
@@ -140,6 +140,40 @@ TestCase {
         mouseClick(findChild(view, "intents.revokeAllConfirm.confirm"));
         tryVerify(() => !dialog.visible, 3000);
         compare(spy.count, 1);
+    }
+
+    function test_clear_history_asks_first() {
+        const view = makeView();
+        findChild(view, "intents.tabs").currentIndex = 2;
+        waitForRendering(view);
+        const spy = createTemporaryObject(spyComp, testCase, {
+            target: view,
+            signalName: "clearHistoryRequested"
+        });
+        mouseClick(findChild(view, "intents.clearHistory"));
+        const dialog = findChild(view, "intents.clearHistoryConfirm");
+        tryVerify(() => dialog.opened, 3000, "a warning opens");
+        verify(findChild(view, "intents.clearHistoryConfirm.message").text.indexOf("All 2 requests") >= 0);
+        compare(spy.count, 0, "opening the warning clears nothing");
+        mouseClick(findChild(view, "intents.clearHistoryConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+        compare(spy.count, 0, "Cancel keeps the history");
+
+        mouseClick(findChild(view, "intents.clearHistory"));
+        tryVerify(() => dialog.opened, 3000);
+        mouseClick(findChild(view, "intents.clearHistoryConfirm.confirm"));
+        tryVerify(() => !dialog.visible, 3000);
+        compare(spy.count, 1, "Clear clears once");
+    }
+
+    function test_copy_all_feedback_sits_on_its_button() {
+        const view = makeView();
+        findChild(view, "intents.tabs").currentIndex = 2;
+        waitForRendering(view);
+        const writer = findChild(view, "intents.copyAll.writer");
+        const button = findChild(view, "intents.copyAll");
+        compare(writer.parent, button, "the clipboard writer is laid over Copy all");
+        compare(writer.width, button.width);
     }
 
     function test_history_copies_as_plain_lines() {

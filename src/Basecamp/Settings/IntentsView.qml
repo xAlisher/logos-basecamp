@@ -171,7 +171,8 @@ Item {
                         objectName: "intents.revokeAll"
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("Revoke all")
-                        enabled: root.rules.length > 0
+                        // Nothing to revoke: no button, the empty state says why.
+                        visible: root.rules.length > 0
                         onClicked: revokeAllDialog.open()
                     }
 
@@ -304,20 +305,22 @@ Item {
                             objectName: "intents.copyAll"
                             text: copyAll.recentlyCopied ? qsTr("Copied") : qsTr("Copy all")
                             onClicked: copyAll.copy()
+
+                            // Writes the clipboard for "Copy all". Hidden, but
+                            // laid over this button so its "Copied" bubble opens
+                            // here rather than at the top of the page.
+                            LogosCopyButton {
+                                id: copyAll
+                                objectName: "intents.copyAll.writer"
+                                anchors.fill: parent
+                                visible: false
+                                value: root.historyText
+                            }
                         }
                         LogosButton {
                             objectName: "intents.clearHistory"
                             text: qsTr("Clear")
-                            onClicked: root.clearHistoryRequested()
-                        }
-
-                        // Writes the clipboard for "Copy all"; the button above
-                        // shows the feedback, so this one stays out of sight.
-                        LogosCopyButton {
-                            id: copyAll
-                            objectName: "intents.copyAll.writer"
-                            visible: false
-                            value: root.historyText
+                            onClicked: clearHistoryDialog.open()
                         }
                     }
 
@@ -396,6 +399,42 @@ Item {
                 onClicked: {
                     root.revokeAllRequested();
                     revokeAllDialog.close();
+                }
+            }
+        ]
+    }
+
+    LogosWarningDialog {
+        id: clearHistoryDialog
+        objectName: "intents.clearHistoryConfirm"
+
+        preferredWidth: 420
+        title: qsTr("Clear the history?")
+
+        body: LogosText {
+            objectName: "intents.clearHistoryConfirm.message"
+            text: root.history.length === 1 ? qsTr("The one request in the history goes. Remembered choices stay.") : qsTr("All %1 requests in the history go. Remembered choices stay.").arg(root.history.length)
+            color: Theme.palette.textSecondary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.WordWrap
+        }
+
+        leftActions: [
+            LogosButton {
+                objectName: "intents.clearHistoryConfirm.cancel"
+                text: qsTr("Cancel")
+                onClicked: clearHistoryDialog.close()
+            }
+        ]
+
+        rightActions: [
+            LogosButton {
+                objectName: "intents.clearHistoryConfirm.confirm"
+                text: qsTr("Clear")
+                variant: LogosButton.Variant.Primary
+                onClicked: {
+                    root.clearHistoryRequested();
+                    clearHistoryDialog.close();
                 }
             }
         ]

@@ -27,10 +27,10 @@ constexpr int kTabMax = 240;
 constexpr int kTabMin = 72;
 const char* kKeyProp = "_tabKey";
 
-QColor tok(const char* name, const char* fallback)
+// Every token resolves: the theme store falls back to Dark's value itself.
+QColor tok(const char* name)
 {
-    const QColor c = ThemeColours::color(name);
-    return c.isValid() ? c : QColor(QString::fromLatin1(fallback));
+    return ThemeColours::color(name);
 }
 
 QString css(const QColor& c)
@@ -79,13 +79,13 @@ protected:
 // The bar's look, shared by the main window and torn-off windows.
 QString barStyleSheet()
 {
-    const QColor bar = tok("backgroundSecondary", "#262626");
-    const QColor page = tok("background", "#171717");
-    const QColor hover = tok("backgroundTertiary", "#2E2E2E");
-    const QColor text = tok("text", "#FFFFFF");
-    const QColor muted = tok("textSecondary", "#A3A3A3");
-    const QColor border = tok("border", "#333333");
-    const QColor danger = tok("error", "#E5484D");
+    const QColor bar = tok("backgroundSecondary");
+    const QColor page = tok("background");
+    const QColor hover = tok("backgroundTertiary");
+    const QColor text = tok("text");
+    const QColor muted = tok("textSecondary");
+    const QColor border = tok("border");
+    const QColor danger = tok("error");
     return QString(
         "#basecampium\\.bar { background: %1; border-bottom: 1px solid %6; }"
         "QToolButton { background: transparent; border: none; color: %4; font-size: 16px; border-radius: 6px; }"
@@ -301,7 +301,7 @@ public:
     {
         m_bar->setStyleSheet(barStyleSheet());
         QPalette p = palette();
-        p.setColor(QPalette::Window, tok("background", "#171717"));
+        p.setColor(QPalette::Window, tok("background"));
         setPalette(p);
         setAutoFillBackground(true);
     }
@@ -529,13 +529,13 @@ void TabArea::showEvent(QShowEvent* event)
 
 void TabArea::applyTheme()
 {
-    const QColor bar = tok("backgroundSecondary", "#262626");
-    const QColor page = tok("background", "#171717");
-    const QColor hover = tok("backgroundTertiary", "#2E2E2E");
-    const QColor text = tok("text", "#FFFFFF");
-    const QColor muted = tok("textSecondary", "#A3A3A3");
-    const QColor border = tok("border", "#333333");
-    const QColor danger = tok("error", "#E5484D");
+    const QColor bar = tok("backgroundSecondary");
+    const QColor page = tok("background");
+    const QColor hover = tok("backgroundTertiary");
+    const QColor text = tok("text");
+    const QColor muted = tok("textSecondary");
+    const QColor border = tok("border");
+    const QColor danger = tok("error");
 
     m_bar->setStyleSheet(barStyleSheet());
     for (QWidget* w : std::as_const(m_detached))

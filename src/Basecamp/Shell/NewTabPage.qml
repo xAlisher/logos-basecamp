@@ -94,20 +94,6 @@ Rectangle {
         width: Math.min(parent.width - (parent.width < 600 ? 32 : 96), 880)
         spacing: Theme.spacing.xlarge * 2
 
-        // Who made this shell, above the search.
-        Column {
-            objectName: "newTab.brand"
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 2
-            LogosText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Basecampium"
-                font.pixelSize: root.width < 600 ? 32 : 40
-                font.weight: Font.Bold
-                color: Theme.palette.textSecondary
-            }
-        }
-
         LogosSearchBar {
             id: search
             objectName: "newTab.search"

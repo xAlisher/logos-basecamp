@@ -23,6 +23,10 @@
 #include "ShellHostAdapter.h"
 #include "IShellHost.h"
 #include "IShellView.h"
+#include "ShellChoice.h"
+#include <QSettings>
+#include <QMessageBox>
+#include <QFile>
 #include "logos_api.h"
 #include "win_dll_search.h"
 #include <QPluginLoader>
@@ -123,42 +127,124 @@ void Window::setupUi(const LogosBasecamp::HostProfile& hostProfile, IntentsModul
         QFile::exists(embeddedPath)
             ? embeddedPath
             : LogosBasecampPaths::pluginsDirectory() + "/main_ui/main_ui" + pluginExtension;
+    // The default shell ships next to it, in plugins/shells/<name>/. Only a shell
+    // shipped with this host is ever loaded (ShellChoice::startShell).
+    const QString defaultShellPath = LogosBasecampPaths::embeddedPluginsDirectory()
+                                   + "/shells/" + ShellChoice::defaultShell() + "/main_ui" + pluginExtension;
 
-    // main_ui lives in its own plugins/main_ui/ directory, so anything vendored
-    // beside it is invisible to Windows' loader without this. No-op elsewhere;
-    // the reference is intentionally held for the process lifetime.
-    ModuleLib::preloadPluginWithOwnDirSearch(mainUiPluginPath);
+    // Loads one shell plugin; on failure says why and leaves nothing loaded.
+    auto loadShell = [](const QString& path, QString* error) -> IShellView* {
+        // main_ui lives in its own directory, so anything vendored beside it is
+        // invisible to Windows' loader without this. No-op elsewhere; the
+        // reference is intentionally held for the process lifetime.
+        ModuleLib::preloadPluginWithOwnDirSearch(path);
+        auto* loader = new QPluginLoader(path);
+        if (!loader->load()) {
+            *error = QStringLiteral("can't load %1: %2").arg(path, loader->errorString());
+            delete loader;
+            return nullptr;
+        }
+        // A real cast, not QMetaObject::invokeMethod("createWidget"): the string
+        // form is a silent-failure path.
+        auto* view = qobject_cast<IShellView*>(loader->instance());
+        if (!view) {
+            *error = QStringLiteral("%1 does not implement IShellView").arg(path);
+            loader->unload();
+            delete loader;
+            return nullptr;
+        }
+        // All that stands between a stale plugin build and a jump through a
+        // mismatched vtable slot: both sides take IShellHost_abi from the one
+        // copy in app/interfaces/.
+        if (view->hostAbiVersion() != IShellHost_abi) {
+            *error = QStringLiteral("%1 was built against IShellHost ABI %2, host is %3")
+                         .arg(path).arg(view->hostAbiVersion()).arg(IShellHost_abi);
+            loader->unload();
+            delete loader;
+            return nullptr;
+        }
+        return view;  // loader intentionally kept for the process lifetime
+    };
 
-    QPluginLoader loader(mainUiPluginPath);
-    if (!loader.load()) {
-        qFatal("Failed to load the main UI plugin from %s: %s",
-               qUtf8Printable(mainUiPluginPath), qUtf8Printable(loader.errorString()));
+    // Which shell (ShellChoice.h): BASECAMP_SHELL, else the Settings choice,
+    // else the default shell ("Basecamp") when it ships with this host. If it
+    // fails, Basecamp starts Basecamp Legacy and says why instead of stopping.
+    QSettings shellSettings;
+    const bool explicitChoice = !qEnvironmentVariable("BASECAMP_SHELL").isEmpty()
+                                || shellSettings.contains(ShellChoice::settingsKey());
+    const QString chosenShell = ShellChoice::startShell(qEnvironmentVariable("BASECAMP_SHELL"),
+                                                        shellSettings.contains(ShellChoice::settingsKey()),
+                                                        shellSettings.value(ShellChoice::settingsKey()).toString(),
+                                                        QFile::exists(defaultShellPath));
+    QString shellNotice;
+
+    // Safe mode: Shift held at launch, --default-shell or BASECAMP_SAFE_MODE
+    // starts Basecamp Legacy whatever is chosen. The escape hatch must not
+    // depend on the chosen shell working.
+    const bool safeMode = (QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier)
+                          || QCoreApplication::arguments().contains(QStringLiteral("--default-shell"))
+                          || qEnvironmentVariableIsSet("BASECAMP_SAFE_MODE");
+    // Crash at start: the marker is written before the chosen shell loads and
+    // cleared once it has run for a while or the app quits normally. Still
+    // there = it didn't survive: a strike.
+    const QString startingKey = QStringLiteral("BasecampShell/starting");
+    const QString strikesKey = QStringLiteral("BasecampShell/strikes");
+    const bool chosen = !chosenShell.isEmpty();
+    int strikes = 0;
+    if (chosen && shellSettings.value(startingKey).toString() == chosenShell)
+        strikes = shellSettings.value(strikesKey, 0).toInt() + 1;
+    if (chosen && safeMode) {
+        shellNotice = tr("Basecamp started in safe mode with Basecamp Legacy. To stay on it, choose "
+                         "Basecamp Legacy in Settings > Appearance > Shell.");
+    } else if (chosen && strikes >= ShellChoice::strikesToFallBack(explicitChoice)) {
+        shellNotice = tr("Basecamp didn't start properly last time, so it is using Basecamp Legacy. "
+                         "Choose Basecamp in Settings > Appearance > Shell to try again.");
+        shellSettings.remove(startingKey);
+        shellSettings.remove(strikesKey);
+        shellSettings.setValue(ShellChoice::settingsKey(), ShellChoice::legacyValue());
     }
-    QObject* mainUiInstance = loader.instance();
-
-    // A real cast, not QMetaObject::invokeMethod("createWidget"): the string
-    // form is a silent-failure path — change an argument type and both sides
-    // still compile, then miss at runtime.
-    m_shellView = qobject_cast<IShellView*>(mainUiInstance);
+    if (chosen && shellNotice.isEmpty()) {
+        shellSettings.setValue(startingKey, chosenShell);
+        if (strikes > 0)
+            shellSettings.setValue(strikesKey, strikes);
+        else
+            shellSettings.remove(strikesKey);
+        shellSettings.sync();
+        QString why;
+        m_shellView = loadShell(defaultShellPath, &why);
+        if (!m_shellView) {
+            shellNotice = tr("Basecamp couldn't start its shell, so it is using Basecamp Legacy.\n\n%1").arg(why);
+            qWarning().noquote() << "Shell fallback:" << why;
+            shellSettings.remove(startingKey);
+            shellSettings.remove(strikesKey);
+        }
+    }
     if (!m_shellView) {
-        qFatal("main_ui at %s does not implement IShellView",
-               qUtf8Printable(mainUiPluginPath));
-    }
-
-    // All that stands between a stale plugin build and a jump through a
-    // mismatched vtable slot. Both sides take IShellHost_abi from the one copy
-    // in app/interfaces/, so a difference means the plugin was built against a
-    // different revision of that header.
-    if (m_shellView->hostAbiVersion() != IShellHost_abi) {
-        qFatal("main_ui was built against IShellHost ABI %d, host is %d",
-               m_shellView->hostAbiVersion(), IShellHost_abi);
+        QString why;
+        m_shellView = loadShell(mainUiPluginPath, &why);
+        // Basecamp Legacy failing really is a broken install.
+        if (!m_shellView)
+            qFatal("Failed to load the main UI plugin: %s", qUtf8Printable(why));
     }
 
     // Deliberately no "No main UI module found" fallback widget: an error-label
     // widget reads as a working app with an empty window. A missing or
-    // mismatched shell is a broken install, and the qFatal paths above say
-    // which.
+    // mismatched shell is a broken install, and the qFatal path above says so.
     setCentralWidget(m_shellView->createShell(m_hostAdapter));
+    // The chosen shell survived start-up, or the app is quitting normally:
+    // clear the crash marker. Only a crash or a kill leaves it behind.
+    auto clearStartMarker = []() {
+        QSettings s;
+        s.remove(QStringLiteral("BasecampShell/starting"));
+        s.remove(QStringLiteral("BasecampShell/strikes"));
+    };
+    QTimer::singleShot(8000, this, clearStartMarker);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, clearStartMarker);
+    if (!shellNotice.isEmpty()) {
+        QTimer::singleShot(1500, this, [this, shellNotice]() {
+            QMessageBox::warning(this, tr("Shell"), shellNotice);
+        });
+    }
 
     // The launch width is sized for the Package Manager's full table (category
     // sidebar through the Action and Description columns) without horizontal

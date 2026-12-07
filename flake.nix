@@ -236,6 +236,13 @@
             inherit pkgs common src logosDesignSystem;
           };
 
+          # Basecampium: the same shell with a browser-like tab frame, built as
+          # its own shell package (xAlisher/basecamp-experiments).
+          basecampiumShell = import ./nix/main-ui.nix {
+            inherit pkgs common src logosDesignSystem;
+            basecampium = true;
+          };
+
           packageManagerUIPlugin = logosPackageManagerUI;
           appManagerUIPlugin = logosAppManagerUI;
 
@@ -567,6 +574,7 @@
         {
           # Individual outputs.
           main-ui-plugin = mainUIPlugin;
+          basecampium-shell = basecampiumShell;
           package-manager-ui-plugin = packageManagerUIPlugin;
           app-manager-ui-plugin = appManagerUIPlugin;
           app = app;

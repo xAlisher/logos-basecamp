@@ -4,10 +4,13 @@
 # app/interfaces/ alone. logosDesignSystem is the only logos input, and it is
 # QML-only. If this ever needs a logos input that carries CODE, something has
 # leaked across the boundary -- check nix/symbol-gate.nix before adding it.
-{ pkgs, common, src, logosDesignSystem, distributed ? false }:
+# basecampium = true builds Basecampium instead: the same shell with a
+# browser-like tab frame (-DBASECAMPIUM), installed under shell-packages/
+# basecampium/ because it ships as its own shell package, not in the app.
+{ pkgs, common, src, logosDesignSystem, distributed ? false, basecampium ? false }:
 
 pkgs.stdenv.mkDerivation {
-  pname = "${common.pname}-main-ui-plugin";
+  pname = "${common.pname}-${if basecampium then "basecampium-shell" else "main-ui-plugin"}";
   version = common.version;
 
   inherit src;
@@ -40,6 +43,7 @@ pkgs.stdenv.mkDerivation {
       -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
       -DLOGOS_DISTRIBUTED_BUILD=${if distributed then "ON" else "OFF"} \
       -DLOGOS_PORTABLE_BUILD=${if distributed then "ON" else "OFF"} \
+      -DBASECAMPIUM=${if basecampium then "ON" else "OFF"} \
       -DLogosDesignSystem_DIR=${logosDesignSystem}/lib/cmake/LogosDesignSystem
 
     runHook postConfigure
@@ -56,12 +60,13 @@ pkgs.stdenv.mkDerivation {
 
     # plugins/main_ui/, not lib/: the layout app/window.cpp resolves and
     # nix/app.nix's PE import sweep walks.
-    mkdir -p $out/plugins/main_ui
+    _dest=$out/${if basecampium then "shell-packages/basecampium" else "plugins/main_ui"}
+    mkdir -p $_dest
 
     _found=""
     for _ext in dylib dll so; do
       if [ -f "build/main_ui.$_ext" ]; then
-        cp "build/main_ui.$_ext" "$out/plugins/main_ui/"
+        cp "build/main_ui.$_ext" "$_dest/"
         _found="build/main_ui.$_ext"
         break
       fi

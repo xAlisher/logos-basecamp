@@ -6,6 +6,7 @@
 #include "ShortcutBridge.h"
 #include <ThemeManager.h>
 #include "WorkspaceArea.h"
+#include "TabArea.h"
 
 #include <QQuickWidget>
 #include <QQmlEngine>
@@ -25,6 +26,13 @@
 #include <QEvent>
 #include <QtMath>
 #include <QTimer>
+#include <QApplication>
+#include <QHash>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QSettings>
+#include <QUrl>
+#include <QWindow>
 
 namespace {
 constexpr int kAppsStackIndex     = 0;  // WorkspaceArea (QDockWidget-based)
@@ -79,11 +87,20 @@ MainContainer::MainContainer(IShellHost* host, QWidget* parent)
     // Before any QML loads, so the saved theme applies from the first frame.
     m_themeManager = new Logos::ThemeManager(m_host->themesDirectory(), this);
 
+#ifdef BASECAMPIUM
+    // Basecampium is this shell built with a tab frame instead of the sidebar.
+    m_tabsLayout = true;
+#endif
     setupUi();
 
     // Provider lets the bridge scan the front-most dock's shortcuts
     // when Workspace is the current section.
     m_shortcutBridge = new ShortcutBridge(this, m_contentStack, [this]() -> QQuickWidget* {
+        if (m_tabArea) {
+            QWidget* w = m_tabArea->contentFor(m_tabArea->currentKey());
+            if (auto* qw = qobject_cast<QQuickWidget*>(w)) return qw;
+            return w ? w->findChild<QQuickWidget*>() : nullptr;
+        }
         if (!m_workspaceArea) return nullptr;
         if (QQuickWidget* dock = m_workspaceArea->activeDockWidget()) return dock;
         return m_workspaceArea->welcomePageWidget();
@@ -195,6 +212,7 @@ MainContainer::~MainContainer()
 
 void MainContainer::detachFromHost()
 {
+    m_tabsFrozen = true;
     if (!m_host) {
         return;
     }
@@ -299,6 +317,26 @@ void MainContainer::setupUi()
     m_mainLayout->addWidget(m_sidebarWidget);
     m_mainLayout->addWidget(contentArea, 1);
 
+    if (m_tabsLayout) {
+        // Basecampium: the sidebar and content stack stay built (their wiring
+        // is shared) but hidden; the tab frame takes the window.
+        m_mainLayout->setContentsMargins(0, 0, 0, 0);
+        m_sidebarWidget->hide();
+        contentArea->hide();
+        m_newTabWidget = new QQuickWidget(this);
+        m_newTabWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
+        ThemeColours::clearToBackground(m_newTabWidget);
+        m_newTabWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
+        ShellDevQml::load(m_newTabWidget,
+            QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NewTabPage.qml")),
+            [this](QObject* root) {
+                connect(root, SIGNAL(openSystemApp(QString)), this, SLOT(tabOpenSystem(QString)));
+                connect(root, SIGNAL(launchApp(QString)), this, SLOT(tabLaunchApp(QString)));
+            });
+        m_tabArea = new TabArea(m_newTabWidget, this);
+        m_mainLayout->addWidget(m_tabArea, 1);
+    }
+
     // === OVERLAY DIALOGS (QML) ===
     // Child of `this` but deliberately NOT added to m_mainLayout — we
     // want it to float across the whole window, overlapping sidebar +
@@ -352,6 +390,9 @@ void MainContainer::setupUi()
     // As narrow as a phone, as Status's desktop window: the views follow
     // their width, down to the phone layouts of the design system.
     setMinimumSize(360, 480);
+
+    if (m_tabsLayout)
+        setupTabsUi();
 }
 
 void MainContainer::resizeEvent(QResizeEvent* event)
@@ -457,6 +498,15 @@ void MainContainer::onSidebarTooltipRequested(const QString& text, qreal y)
 
 bool MainContainer::eventFilter(QObject* watched, QEvent* event)
 {
+    if (m_tabsLayout && tabsEdgeResize(watched, event))
+        return true;
+    if (m_tabsLayout && event->type() == QEvent::KeyPress) {
+        // Only keys meant for the main window: torn-off windows handle their own.
+        auto* w = qobject_cast<QWidget*>(watched);
+        QWidget* target = w ? w->window() : QApplication::activeWindow();
+        if (target == window() && tabsKey(static_cast<QKeyEvent*>(event)))
+            return true;
+    }
     if (watched == m_contentStack && event->type() == QEvent::Resize
         && m_offlineToast && !m_offlineToast->isHidden()) {
         placeOfflineToast();
@@ -495,6 +545,17 @@ void MainContainer::onSectionIndexChanged(int index)
     const int sectionIndex = index;
 
     qDebug() << "MainContainer: Active section index changed to" << sectionIndex;
+
+    // Basecampium: a section is a tab. Open it, then park the section back on
+    // Workspace so asking for the same one again re-opens it.
+    if (m_tabsLayout) {
+        const QString key = systemTabFor(sectionIndex);
+        if (!key.isEmpty()) {
+            openSystemTab(key);
+            m_host->setCurrentSectionIndex(ShellSection::Workspace);
+        }
+        return;
+    }
 
     //   0 (Workspace)        → WorkspaceArea (QDockWidget-based)
     //   1 (Applications)     → app_manager_ui, loaded on first visit
@@ -550,7 +611,10 @@ void MainContainer::onNavigateToApps()
         return;
     }
 
-    // This is called when an app is loaded and we need to switch to Apps view
+    // This is called when an app is loaded and we need to switch to Apps view.
+    // Basecampium has no such view: the app's tab is already in front.
+    if (m_tabsLayout)
+        return;
     m_host->setCurrentSectionIndex(ShellSection::Workspace);
 }
 
@@ -561,6 +625,18 @@ void MainContainer::onPluginWindowRequested(QWidget* widget, const QString& titl
     // Only where that section exists — a host without it (standalone mode)
     // docks it like any other app.
     SectionPage* page = pageForApp(title);
+    if (m_tabsLayout && widget) {
+        if (page) {
+            // A section app: kept for its system tab, opened if one waits for it.
+            page->widget = widget;
+            const QString key = systemTabFor(page->section);
+            if (m_pendingSystemTab == key)
+                openSystemTab(key);
+            return;
+        }
+        openAppTab(title, widget);
+        return;
+    }
     if (page && !page->widget && offersSection(page->section)) {
         page->widget = widget;
         QWidget* placeholder = m_contentStack->widget(page->stackIndex);
@@ -596,6 +672,20 @@ void MainContainer::onPluginWindowRequested(QWidget* widget, const QString& titl
 
 void MainContainer::onPluginWindowRemoveRequested(QWidget* widget)
 {
+    if (m_tabArea) {
+        if (SectionPage* page = pageForWidget(widget)) {
+            const QString key = systemTabFor(page->section);
+            if (m_tabArea->contentFor(key) == widget)
+                m_tabArea->takeTab(key);
+            page->widget = nullptr;
+        } else {
+            const QString key = m_tabArea->keyFor(widget);
+            if (!key.isEmpty())
+                m_tabArea->takeTab(key);
+        }
+        saveTabs();
+        return;
+    }
     if (SectionPage* page = pageForWidget(widget)) {
         // Removing the page on screen lets the stack show whichever is next;
         // keep the section's page on screen across a reload (Reopen).
@@ -654,6 +744,26 @@ void MainContainer::onAppStopped(QWidget* widget, const QString& name)
     }
     QQuickWidget* panel = makeAppStoppedPanel(name);
 
+    if (m_tabArea) {
+        // The tab keeps its place and shows the stopped panel; a restarted
+        // app's widget replaces it (openAppTab / openSystemTab).
+        SectionPage* page = pageForWidget(widget);
+        const QString key = page ? systemTabFor(page->section) : m_tabArea->keyFor(widget);
+        if (key.isEmpty() || m_tabArea->contentFor(key) != widget) {
+            panel->deleteLater();
+            return;
+        }
+        const QString label = m_host->displayNameFor(name);
+        const QString before = m_tabArea->currentKey();
+        m_tabArea->takeTab(key);
+        widget->hide();
+        panel->setProperty("_stoppedPanel", true);
+        m_tabArea->openContent(key, label.isEmpty() ? name : label, QString(), panel);
+        if (before != key && m_tabArea->hasKey(before))
+            m_tabArea->activate(before);
+        return;
+    }
+
     if (SectionPage* page = pageForWidget(widget)) {
         const int index = m_contentStack->indexOf(widget);
         if (index < 0 || page->stoppedPanel) {
@@ -691,6 +801,19 @@ void MainContainer::onPresentAppRequested(QWidget* widget)
 {
     if (!widget) return;
 
+    if (m_tabArea) {
+        if (SectionPage* page = pageForWidget(widget)) {
+            openSystemTab(systemTabFor(page->section));
+        } else {
+            const QString key = m_tabArea->keyFor(widget);
+            if (!key.isEmpty()) {
+                m_tabArea->activate(key);
+                dropPendingNewTab();
+            }
+        }
+        return;
+    }
+
     // Hoisted into the content stack, not docked, so "to the front" means
     // selecting its section rather than raising a tab.
     if (SectionPage* page = pageForWidget(widget)) {
@@ -707,3 +830,353 @@ void MainContainer::onPresentAppRequested(QWidget* widget)
 }
 
 
+// ── Basecampium: tabs ───────────────────────────────────────────────────────
+
+bool MainContainer::event(QEvent* event)
+{
+#ifndef Q_OS_MAC
+    // Basecampium draws its own bar (tabs + window buttons), so the window
+    // loses its system title bar as soon as we are placed in it. macOS is
+    // already frameless; Basecamp draws the traffic lights there.
+    if (m_tabsLayout && event->type() == QEvent::ParentChange) {
+        QWidget* top = window();
+        if (top && top != this && !(top->windowFlags() & Qt::FramelessWindowHint))
+            top->setWindowFlag(Qt::FramelessWindowHint, true);
+    }
+#endif
+    return QWidget::event(event);
+}
+
+QString MainContainer::systemTabFor(int section) const
+{
+    switch (section) {
+    case ShellSection::AppManager:     return QStringLiteral("sys:applications");
+    case ShellSection::PackageManager: return QStringLiteral("sys:packages");
+    case ShellSection::Settings:       return QStringLiteral("sys:settings");
+    default:                           return QString();
+    }
+}
+
+int MainContainer::sectionForSystemTab(const QString& key) const
+{
+    if (key == QStringLiteral("sys:applications")) return ShellSection::AppManager;
+    if (key == QStringLiteral("sys:packages"))     return ShellSection::PackageManager;
+    if (key == QStringLiteral("sys:settings"))     return ShellSection::Settings;
+    return -1;
+}
+
+void MainContainer::setupTabsUi()
+{
+    connect(m_tabArea, &TabArea::closeRequested, this, &MainContainer::closeTab);
+    connect(m_tabArea, &TabArea::currentKeyChanged, this, [this](const QString& key) {
+        if (!key.isEmpty() && !key.startsWith(QStringLiteral("sys:")) && !TabArea::isNewTabKey(key))
+            m_host->setCurrentVisibleApp(key);
+        if (m_shortcutBridge)
+            m_shortcutBridge->rebindDeferred();
+        saveTabs();
+    });
+    connect(m_tabArea, &TabArea::newTabShown, this, [this]() {
+        if (m_newTabWidget && m_newTabWidget->rootObject()) {
+            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "clearSearch");
+            m_newTabWidget->setFocus();
+            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
+        }
+    });
+
+    // Keys are caught for the whole window in eventFilter (tabsKey): a focused
+    // text field inside an app or Settings would otherwise take Ctrl+W / Ctrl+T
+    // before a QShortcut sees them. The frameless window also resizes from its
+    // edges there.
+    qApp->installEventFilter(this);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() { m_tabsFrozen = true; });
+
+    QTimer::singleShot(0, this, &MainContainer::restoreTabs);
+}
+
+void MainContainer::openSystemTab(const QString& key)
+{
+    static const QHash<QString, std::pair<QString, QString>> meta = {
+        { QStringLiteral("sys:applications"),
+          { tr("App Manager"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/dashboard.svg") } },
+        { QStringLiteral("sys:packages"),
+          { tr("Package Manager"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/module.svg") } },
+        { QStringLiteral("sys:settings"),
+          { tr("Settings"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/settings.svg") } },
+    };
+    if (!meta.contains(key) || !m_tabArea)
+        return;
+    const int section = sectionForSystemTab(key);
+    QWidget* content = nullptr;
+    if (section == ShellSection::Settings) {
+        content = m_contentWidget;
+    } else if (SectionPage* page = pageForSection(section)) {
+        content = page->widget;
+        if (!content) {
+            // The section's app arrives from the host; its tab opens then.
+            m_pendingSystemTab = key;
+            m_host->loadUiModule(page->app);
+            return;
+        }
+    }
+    if (!content)
+        return;
+    if (m_pendingSystemTab == key)
+        m_pendingSystemTab.clear();
+    QWidget* shown = m_tabArea->contentFor(key);
+    if (shown == content) {
+        m_tabArea->activate(key);
+        dropPendingNewTab();
+        return;
+    }
+    if (shown) {
+        // A stopped panel stood in for the app: the restarted app replaces it.
+        m_tabArea->takeTab(key);
+        if (shown->property("_stoppedPanel").toBool())
+            shown->deleteLater();
+    }
+    const auto& [title, icon] = meta.value(key);
+    const QString replace = m_pendingNewTab;
+    m_pendingNewTab.clear();
+    m_tabArea->openContent(key, title, icon, content, replace);
+    if (m_restoreWaiting == key)
+        QTimer::singleShot(0, this, &MainContainer::restoreNext);
+}
+
+void MainContainer::openAppTab(const QString& module, QWidget* widget)
+{
+    QString label = m_host->displayNameFor(module);
+    if (label.isEmpty())
+        label = module;
+    QString icon;
+    const QVariantList apps = m_host->backendObject()->property("launcherApps").toList();
+    for (const QVariant& v : apps) {
+        const QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("name")).toString() != module)
+            continue;
+        icon = row.value(QStringLiteral("iconPath")).toString();
+        if (icon.startsWith(QStringLiteral("file:")))
+            icon = QUrl(icon).toLocalFile();
+        else if (icon.startsWith(QStringLiteral("qrc:")))
+            icon = icon.mid(3);
+        break;
+    }
+    if (QWidget* shown = m_tabArea->contentFor(module); shown && shown != widget) {
+        // A stopped panel stood in for the app: the restarted app replaces it.
+        m_tabArea->takeTab(module);
+        if (shown->property("_stoppedPanel").toBool())
+            shown->deleteLater();
+    }
+    const QString replace = m_tabArea->hasKey(m_pendingNewTab) ? m_pendingNewTab : QString();
+    m_pendingNewTab.clear();
+    m_tabArea->openContent(module, label, icon, widget, replace);
+    if (m_shortcutBridge)
+        m_shortcutBridge->rebindDeferred();
+    if (m_restoreWaiting == module)
+        QTimer::singleShot(0, this, &MainContainer::restoreNext);
+}
+
+void MainContainer::tabOpenSystem(const QString& key)
+{
+    const QString current = m_tabArea->currentKey();
+    m_pendingNewTab = TabArea::isNewTabKey(current) ? current : QString();
+    openSystemTab(key);
+}
+
+void MainContainer::tabLaunchApp(const QString& name)
+{
+    const QString current = m_tabArea->currentKey();
+    m_pendingNewTab = TabArea::isNewTabKey(current) ? current : QString();
+    if (m_tabArea->hasKey(name)) {
+        m_tabArea->activate(name);
+        dropPendingNewTab();
+        return;
+    }
+    QMetaObject::invokeMethod(m_host->backendObject(), "onAppLauncherClicked",
+                              Qt::QueuedConnection, Q_ARG(QString, name));
+}
+
+void MainContainer::dropPendingNewTab()
+{
+    // The app was already open in another tab: the New tab it was picked
+    // from goes, as in a browser switching to an open tab.
+    if (!m_pendingNewTab.isEmpty() && m_tabArea->hasKey(m_pendingNewTab)
+        && m_tabArea->currentKey() != m_pendingNewTab)
+        m_tabArea->takeTab(m_pendingNewTab);
+    m_pendingNewTab.clear();
+}
+
+void MainContainer::closeTab(const QString& key)
+{
+    if (key.isEmpty())
+        return;
+    if (TabArea::isNewTabKey(key)) {
+        m_tabArea->takeTab(key);
+        return;
+    }
+    m_closedKeys.removeAll(key);
+    m_closedKeys.append(key);
+    if (key.startsWith(QStringLiteral("sys:"))) {
+        // The shell's own views are kept for the next open.
+        if (QWidget* content = m_tabArea->takeTab(key)) {
+            content->setParent(this);
+            content->hide();
+        }
+        saveTabs();
+        return;
+    }
+    // An app's tab goes when the host unloads it (onPluginWindowRemoveRequested).
+    m_host->unloadUiModule(key);
+}
+
+void MainContainer::reopenClosedTab()
+{
+    if (m_closedKeys.isEmpty())
+        return;
+    const QString key = m_closedKeys.takeLast();
+    m_pendingNewTab.clear();
+    if (key.startsWith(QStringLiteral("sys:")))
+        openSystemTab(key);
+    else
+        QMetaObject::invokeMethod(m_host->backendObject(), "onAppLauncherClicked",
+                                  Qt::QueuedConnection, Q_ARG(QString, key));
+}
+
+void MainContainer::saveTabs()
+{
+    if (!m_tabArea || m_restoringTabs || m_tabsFrozen || QCoreApplication::closingDown())
+        return;
+    QStringList keep;
+    for (const QString& k : m_tabArea->keys())
+        if (!TabArea::isNewTabKey(k))
+            keep << k;
+    QSettings().setValue(QStringLiteral("BasecampiumShell/tabs"), keep);
+}
+
+void MainContainer::restoreTabs()
+{
+    m_restoreQueue = QSettings().value(QStringLiteral("BasecampiumShell/tabs")).toStringList();
+    // Nothing to restore: start on a New tab.
+    if (m_restoreQueue.isEmpty()) {
+        m_tabArea->addNewTab();
+        return;
+    }
+    m_restoringTabs = true;
+    restoreNext();
+}
+
+void MainContainer::restoreNext()
+{
+    const int gen = ++m_restoreGen;
+    m_restoreWaiting.clear();
+    while (!m_restoreQueue.isEmpty()) {
+        const QString key = m_restoreQueue.takeFirst();
+        if (m_tabArea->hasKey(key))
+            continue;
+        if (key.startsWith(QStringLiteral("sys:"))) {
+            openSystemTab(key);
+            if (m_tabArea->hasKey(key))
+                continue;           // the shell's own view, or an app already loaded
+        } else {
+            QMetaObject::invokeMethod(m_host->backendObject(), "onAppLauncherClicked",
+                                      Qt::QueuedConnection, Q_ARG(QString, key));
+        }
+        // Wait for this tab's widget (openAppTab / openSystemTab call back), or
+        // give up on it after a while: an app may be gone or fail to load.
+        m_restoreWaiting = key;
+        QTimer::singleShot(8000, this, [this, gen]() {
+            if (gen == m_restoreGen && !m_restoreWaiting.isEmpty())
+                restoreNext();
+        });
+        return;
+    }
+    m_restoringTabs = false;
+    if (m_tabArea->keys().isEmpty())
+        m_tabArea->addNewTab();
+    saveTabs();
+}
+
+bool MainContainer::tabsEdgeResize(QObject* watched, QEvent* event)
+{
+    const auto type = event->type();
+    if (type != QEvent::MouseMove && type != QEvent::MouseButtonPress)
+        return false;
+    auto* w = qobject_cast<QWidget*>(watched);
+    QWidget* top = window();
+    if (!w || !top || w->window() != top || top == this)
+        return false;
+    if (top->isMaximized() || top->isFullScreen())
+        return false;
+    auto* me = static_cast<QMouseEvent*>(event);
+    const QPoint p = top->mapFromGlobal(me->globalPosition().toPoint());
+    constexpr int m = 6;
+    Qt::Edges edges;
+    if (p.x() <= m) edges |= Qt::LeftEdge;
+    if (p.x() >= top->width() - m) edges |= Qt::RightEdge;
+    if (p.y() <= m) edges |= Qt::TopEdge;
+    if (p.y() >= top->height() - m) edges |= Qt::BottomEdge;
+
+    if (type == QEvent::MouseMove && me->buttons() == Qt::NoButton) {
+        const int code = int(edges);
+        if (code != m_edgeCursor) {
+            m_edgeCursor = code;
+            if (!edges) {
+                top->unsetCursor();
+            } else if ((edges & (Qt::LeftEdge | Qt::TopEdge)) == (Qt::LeftEdge | Qt::TopEdge)
+                       || (edges & (Qt::RightEdge | Qt::BottomEdge)) == (Qt::RightEdge | Qt::BottomEdge)) {
+                top->setCursor(Qt::SizeFDiagCursor);
+            } else if ((edges & (Qt::RightEdge | Qt::TopEdge)) == (Qt::RightEdge | Qt::TopEdge)
+                       || (edges & (Qt::LeftEdge | Qt::BottomEdge)) == (Qt::LeftEdge | Qt::BottomEdge)) {
+                top->setCursor(Qt::SizeBDiagCursor);
+            } else if (edges & (Qt::LeftEdge | Qt::RightEdge)) {
+                top->setCursor(Qt::SizeHorCursor);
+            } else {
+                top->setCursor(Qt::SizeVerCursor);
+            }
+        }
+        return false;
+    }
+    if (type == QEvent::MouseButtonPress && me->button() == Qt::LeftButton && edges) {
+        if (QWindow* handle = top->windowHandle()) {
+            handle->startSystemResize(edges);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MainContainer::tabsKey(QKeyEvent* e)
+{
+    if (!m_tabArea || !isVisible())
+        return false;
+    const auto mods = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    const int key = e->key();
+    if (key == Qt::Key_F11 && mods == Qt::NoModifier) {
+        QWidget* top = window();
+        if (top->isFullScreen()) top->showNormal(); else top->showFullScreen();
+        return true;
+    }
+    const bool ctrl = mods == Qt::ControlModifier;
+    const bool ctrlShift = mods == (Qt::ControlModifier | Qt::ShiftModifier);
+    if (!ctrl && !ctrlShift)
+        return false;
+    if (e->isAutoRepeat() && (key == Qt::Key_W || key == Qt::Key_T))
+        return true;
+    if (ctrl && key == Qt::Key_T) { m_tabArea->addNewTab(); return true; }
+    if (ctrl && key == Qt::Key_W) { closeTab(m_tabArea->currentKey()); return true; }
+    if (ctrl && (key == Qt::Key_Tab || key == Qt::Key_PageDown)) { m_tabArea->nextTab(1); return true; }
+    if ((ctrlShift && (key == Qt::Key_Backtab || key == Qt::Key_Tab)) || (ctrl && key == Qt::Key_PageUp)) {
+        m_tabArea->nextTab(-1); return true;
+    }
+    if (ctrl && key >= Qt::Key_1 && key <= Qt::Key_8) { m_tabArea->goToTab(key - Qt::Key_1); return true; }
+    if (ctrl && key == Qt::Key_9) { m_tabArea->goToTab(-1); return true; }
+    if (ctrl && key == Qt::Key_K) {
+        if (TabArea::isNewTabKey(m_tabArea->currentKey()) && m_newTabWidget->rootObject())
+            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
+        else
+            m_tabArea->addNewTab();
+        return true;
+    }
+    if (ctrl && key == Qt::Key_Comma) { openSystemTab(QStringLiteral("sys:settings")); return true; }
+    if (ctrlShift && key == Qt::Key_T) { reopenClosedTab(); return true; }
+    return false;
+}

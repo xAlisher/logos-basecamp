@@ -13,6 +13,8 @@ class QTimer;
 namespace Logos { class ThemeManager; }
 class WorkspaceArea;
 class ShortcutBridge;
+class TabArea;
+class QKeyEvent;
 
 // MainContainer — the UI shell. Holds exactly one host-side pointer, an
 // IShellHost*: no LogosAPI*, no QtLogosCore*, no MainUIBackend*. QML reaches
@@ -50,6 +52,8 @@ protected:
     // the sidebar and the content stack, so it can't sit in the HBoxLayout.
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    // Basecampium: drops the system title bar once placed in a window.
+    bool event(QEvent* event) override;
 
 private slots:
     // Called from QML when the combined visibility of the three overlay
@@ -65,6 +69,9 @@ private slots:
     void maskOfflineToast();
     void onStoppedAppReopenRequested(const QString& name);
     void onStoppedAppCloseRequested(const QString& name);
+    // Basecampium: from the New tab page.
+    void tabOpenSystem(const QString& key);
+    void tabLaunchApp(const QString& name);
 
 private:
     void wireSidebar(QObject* sidebarRoot);
@@ -136,5 +143,39 @@ private:
     // Installs and switches themes. Given only to the content view, where
     // Settings → Appearance lives: apps may read the theme, not change it.
     Logos::ThemeManager* m_themeManager = nullptr;
+
+    // ── Basecampium: the same shell with a browser-like tab frame ────────────
+    // On only in the BASECAMPIUM build (a separate main_ui, shipped as its own
+    // shell package): the sidebar and content stack stay built but hidden, and
+    // every app, App Manager, Package Manager and Settings opens as a tab.
+    bool m_tabsLayout = false;
+    TabArea* m_tabArea = nullptr;
+    QQuickWidget* m_newTabWidget = nullptr;
+    QString m_pendingNewTab;      // the New tab an app was picked from
+    QString m_pendingSystemTab;   // a system tab waiting for its app's widget
+    QStringList m_closedKeys;     // for Ctrl+Shift+T
+    bool m_restoringTabs = false;
+    // Set once the app quits or the host detaches: teardown unloads every app,
+    // and saving then would record an empty tab list.
+    bool m_tabsFrozen = false;
+    int m_edgeCursor = 0;
+    void setupTabsUi();
+    void openSystemTab(const QString& key);
+    void openAppTab(const QString& module, QWidget* widget);
+    void dropPendingNewTab();
+    void closeTab(const QString& key);
+    void reopenClosedTab();
+    void saveTabs();
+    void restoreTabs();
+    // Restore asks for one tab at a time: the host keeps a single pending
+    // gated load, so a second request would supersede the first.
+    void restoreNext();
+    QStringList m_restoreQueue;
+    QString m_restoreWaiting;
+    int m_restoreGen = 0;
+    bool tabsEdgeResize(QObject* watched, QEvent* event);
+    bool tabsKey(QKeyEvent* event);
+    QString systemTabFor(int section) const;
+    int sectionForSystemTab(const QString& key) const;
 };
 

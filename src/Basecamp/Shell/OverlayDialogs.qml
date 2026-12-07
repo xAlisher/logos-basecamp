@@ -196,10 +196,13 @@ Item {
         id: linkFailedToast
         objectName: "linkFailedToast"
         parent: root
-        anchors.horizontalCenter: root.horizontalCenter
+        // Bottom right, clear of the content's own controls; full width less
+        // the margins on a phone (#612).
+        anchors.right: root.right
+        anchors.rightMargin: Theme.spacing.large
         anchors.bottom: root.bottom
         anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(root.width - Theme.spacing.large * 2, 480)
+        width: Math.min(root.width - Theme.spacing.large * 2, 400)
         severity: LogosNotice.Error
         title: qsTr("Link could not be opened")
     }
@@ -210,10 +213,13 @@ Item {
         id: intentSwitchedToast
         objectName: "intentSwitchedToast"
         parent: root
-        anchors.horizontalCenter: root.horizontalCenter
+        // Bottom right, clear of the content's own controls; full width less
+        // the margins on a phone (#612).
+        anchors.right: root.right
+        anchors.rightMargin: Theme.spacing.large
         anchors.bottom: root.bottom
         anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(root.width - Theme.spacing.large * 2, 480)
+        width: Math.min(root.width - Theme.spacing.large * 2, 400)
         severity: LogosNotice.Info
         duration: 6000
     }

@@ -54,6 +54,19 @@ private slots:
         QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_b"}), QString());
     }
 
+    void revokeAllDropsEveryRuleAndKeepsHistory()
+    {
+        IntentChoices choices;
+        QCOMPARE(choices.revokeAll(), 0);
+        choices.remember("wallet.send", "chat_ui", "wallet_a");
+        choices.remember("wallet.send", IntentChoices::kAnyApp, "wallet_b");
+        choices.record("chat_ui", "wallet.send", "wallet_a", "chosen");
+        QCOMPARE(choices.revokeAll(), 2);
+        QVERIFY(choices.rules().isEmpty());
+        QCOMPARE(choices.history().size(), 1);
+        QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_a", "wallet_b"}), QString());
+    }
+
     void pruneDropsUninstalledAndUndeclared()
     {
         IntentChoices choices;

@@ -41,6 +41,7 @@ Rectangle {
     signal repositoriesBecameVisible()
     signal openUserDirectoryRequested()
     signal intentRevokeRequested(string intent, string requester)
+    signal intentRevokeAllRequested()
     signal intentHistoryClearRequested()
 
     signal trustedPublisherRemoveRequested(string keyName)
@@ -211,6 +212,7 @@ Rectangle {
                 history:   root.intentHistory
 
                 onRevokeRequested: (intent, requester) => root.intentRevokeRequested(intent, requester)
+                onRevokeAllRequested: root.intentRevokeAllRequested()
                 onClearHistoryRequested: root.intentHistoryClearRequested()
             }
 

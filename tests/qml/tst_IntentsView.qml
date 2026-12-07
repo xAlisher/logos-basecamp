@@ -1,0 +1,159 @@
+import QtQuick
+import QtTest
+
+import Logos.Controls
+import Logos.Theme
+
+// Directory import: see tst_IntentChooserDialog.qml.
+import "../../src/Basecamp/Settings"
+
+// Settings > Intents (#612): three tabs, Revoke all behind a warning, and
+// History copied as plain text.
+TestCase {
+    id: testCase
+    name: "IntentsView"
+    when: windowShown
+    width: 800
+    height: 600
+
+    readonly property var rules: [
+        {
+            intent: "wallet.send",
+            requester: "chat_ui",
+            requesterLabel: "Chat",
+            provider: "wallet_a",
+            providerLabel: "Wallet",
+            createdAt: "2026-12-07T10:00:00Z"
+        },
+        {
+            intent: "addressbook.pick",
+            requester: "*",
+            requesterLabel: "Any app",
+            provider: "address_book_ui",
+            providerLabel: "Address book",
+            createdAt: "2026-12-07T10:05:00Z"
+        }
+    ]
+    readonly property var directory: [
+        {
+            intent: "wallet.send",
+            providers: ["Wallet"],
+            users: ["Chat"]
+        }
+    ]
+    readonly property var history: [
+        {
+            at: "2026-12-07T11:05:00Z",
+            intent: "addressbook.pick",
+            requesterLabel: "Blockchain",
+            providerLabel: "Address book",
+            outcome: "remembered"
+        },
+        {
+            at: "2026-12-07T11:00:00Z",
+            intent: "wallet.send",
+            requesterLabel: "Chat",
+            providerLabel: "",
+            outcome: "cancelled"
+        }
+    ]
+
+    Component {
+        id: viewComp
+        IntentsView {
+            width: testCase.width
+            height: testCase.height
+        }
+    }
+
+    Component {
+        id: spyComp
+        SignalSpy {}
+    }
+
+    function makeView(props) {
+        const view = createTemporaryObject(viewComp, testCase.Window.window.contentItem, Object.assign({
+            rules: testCase.rules,
+            directory: testCase.directory,
+            history: testCase.history
+        }, props || {}));
+        verify(view);
+        waitForRendering(view);
+        return view;
+    }
+
+    function test_three_tabs_and_remembered_first() {
+        const view = makeView();
+        const tabs = findChild(view, "intents.tabs");
+        compare(tabs.count, 3);
+        compare(tabs.currentIndex, 0);
+        verify(findChild(view, "intents.revokeAll").visible, "Remembered choices is the first page");
+        verify(!findChild(view, "intents.copyAll").visible, "History is not shown yet");
+
+        tabs.currentIndex = 1;
+        waitForRendering(view);
+        verify(findChild(view, "intents.directory.copy.wallet.send").visible);
+
+        tabs.currentIndex = 2;
+        waitForRendering(view);
+        verify(findChild(view, "intents.copyAll").visible);
+        verify(findChild(view, "intents.history.copy.1").visible);
+    }
+
+    function test_each_tab_has_its_own_empty_state() {
+        const view = makeView({
+            rules: [],
+            directory: [],
+            history: []
+        });
+        verify(!findChild(view, "intents.revokeAll").enabled, "nothing to revoke");
+        compare(findChild(view, "intents.directory.hint").text, "No installed app provides or uses an intent.");
+        compare(findChild(view, "intents.history.hint").text, "Nothing asked yet.");
+    }
+
+    function test_revoke_all_asks_first_and_cancel_keeps_everything() {
+        const view = makeView();
+        const spy = createTemporaryObject(spyComp, testCase, {
+            target: view,
+            signalName: "revokeAllRequested"
+        });
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000, "a warning opens");
+        verify(findChild(view, "intents.revokeAllConfirm.message").text.indexOf("All 2 remembered") >= 0);
+        compare(spy.count, 0, "opening the warning revokes nothing");
+
+        mouseClick(findChild(view, "intents.revokeAllConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+        compare(spy.count, 0, "Cancel keeps the choices");
+    }
+
+    function test_revoke_all_confirm_asks_once() {
+        const view = makeView();
+        const spy = createTemporaryObject(spyComp, testCase, {
+            target: view,
+            signalName: "revokeAllRequested"
+        });
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        mouseClick(findChild(view, "intents.revokeAllConfirm.confirm"));
+        tryVerify(() => !dialog.visible, 3000);
+        compare(spy.count, 1);
+    }
+
+    function test_history_copies_as_plain_lines() {
+        const view = makeView();
+        const lines = view.historyText.split("\n");
+        compare(lines.length, 2, "one line per request");
+        verify(lines[0].indexOf("Blockchain · addressbook.pick · Address book, by a remembered choice") > 0, lines[0]);
+        verify(lines[1].indexOf("Chat · wallet.send · Cancelled") > 0, lines[1]);
+        compare(findChild(view, "intents.copyAll.writer").value, view.historyText, "Copy all writes exactly that text");
+        verify(findChild(view, "intents.history.copy.0").value === lines[0], "a card copies its own line");
+    }
+
+    function test_directory_card_copies_its_line() {
+        const view = makeView();
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet · Used by Chat");
+    }
+}

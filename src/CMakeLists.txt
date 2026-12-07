@@ -46,6 +46,8 @@ set(SOURCES
     WorkspaceArea.cpp
     ShortcutBridge.h
     ShortcutBridge.cpp
+    TabArea.h
+    TabArea.cpp
     ShellDevQml.h
     ShellDevQml.cpp
     ThemeColours.h
@@ -58,6 +60,13 @@ set(SOURCES
 # PREFIX/SUFFIX block below SHARED produces exactly the artefact names
 # app/window.cpp and the bundler look for.
 add_library(main_ui SHARED ${SOURCES})
+
+# Basecampium: the same shell with a browser-like tab frame (see TabArea). A
+# separate build of this library, shipped as its own shell package.
+option(BASECAMPIUM "Build the Basecampium (tabs) shell" OFF)
+if(BASECAMPIUM)
+    target_compile_definitions(main_ui PRIVATE BASECAMPIUM)
+endif()
 
 # ── QML modules ─────────────────────────────────────────────────────────────
 # QML_FILES/RESOURCES resolve against CMAKE_CURRENT_SOURCE_DIR, and a `../`
@@ -177,6 +186,7 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/AppStoppedPanel.qml
         Basecamp/Shell/AppGridDelegate.qml
         Basecamp/Shell/PackageRowDelegate.qml
+        Basecamp/Shell/NewTabPage.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml
@@ -195,6 +205,8 @@ qt_add_qml_module(basecamp_icons_qml
         Basecamp/Icons/settings.svg
         Basecamp/Icons/tent.png
         Basecamp/Icons/workspace.svg
+        Basecamp/Icons/close.svg
+        Basecamp/Icons/to-tab.svg
 )
 
 

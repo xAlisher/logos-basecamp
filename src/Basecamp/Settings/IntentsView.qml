@@ -121,7 +121,7 @@ Item {
                 wrapMode: Text.Wrap
             }
             Hint {
-                text: qsTr("When an app asks for something another app does, Basecamp asks you " + "which app answers. Here is what you told it to remember, and what " + "was asked.")
+                text: qsTr("When an app asks for something another app does, Basecamp asks you " + "which app answers. Here is what you told it to remember, and what " + "was asked, kept on this device only.")
             }
         }
 
@@ -163,7 +163,9 @@ Item {
 
                     Hint {
                         objectName: "intents.rules.empty"
-                        text: root.rules.length === 0 ? qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use.") : qsTr("Requests that skip the question. Revoke one and Basecamp " + "asks again.")
+                        // Empty state only: the tab name and the page text say the rest.
+                        visible: root.rules.length === 0
+                        text: qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use.")
                     }
                     LogosButton {
                         objectName: "intents.revokeAll"
@@ -228,7 +230,8 @@ Item {
 
                     Hint {
                         objectName: "intents.directory.hint"
-                        text: root.directory.length === 0 ? qsTr("No installed app provides or uses an intent.") : qsTr("Every intent your installed apps provide or use.")
+                        visible: root.directory.length === 0
+                        text: qsTr("No installed app provides or uses an intent.")
                     }
 
                     Repeater {
@@ -287,7 +290,8 @@ Item {
 
                     Hint {
                         objectName: "intents.history.hint"
-                        text: root.history.length === 0 ? qsTr("Nothing asked yet.") : qsTr("Kept on this device only, the last 200 requests at most.")
+                        visible: root.history.length === 0
+                        text: qsTr("Nothing asked yet.")
                     }
 
                     RowLayout {

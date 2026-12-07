@@ -6,9 +6,10 @@ import Logos.Theme
 import Logos.Controls
 import Basecamp.Icons
 
-// Basecampium's New tab: search, then the shell's own apps, a divider and the
-// installed apps. Picking a tile asks the shell to turn the current New tab
-// into that app.
+// Basecamp's home (the New tab): search, Recent apps, all installed apps, and
+// Activity (what happened in this Basecamp) beside them or under them; the
+// shell's own apps sit in a row at the bottom. Picking a tile asks the shell
+// to turn the current New tab into that app.
 Rectangle {
     id: root
 
@@ -84,15 +85,54 @@ Rectangle {
     }
     Component.onCompleted: search.textInput.cursorDelegate = calmCursor
 
-    ColumnLayout {
+    // Home: search, Recent apps, all apps; Activity beside them on a wide
+    // window, under them on a narrow one.
+    readonly property bool wide: width >= 1100
+    readonly property var activity: typeof activityLog !== "undefined" && activityLog ? activityLog.entries : []
+
+    // Recent apps: closed lately (the host's list), then installed lately
+    // (Activity), newest first, installed ones only, at most six.
+    readonly property var recentApps: {
+        const byName = {}
+        for (const a of root.apps) byName[a.name] = a
+        const out = []
+        const seen = {}
+        for (const r of (backend.recentlyClosedApps || [])) {
+            if (byName[r.name] && !seen[r.name]) { out.push(byName[r.name]); seen[r.name] = true }
+        }
+        for (const e of root.activity) {
+            if (e.kind === "installed" && byName[e.app] && !seen[e.app]) { out.push(byName[e.app]); seen[e.app] = true }
+        }
+        return out.slice(0, 6)
+    }
+    function iconOf(app) {
+        for (const a of root.apps) if (a.name === app) return a.iconPath || ""
+        return ""
+    }
+    function ago(ms) {
+        const s = Math.max(0, Math.floor((Date.now() - ms) / 1000))
+        if (s < 60) return qsTr("just now")
+        if (s < 3600) return qsTr("%1 min ago").arg(Math.floor(s / 60))
+        if (s < 86400) return qsTr("%1 h ago").arg(Math.floor(s / 3600))
+        return new Date(ms).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+    }
+
+    RowLayout {
         anchors.top: parent.top
         anchors.topMargin: Math.max(32, parent.height * 0.08)
         anchors.bottom: systemRow.top
         anchors.bottomMargin: Theme.spacing.xlarge
         anchors.horizontalCenter: parent.horizontalCenter
         // A phone-width window keeps a 16 px gutter instead of 48.
-        width: Math.min(parent.width - (parent.width < 600 ? 32 : 96), 880)
+        width: Math.min(parent.width - (parent.width < 600 ? 32 : 96), root.wide ? 1240 : 880)
         spacing: Theme.spacing.xlarge * 2
+
+    ColumnLayout {
+        id: mainColumn
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.maximumWidth: 880
+        spacing: Theme.spacing.xlarge
 
         LogosSearchBar {
             id: search
@@ -103,7 +143,9 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
             // Never narrower than a few tiles: with no apps the grid is empty.
             Layout.preferredWidth: Math.max(grid.width - (root.pitch - root.tileSize), 4 * root.pitch)
-            Layout.maximumWidth: parent.width
+            // Never wider than the window's content area (a phone is narrower
+            // than four tiles).
+            Layout.maximumWidth: root.width - (root.width < 600 ? 32 : 96)
             // As the welcome page's search field (WelcomePage.qml searchFieldHeight).
             Layout.preferredHeight: 54
             Layout.maximumHeight: 54
@@ -114,24 +156,63 @@ Rectangle {
             Keys.onEnterPressed: root.openFirst()
         }
 
-        // Apps scroll inside the space above the system row.
+        // Recent apps, all apps and (narrow) Activity scroll above the system row.
         Flickable {
+            id: scroller
             objectName: "newTab.scroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentHeight: grid.height
+            contentHeight: body.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+        Column {
+            id: body
+            width: scroller.width
+            spacing: Theme.spacing.large
+
+            SectionLabel {
+                objectName: "newTab.recentLabel"
+                x: grid.x
+                visible: recentRow.visible
+                text: qsTr("Recent apps")
+            }
+            Flow {
+                id: recentRow
+                objectName: "newTab.recent"
+                visible: root.query.length === 0 && root.recentApps.length > 0
+                width: grid.width
+                x: grid.x
+                Repeater {
+                    model: recentRow.visible ? root.recentApps : []
+                    delegate: Tile {
+                        required property var modelData
+                        objectName: "newTab.recent." + modelData.name
+                        key: modelData.name
+                        label: modelData.displayName || modelData.name
+                        artwork: modelData.iconPath || ""
+                        fullBleed: modelData.supportsFullBleedIcon === true
+                        loading: (backend.loadingModules || []).indexOf(modelData.name) >= 0
+                        onActivated: root.launchApp(modelData.name)
+                    }
+                }
+            }
+
+            SectionLabel {
+                objectName: "newTab.appsLabel"
+                x: grid.x
+                visible: recentRow.visible && root.shownApps.length > 0
+                text: qsTr("All apps")
+            }
         Flow {
             id: grid
             objectName: "newTab.grid"
             // Whole columns only, centred under the search, so no ragged gap
             // is left on the right.
-            readonly property int columns: Math.max(1, Math.floor(parent.width / root.pitch))
+            readonly property int columns: Math.max(1, Math.floor(body.width / root.pitch))
             width: Math.min(columns, Math.max(1, root.shownApps.length)) * root.pitch
-            x: (parent.width - width) / 2
+            x: (body.width - width) / 2
             spacing: 0
 
             Repeater {
@@ -148,10 +229,11 @@ Rectangle {
                 }
             }
         }
-        }
 
         LogosText {
             visible: root.apps.length === 0 && root.query.length === 0
+            width: body.width
+            horizontalAlignment: Text.AlignHCenter
             text: qsTr("No apps yet. Find some in Applications.")
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
@@ -159,9 +241,135 @@ Rectangle {
 
         LogosText {
             visible: root.query.length > 0 && root.shownApps.length === 0
+            width: body.width
+            horizontalAlignment: Text.AlignHCenter
             text: qsTr("Nothing matches “%1”.").arg(search.text)
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
+        }
+
+            // Narrow window: Activity under the apps.
+            ActivityPanel {
+                objectName: "newTab.activityBelow"
+                visible: !root.wide && root.query.length === 0
+                width: body.width
+                fixedHeight: false
+            }
+        }
+        }
+    }
+
+        // Wide window: Activity beside the apps.
+        ActivityPanel {
+            objectName: "newTab.activitySide"
+            visible: root.wide
+            Layout.preferredWidth: 340
+            Layout.fillHeight: true
+            fixedHeight: true
+        }
+    }
+
+    component SectionLabel: LogosText {
+        font.pixelSize: Theme.typography.secondaryText
+        font.weight: Theme.typography.weightMedium
+        color: Theme.palette.textSecondary
+    }
+
+    // What happened in this Basecamp: installs, updates, removals, apps that
+    // stopped or couldn't open, going offline. Kept on this device.
+    component ActivityPanel: ColumnLayout {
+        id: panel
+        property bool fixedHeight: true
+        spacing: Theme.spacing.small
+
+        RowLayout {
+            Layout.fillWidth: true
+            SectionLabel {
+                Layout.fillWidth: true
+                text: qsTr("Activity")
+            }
+            LogosLink {
+                objectName: panel.objectName + ".clear"
+                visible: root.activity.length > 0
+                text: qsTr("Clear")
+                underline: false
+                onActivated: activityLog.clear()
+                // A 44 px target on touch screens.
+                Layout.minimumHeight: 44
+                Layout.minimumWidth: 44
+            }
+        }
+        LogosText {
+            visible: root.activity.length === 0
+            Layout.fillWidth: true
+            text: qsTr("Nothing yet. Installs, updates and apps that stop show up here.")
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            wrapMode: Text.Wrap
+        }
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: panel.fixedHeight
+            Layout.preferredHeight: panel.fixedHeight ? -1 : contentHeight
+            interactive: panel.fixedHeight
+            clip: true
+            spacing: Theme.spacing.tiny
+            model: root.activity
+            boundsBehavior: Flickable.StopAtBounds
+            delegate: Rectangle {
+                id: entry
+                required property var modelData
+                required property int index
+                objectName: panel.objectName + ".entry." + index
+                width: ListView.view.width
+                implicitHeight: row.implicitHeight + Theme.spacing.small * 2
+                radius: Theme.spacing.radiusSmall
+                color: Theme.palette.backgroundSecondary
+                RowLayout {
+                    id: row
+                    anchors.fill: parent
+                    anchors.margins: Theme.spacing.small
+                    spacing: Theme.spacing.small
+                    LogosTile {
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 32
+                        Layout.alignment: Qt.AlignTop
+                        visible: entry.modelData.app !== ""
+                        label: entry.modelData.app
+                        source: root.iconOf(entry.modelData.app)
+                        fallbackColor: Theme.palette.surfaceRaised
+                        tileSize: 32
+                        interactive: false
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        LogosText {
+                            Layout.fillWidth: true
+                            text: entry.modelData.title
+                            color: entry.modelData.kind === "error" ? Theme.palette.error : Theme.palette.text
+                            font.pixelSize: Theme.typography.primaryText
+                            wrapMode: Text.Wrap
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            visible: (entry.modelData.detail || "") !== ""
+                            text: entry.modelData.detail || ""
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: Theme.typography.secondaryText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                        }
+                        LogosText {
+                            text: root.ago(entry.modelData.time)
+                            color: Theme.palette.textTertiary
+                            font.pixelSize: Theme.typography.secondaryText
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -226,14 +434,6 @@ Rectangle {
                     ToolTip.text: modelData.name
                 }
             }
-        }
-
-        LogosText {
-            objectName: "newTab.credit"
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Shell package made by Alisher")
-            font.pixelSize: Theme.typography.secondaryText
-            color: Theme.palette.textTertiary
         }
     }
 

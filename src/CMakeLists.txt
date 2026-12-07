@@ -53,6 +53,8 @@ set(SOURCES
     ThemeColours.h
     ShellPrefs.h
     ShellPrefs.cpp
+    ActivityLog.h
+    ActivityLog.cpp
     ${BASECAMP_INTERFACES}/ShellChoice.h
     ${BASECAMP_INTERFACES}/IShellHost.h
     ${BASECAMP_INTERFACES}/IShellView.h

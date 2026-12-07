@@ -6,6 +6,7 @@
 #include "ShortcutBridge.h"
 #include <ThemeManager.h>
 #include "ShellPrefs.h"
+#include "ActivityLog.h"
 #include "WorkspaceArea.h"
 #include "TabArea.h"
 
@@ -329,6 +330,9 @@ void MainContainer::setupUi()
         m_newTabWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
         ThemeColours::clearToBackground(m_newTabWidget);
         m_newTabWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
+        // The home page's Activity, kept by the shell from what the host reports.
+        m_newTabWidget->rootContext()->setContextProperty("activityLog",
+            new ActivityLog(m_host->backendObject(), m_newTabWidget));
         ShellDevQml::load(m_newTabWidget,
             QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NewTabPage.qml")),
             [this](QObject* root) {

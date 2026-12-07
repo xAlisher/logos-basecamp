@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class QStackedWidget;
+class QLabel;
 class QToolButton;
 
 // Basecampium's frame: one bar with "+", the tabs, a drag area and the window
@@ -67,10 +68,18 @@ public:
     void nextTab(int delta);
     void goToTab(int index);  // -1 = last
 
+    // Phone-width layout: below this width the strip gives way to the current
+    // tab's title, a bottom bar (New tab · Tabs) and a tab switcher.
+    static constexpr int kCompactWidth = 600;
+    static constexpr int kBottomBarHeight = 60;
+    bool isCompact() const { return m_compact; }
+    void showSwitcher(bool on);
+
 signals:
     void closeRequested(const QString& key);
     void currentKeyChanged(const QString& key);
     void newTabShown();
+    void compactChanged(bool compact);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -83,6 +92,9 @@ private:
     void updateStripWidth();
     void showMenu(int index, const QPoint& globalPos);
     void onCurrentChanged(int index);
+    void setCompact(bool on);
+    void updateCompactBar();
+    void rebuildSwitcher();
 
     QWidget* m_bar = nullptr;
     QToolButton* m_plus = nullptr;
@@ -97,4 +109,12 @@ private:
     QHash<QString, QString> m_titles;       // key -> tab title
     QHash<QString, QString> m_icons;        // key -> icon path
     bool m_watchingWindow = false;
+    bool m_compact = false;
+    bool m_switcherOpen = false;
+    QLabel* m_title = nullptr;              // compact: the current tab's title
+    QWidget* m_bottom = nullptr;            // compact: New tab · Tabs
+    QToolButton* m_newButton = nullptr;
+    QToolButton* m_tabsButton = nullptr;
+    QWidget* m_switcher = nullptr;          // compact: open tabs as cards
+    QWidget* m_switcherGrid = nullptr;
 };

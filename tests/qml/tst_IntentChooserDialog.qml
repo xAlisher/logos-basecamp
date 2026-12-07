@@ -152,6 +152,50 @@ TestCase {
         dlg.destroy();
     }
 
+    // The registry can index an app before its name loads; the chooser then
+    // asks the shell's live lookup instead of showing the module name (#612).
+    function test_a_provider_without_its_name_yet_reads_the_live_name() {
+        var dlg = dialogComp.createObject(testCase);
+        dlg.displayNameLookup = function (name) { return name === "wallet_a" ? "Alpha Wallet" : name; };
+        dlg.openWith({ dispatchId: "d-name", intent: "wallet.send", requesterName: "chat_ui",
+                       providers: [{ moduleName: "wallet_a", displayName: "wallet_a", iconSource: "" }] });
+        waitForRendering(testCase);
+        var name = null;
+        tryVerify(function () {
+            name = deepFind(dlg.contentItem, "intentProviderName_wallet_a");
+            return name !== null;
+        }, 5000, "name realised");
+        compare(name.text, "Alpha Wallet");
+        compare(deepFind(dlg.footerItem, "intentChooserConfirm").text, "Open in Alpha Wallet");
+        dlg.destroy();
+    }
+
+    // A provider and its Details are one card: the selected tint covers both,
+    // and the icon keeps its size whatever the row height (#612).
+    function test_a_provider_and_its_details_are_one_card() {
+        var dlg = dialogComp.createObject(testCase);
+        dlg.detailsLookup = function (name) { return { moduleName: name, version: "1.0.0" }; };
+        dlg.openWith({ dispatchId: "d-card", intent: "wallet.send", requesterName: "chat_ui", providers: testCase.twoProviders });
+        waitForRendering(testCase);
+        var row = null;
+        tryVerify(function () {
+            row = deepFind(dlg.contentItem, "intentProvider_wallet_a");
+            return row !== null && row.height > 0;
+        }, 5000, "row realised");
+        var collapsed = row.height;
+        dlg.toggleDetails("wallet_a");
+        mouseClick(row, 10, 10);
+        waitForRendering(testCase);
+        verify(row.height > collapsed, "Details grow the same row");
+        verify(row.highlighted, "the picked card is highlighted");
+        compare(row.backgroundItem.height, row.height, "the tint covers the row and its Details");
+        compare(row.parent.height, row.height, "the card frame is the row's size");
+        var icon = deepFind(dlg.contentItem, "intentProviderIcon_wallet_a");
+        compare(icon.tileSize, 32, "a fixed icon size");
+        verify(icon.width >= 32, "the layout never squeezes the icon");
+        dlg.destroy();
+    }
+
     // One provider is preselected, with a line saying it is the only one.
     function test_a_lone_provider_is_preselected() {
         var dlg = dialogComp.createObject(testCase);

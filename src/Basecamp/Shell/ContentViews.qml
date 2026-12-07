@@ -92,6 +92,7 @@ Item {
         intentHistory:       backend.intentHistory || []
 
         onIntentRevokeRequested: (intent, requester) => backend.revokeIntentChoice(intent, requester)
+        onIntentRevokeAllRequested: backend.revokeAllIntentChoices()
         onIntentHistoryClearRequested: backend.clearIntentHistory()
 
         onOpenUserDirectoryRequested: if (!backend.openUserDirectory())

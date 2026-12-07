@@ -1199,6 +1199,11 @@ void MainUIBackend::revokeIntentChoice(const QString& intent, const QString& req
     if (m_intentChoices->revoke(intent, requester)) emit intentChoicesChanged();
 }
 
+void MainUIBackend::revokeAllIntentChoices()
+{
+    if (m_intentChoices->revokeAll() > 0) emit intentChoicesChanged();
+}
+
 void MainUIBackend::clearIntentHistory()
 {
     m_intentChoices->clearHistory();

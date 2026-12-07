@@ -51,6 +51,8 @@ public:
     // Replaces the rule for the same intent and requester.
     void remember(const QString& intent, const QString& requester, const QString& provider);
     bool revoke(const QString& intent, const QString& requester);
+    // Drops every rule; the history stays. Returns how many went.
+    int revokeAll();
 
     // Drops the rules whose provider no longer provides their intent. A new
     // provider of the intent never inherits them. Returns how many went.

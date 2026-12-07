@@ -254,6 +254,7 @@ public slots:
     // a web page causes.
     Q_INVOKABLE bool canRememberIntentChoice(const QString& requesterName) const;
     Q_INVOKABLE void revokeIntentChoice(const QString& intent, const QString& requester);
+    Q_INVOKABLE void revokeAllIntentChoices();
     Q_INVOKABLE void clearIntentHistory();
     QVariantList intentRules() const;
     QVariantList intentHistory() const;

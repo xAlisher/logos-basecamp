@@ -48,6 +48,15 @@ bool IntentChoices::revoke(const QString& intent, const QString& requester)
     return true;
 }
 
+int IntentChoices::revokeAll()
+{
+    const int count = int(m_rules.size());
+    if (count == 0) return 0;
+    m_rules.clear();
+    save();
+    return count;
+}
+
 int IntentChoices::prune(const std::function<bool(const QString&, const QString&)>& stillProvides)
 {
     const qsizetype gone = m_rules.removeIf([&](const Rule& rule) {

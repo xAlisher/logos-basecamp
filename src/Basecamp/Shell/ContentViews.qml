@@ -124,6 +124,10 @@ Item {
         chosenShell:  typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.chosen : "basecampium"
         runningShell: typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.running : "basecampium"
         onShellSelectRequested: shellId => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.choose(shellId) }
+        homeApp: typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.homeApp : ""
+        // Re-read when the installed apps change.
+        homeCandidates: { backend.launcherApps; return backend.roleCandidates ? backend.roleCandidates("home") : [] }
+        onHomeSelectRequested: app => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.chooseHome(app) }
         onThemeRemoveRequested: themeId =>
             settingsView.showThemeRemoveResult(themeManager.remove(themeId))
 

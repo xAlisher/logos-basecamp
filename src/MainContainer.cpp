@@ -88,6 +88,7 @@ MainContainer::MainContainer(IShellHost* host, QWidget* parent)
 
     // Before any QML loads, so the saved theme applies from the first frame.
     m_themeManager = new Logos::ThemeManager(m_host->themesDirectory(), this);
+    m_shellPrefs = new ShellPrefs(this);
 
 #ifdef BASECAMPIUM
     // Basecampium is this shell built with a tab frame instead of the sidebar.
@@ -264,7 +265,7 @@ void MainContainer::setupUi()
     ThemeColours::clearToBackground(m_contentWidget);
     m_contentWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
     m_contentWidget->rootContext()->setContextProperty("themeManager", m_themeManager);
-    m_contentWidget->rootContext()->setContextProperty("shellPrefs", new ShellPrefs(m_contentWidget));
+    m_contentWidget->rootContext()->setContextProperty("shellPrefs", m_shellPrefs);
     ShellDevQml::load(m_contentWidget,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/ContentViews.qml")),
         [](QObject* root) {
@@ -882,6 +883,22 @@ void MainContainer::setupTabsUi()
         saveTabs();
     });
     connect(m_tabArea, &TabArea::newTabShown, this, [this]() {
+        // The home role: a New tab opens the app the person picked as home,
+        // while it is installed and still provides home.show
+        // (docs/experiments/APP-ROLES.md). Otherwise Basecamp's own home.
+        const QString home = m_shellPrefs ? m_shellPrefs->homeApp() : QString();
+        if (!home.isEmpty()) {
+            QVariantList candidates;
+            QMetaObject::invokeMethod(m_host->backendObject(), "roleCandidates",
+                                      Q_RETURN_ARG(QVariantList, candidates),
+                                      Q_ARG(QString, QStringLiteral("home")));
+            for (const QVariant& c : candidates) {
+                if (c.toMap().value(QStringLiteral("name")).toString() == home) {
+                    QTimer::singleShot(0, this, [this, home]() { tabLaunchApp(home); });
+                    return;
+                }
+            }
+        }
         if (m_newTabWidget && m_newTabWidget->rootObject()) {
             QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "clearSearch");
             m_newTabWidget->setFocus();

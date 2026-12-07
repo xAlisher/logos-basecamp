@@ -1,0 +1,13 @@
+{
+  "name": "home_demo",
+  "display_name": "Home Demo",
+  "version": "1.0.0",
+  "description": "App-roles fixture: an app that can be your home (test artifact, not a real app)",
+  "type": "ui_qml",
+  "view": "Main.qml",
+  "dependencies": [],
+  "category": "misc",
+  "provides": [
+    { "intent": "home.show" }
+  ]
+}

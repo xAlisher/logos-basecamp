@@ -6,6 +6,7 @@
 #include "IntentBridgeAdapter.h"
 #include "IntentBroker.h"
 #include "IntentRegistry.h"
+#include <QHash>
 #include "ShellIntentChooser.h"
 #include "ShellIntentInstaller.h"
 #include "ShellIntentEndpoint.h"
@@ -982,6 +983,37 @@ QVariantMap MainUIBackend::installCandidateDetails(const QString& name) const
 // Catalog packages that could service `intent` and are NOT installed — the
 // registry drops any entry already on disk, so this never overlaps the
 // chooser's real providers.
+QVariantList MainUIBackend::roleCandidates(const QString& role) const
+{
+    // A fixed table: a role is a job Basecamp needs an app for, never an
+    // arbitrary intent a caller names.
+    static const QHash<QString, QString> roleIntents{
+        {QStringLiteral("home"), QStringLiteral("home.show")},
+    };
+    const QString intent = roleIntents.value(role);
+    if (intent.isEmpty() || !m_intentRegistry) return {};
+    // Names and icons as the launcher shows them: the registry's labels can
+    // still be the module names while app metadata loads.
+    QHash<QString, QVariantMap> rows;
+    for (const QVariant& v : launcherApps()) {
+        const QVariantMap m = v.toMap();
+        rows.insert(m.value(QStringLiteral("name")).toString(), m);
+    }
+    QVariantList out;
+    for (const IntentRegistry::ProviderEntry& p : m_intentRegistry->resolve(intent).found) {
+        const QVariantMap row = rows.value(p.moduleName);
+        QString name = row.value(QStringLiteral("displayName")).toString();
+        if (name.isEmpty()) name = p.displayName.isEmpty() ? p.moduleName : p.displayName;
+        QString icon = row.value(QStringLiteral("iconPath")).toString();
+        if (icon.isEmpty()) icon = p.iconSource;
+        out.append(QVariantMap{
+            {QStringLiteral("name"), p.moduleName},
+            {QStringLiteral("displayName"), name},
+            {QStringLiteral("iconPath"), icon}});
+    }
+    return out;
+}
+
 QVariantList MainUIBackend::installableProvidersFor(const QString& intent) const
 {
     if (!m_intentRegistry) return {};

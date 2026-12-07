@@ -249,6 +249,10 @@ public slots:
     // looking identical to "this is the only app that can do this" — which it
     // did, because nothing else in the UI surfaces what a package provides.
     Q_INVOKABLE QVariantList installableProvidersFor(const QString& intent) const;
+    // App roles (docs/experiments/APP-ROLES.md): the installed apps that can
+    // fill `role`, i.e. provide its intent. Only known roles answer ("home"
+    // for now); anything else is an empty list. [{name, displayName, iconPath}]
+    Q_INVOKABLE QVariantList roleCandidates(const QString& role) const;
 
     // Raise the install offer for one of them. The dialog answers the request
     // `cancelled` first: an uninstalled package cannot be dispatched to, and

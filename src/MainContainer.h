@@ -143,6 +143,7 @@ private:
     // Installs and switches themes. Given only to the content view, where
     // Settings → Appearance lives: apps may read the theme, not change it.
     Logos::ThemeManager* m_themeManager = nullptr;
+    class ShellPrefs* m_shellPrefs = nullptr;
 
     // ── Basecampium: the same shell with a browser-like tab frame ────────────
     // On only in the BASECAMPIUM build (a separate main_ui, shipped as its own

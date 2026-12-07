@@ -55,6 +55,9 @@ Rectangle {
 
     property string chosenShell:  "basecampium"
     property string runningShell: "basecampium"
+    property string homeApp: ""
+    property var homeCandidates: []
+    signal homeSelectRequested(string app)
 
     function reportRepositoryResult(operation, url, success, error) {
         repositoriesView.reportOperationResult(operation, url, success, error)
@@ -183,6 +186,9 @@ Rectangle {
                 chosenShell:  root.chosenShell
                 runningShell: root.runningShell
                 onShellSelectRequested: shellId => root.shellSelectRequested(shellId)
+                homeApp:        root.homeApp
+                homeCandidates: root.homeCandidates
+                onHomeSelectRequested: app => root.homeSelectRequested(app)
             }
 
             // 4 — Package Repositories.

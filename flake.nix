@@ -681,6 +681,25 @@
             chmod -R u+w $out
             bash ${./tests/fixtures}/intents/build-installed.sh $out/installed
           '';
+          # App roles (docs/experiments/APP-ROLES.md): an app that provides
+          # home.show, installed like the intents fixtures.
+          roles-fixtures = buildPkgs.runCommandLocal "basecamp-roles-fixtures" {
+            nativeBuildInputs = [ buildPkgs.nodejs ];
+            LGX_VARIANT = {
+              "x86_64-linux" = "linux-x86_64";
+              "aarch64-linux" = "linux-arm64";
+              "x86_64-darwin" = "darwin-x86_64";
+              "aarch64-darwin" = "darwin-arm64";
+              "x86_64-windows" = "windows-x86_64";
+            }.${system};
+            LGX_CLI = "${logos-package.packages.${buildPkgs.stdenv.hostPlatform.system}.lgx}/bin/lgx";
+          } ''
+            cp -r ${./tests/fixtures/roles} $out
+            chmod -R u+w $out
+            mkdir -p $out/installed
+            cp -r ${./tests/fixtures}/install-fixture.mjs ${./tests/fixtures}/lgx.mjs $out/ 2>/dev/null || true
+            bash ${./tests/fixtures}/roles/build-installed.sh $out/installed
+          '';
           # basecamp-dependency-gate: the module that spec writes out, as an .lgx
           # (same build as the UI suite's seeded depsvc, see depsvcModule).
           depsvc-lgx = depsvcModule.lgx-portable;

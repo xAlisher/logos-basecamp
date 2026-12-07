@@ -51,6 +51,10 @@ Rectangle {
     signal themeInstallRequested(url file)
     signal themeSelectRequested(string themeId)
     signal themeRemoveRequested(string themeId)
+    signal shellSelectRequested(string shellId)
+
+    property string chosenShell:  "basecampium"
+    property string runningShell: "basecampium"
 
     function reportRepositoryResult(operation, url, success, error) {
         repositoriesView.reportOperationResult(operation, url, success, error)
@@ -176,6 +180,9 @@ Rectangle {
                 onInstallRequested: file => root.themeInstallRequested(file)
                 onSelectRequested:  themeId => root.themeSelectRequested(themeId)
                 onRemoveRequested:  themeId => root.themeRemoveRequested(themeId)
+                chosenShell:  root.chosenShell
+                runningShell: root.runningShell
+                onShellSelectRequested: shellId => root.shellSelectRequested(shellId)
             }
 
             // 4 — Package Repositories.

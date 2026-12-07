@@ -232,7 +232,7 @@
           # across the in-process image set. It builds from the SAME `src` as
           # the app; its CMakeLists lives in src/ and can only see
           # app/interfaces/, so it cannot include a host header even by accident.
-          mainUIPlugin = import ./nix/main-ui.nix {
+          mainUIPluginOnly = import ./nix/main-ui.nix {
             inherit pkgs common src logosDesignSystem;
           };
 
@@ -242,6 +242,17 @@
             inherit pkgs common src logosDesignSystem;
             basecampium = true;
           };
+
+          # What the app bundles: Basecamp Legacy in plugins/main_ui/ and the
+          # default shell, Basecampium ("Basecamp"), in plugins/shells/basecampium/,
+          # where app/window.cpp looks for it (app/interfaces/ShellChoice.h).
+          # Real files, not links, so the portable bundler carries them.
+          mainUIPlugin = pkgs.runCommand "${common.pname}-main-ui-with-shells-${common.version}" { } ''
+            mkdir -p $out/plugins/shells/basecampium
+            cp -r ${mainUIPluginOnly}/plugins/. $out/plugins/
+            cp -r ${basecampiumShell}/shell-packages/basecampium/. $out/plugins/shells/basecampium/
+            chmod -R u+w $out
+          '';
 
           packageManagerUIPlugin = logosPackageManagerUI;
           appManagerUIPlugin = logosAppManagerUI;
@@ -573,7 +584,7 @@
         in
         {
           # Individual outputs.
-          main-ui-plugin = mainUIPlugin;
+          main-ui-plugin = mainUIPluginOnly;
           basecampium-shell = basecampiumShell;
           package-manager-ui-plugin = packageManagerUIPlugin;
           app-manager-ui-plugin = appManagerUIPlugin;

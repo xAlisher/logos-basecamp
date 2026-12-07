@@ -5,6 +5,7 @@
 #include "ThemeColours.h"
 #include "ShortcutBridge.h"
 #include <ThemeManager.h>
+#include "ShellPrefs.h"
 #include "WorkspaceArea.h"
 #include "TabArea.h"
 
@@ -262,6 +263,7 @@ void MainContainer::setupUi()
     ThemeColours::clearToBackground(m_contentWidget);
     m_contentWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
     m_contentWidget->rootContext()->setContextProperty("themeManager", m_themeManager);
+    m_contentWidget->rootContext()->setContextProperty("shellPrefs", new ShellPrefs(m_contentWidget));
     ShellDevQml::load(m_contentWidget,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/ContentViews.qml")),
         [](QObject* root) {

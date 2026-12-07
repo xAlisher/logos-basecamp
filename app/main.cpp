@@ -271,6 +271,10 @@ int main(int argc, char *argv[])
         QCommandLineOption heightOption(QStringLiteral("height"),
             QStringLiteral("Initial window height."), QStringLiteral("px"));
         parser.addOption(heightOption);
+        // Shell safe mode: read by Window when it picks the shell (ShellChoice.h).
+        QCommandLineOption defaultShellOption(QStringLiteral("default-shell"),
+            QStringLiteral("Start with Basecamp Legacy (shell safe mode), whatever shell Settings has."));
+        parser.addOption(defaultShellOption);
         // Acted on below rather than by process(): parse() is what keeps an
         // unrecognised flag from aborting startup, and it does not handle
         // --help itself.

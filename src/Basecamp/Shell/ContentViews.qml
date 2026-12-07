@@ -118,6 +118,12 @@ Item {
             settingsView.showThemeInstallResult(result)
         }
         onThemeSelectRequested: themeId => themeManager.select(themeId)
+
+        // shellPrefs is set on this view only (MainContainer). Absent in
+        // QML tests, so read it defensively.
+        chosenShell:  typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.chosen : "basecampium"
+        runningShell: typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.running : "basecampium"
+        onShellSelectRequested: shellId => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.choose(shellId) }
         onThemeRemoveRequested: themeId =>
             settingsView.showThemeRemoveResult(themeManager.remove(themeId))
 

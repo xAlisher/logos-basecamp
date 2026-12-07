@@ -15,6 +15,13 @@ Item {
     signal installRequested(url file)
     signal selectRequested(string themeId)
     signal removeRequested(string themeId)
+    signal shellSelectRequested(string shellId)
+
+    // Settings > Appearance > Shell. "basecampium" (shown as "Basecamp") or
+    // "legacy". `chosenShell` is what Basecamp starts with next time,
+    // `runningShell` what is running now.
+    property string chosenShell: "basecampium"
+    property string runningShell: "basecampium"
 
     // `result` is Logos::ThemeManager::install()'s
     // { ok, id, name, errors, warnings }. A clean install is a toast; problems
@@ -162,6 +169,81 @@ Item {
                 titleItem.textFormat: Text.PlainText
                 messageItem.textFormat: Text.PlainText
                 onDismissed: d.resultTitle = ""
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.size.borderWidth
+                color: Theme.palette.borderSubtle
+            }
+
+            // Shell: Basecamp (tabs) or Basecamp Legacy (sidebar).
+            ColumnLayout {
+                objectName: "appearance.shell"
+                Layout.fillWidth: true
+                spacing: Theme.spacing.tiny
+
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Shell")
+                    font.pixelSize: Theme.typography.subtitleText
+                    font.weight: Theme.typography.weightMedium
+                    color: Theme.palette.text
+                }
+
+                Repeater {
+                    model: [
+                        { id: "basecampium", title: qsTr("Basecamp"),
+                          text: qsTr("Apps open as tabs, with a home page for search and recent apps.") },
+                        { id: "legacy", title: qsTr("Basecamp Legacy"),
+                          text: qsTr("The earlier layout: apps in a sidebar.") }
+                    ]
+
+                    delegate: RowLayout {
+                        id: shellRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+
+                        LogosRadioButton {
+                            objectName: "appearance.shell." + shellRow.modelData.id
+                            Layout.alignment: Qt.AlignTop
+                            Accessible.name: shellRow.modelData.title
+                            checked: root.chosenShell === shellRow.modelData.id
+                            onClicked: root.shellSelectRequested(shellRow.modelData.id)
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            LogosText {
+                                Layout.fillWidth: true
+                                text: shellRow.modelData.title
+                                font.pixelSize: Theme.typography.primaryText
+                                color: Theme.palette.text
+                                wrapMode: Text.Wrap
+                                TapHandler { onTapped: root.shellSelectRequested(shellRow.modelData.id) }
+                            }
+                            LogosText {
+                                Layout.fillWidth: true
+                                text: shellRow.modelData.text
+                                font.pixelSize: Theme.typography.secondaryText
+                                color: Theme.palette.textSecondary
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+
+                LogosText {
+                    objectName: "appearance.shell.next"
+                    Layout.fillWidth: true
+                    visible: root.chosenShell !== root.runningShell
+                    text: qsTr("Basecamp switches the next time you open it.")
+                    font.pixelSize: Theme.typography.secondaryText
+                    color: Theme.palette.textSecondary
+                    wrapMode: Text.Wrap
+                }
             }
 
             Rectangle {

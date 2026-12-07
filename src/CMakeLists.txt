@@ -51,6 +51,9 @@ set(SOURCES
     ShellDevQml.h
     ShellDevQml.cpp
     ThemeColours.h
+    ShellPrefs.h
+    ShellPrefs.cpp
+    ${BASECAMP_INTERFACES}/ShellChoice.h
     ${BASECAMP_INTERFACES}/IShellHost.h
     ${BASECAMP_INTERFACES}/IShellView.h
     ${BASECAMP_INTERFACES}/BasecampModelRoles.h

@@ -111,10 +111,10 @@ TestCase {
         dlg.destroy();
     }
 
-    // With several, a button could not say which one it meant: the chooser has
-    // no selection state — a row click IS the answer. Adding one would mean
-    // changing how the consent is expressed, not just adding a control.
-    function test_several_providers_get_no_affirmative_button() {
+    // With several, picking a row only selects it (#612): nothing is
+    // preselected, Open is disabled until a pick, names the picked app, and is
+    // the answer. The remember option can be set between the two.
+    function test_several_providers_select_then_open() {
         var dlg = dialogComp.createObject(testCase);
         var spy = chosenSpy.createObject(testCase, { target: dlg });
 
@@ -123,15 +123,45 @@ TestCase {
         waitForRendering(testCase);
 
         var confirm = deepFind(dlg.footerItem, "intentChooserConfirm");
-        verify(confirm !== null, "the button exists in the tree");
-        verify(!confirm.visible, "but is not offered with more than one provider");
+        verify(confirm !== null && confirm.visible, "Open is offered");
+        verify(!confirm.enabled, "but disabled: nothing is preselected among several");
 
-        // Cancel is still the only button, and still answers.
+        var row = null;
+        tryVerify(function () {
+            row = deepFind(dlg.contentItem, "intentProvider_wallet_b");
+            return row !== null && row.height > 0;
+        }, 5000, "row realised");
+        mouseClick(row, 10, 10);
+
+        compare(spy.count, 0, "a row click selects, it does not answer");
+        verify(dlg.visible, "the chooser stays up");
+        verify(row.highlighted, "the picked row shows as selected");
+        verify(confirm.enabled, "Open is now enabled");
+        verify(confirm.text.indexOf("Open in ") === 0, "and names the app it opens");
+
+        mouseClick(confirm);
+        compare(spy.count, 1, "Open answers once");
+        compare(spy.signalArguments[0][0], "d-many");
+        compare(spy.signalArguments[0][1], "wallet_b");
+
+        // Cancel is still there, and still answers.
         var cancel = deepFind(dlg.footerItem, "intentChooserCancel");
-        verify(cancel !== null && cancel.visible, "Cancel is unchanged");
-        compare(spy.count, 0, "nothing answered by merely opening");
+        verify(cancel !== null, "Cancel is unchanged");
 
         spy.destroy();
+        dlg.destroy();
+    }
+
+    // One provider is preselected, with a line saying it is the only one.
+    function test_a_lone_provider_is_preselected() {
+        var dlg = dialogComp.createObject(testCase);
+        dlg.openWith({ dispatchId: "d-one", intent: "wallet.send",
+                       requesterName: "chat_ui", providers: testCase.oneProvider });
+        waitForRendering(testCase);
+        var confirm = deepFind(dlg.footerItem, "intentChooserConfirm");
+        verify(confirm.enabled, "Open is enabled straight away");
+        var only = deepFind(dlg.contentItem, "intentChooserOnlyProvider");
+        verify(only !== null && only.visible, "the only-provider line shows");
         dlg.destroy();
     }
 
@@ -489,6 +519,7 @@ TestCase {
         // version blocked the click outright to stop stray selections, which
         // stopped the deliberate ones too.
         mouseClick(row, 10, 10);
+        mouseClick(deepFind(dlg.footerItem, "intentChooserConfirm"));
 
         compare(spy.count, 1, "an expanded row still chooses");
         compare(spy.signalArguments[0][1], "wallet_a");

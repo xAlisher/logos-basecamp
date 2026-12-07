@@ -85,6 +85,9 @@ IntentDialog {
         d.providers     = r.providers     || []
         d.installable   = root.installableLookup(d.intentName) || []
         d.expanded      = ""
+        // One app: preselected, so the button reads as consent. Several: none,
+        // so nothing nudges the person toward one of them (not even last used).
+        d.selected      = d.providers.length === 1 ? (d.providers[0].moduleName || "") : ""
         d.answered      = false
         d.remember      = "once"
         d.canRemember   = root.rememberLookup(d.requesterName) === true
@@ -114,6 +117,7 @@ IntentDialog {
         const closedId = d.dispatchId
         d.dispatchId  = ""
         d.installable = []
+        d.selected    = ""
         root.choiceClosed(closedId)
     }
 
@@ -144,6 +148,17 @@ IntentDialog {
         // Set before close() by anything that has already answered, so onClosed
         // does not send a second, contradictory `cancelled`.
         property bool answered: false
+
+        // moduleName of the provider picked in the list, or "". Picking only
+        // selects; the Open button is the answer (#612).
+        property string selected: ""
+
+        readonly property string selectedName: {
+            for (var i = 0; i < d.providers.length; ++i)
+                if (d.providers[i].moduleName === d.selected)
+                    return d.providers[i].displayName || d.selected
+            return ""
+        }
 
         property string remember: "once"
         property bool canRemember: false
@@ -203,20 +218,18 @@ IntentDialog {
             text: qsTr("Cancel")
             onClicked: d.cancel()
         },
-        // ONLY with exactly one provider. Clicking a row is the answer here —
-        // there is no selected-but-not-yet-confirmed state for a button to act
-        // on — so with several listed this could not say which one it meant.
-        // (IntentInstallDialog does have that state, which is why Install is
-        // always present there.)
-        //
-        // Without it the refusal is a button and the approval is a list row
-        // that does not look like one, on a prompt whose whole job is consent.
+        // The answer. A row only selects (#612), so the person picks the app,
+        // then how long the choice lasts, then confirms, and the button names
+        // the app it will open. Disabled until something is selected; with one
+        // provider that one is preselected.
         LogosButton {
             objectName: "intentChooserConfirm"
-            text: qsTr("Open")
+            text: d.selectedName !== "" ? qsTr("Open in %1").arg(d.selectedName)
+                                        : qsTr("Open")
             variant: LogosButton.Variant.Primary
-            visible: d.providers.length === 1
-            onClicked: d.answer(d.providers[0].moduleName)
+            visible: d.providers.length > 0
+            enabled: d.selected !== ""
+            onClicked: d.answer(d.selected)
         }
     ]
 
@@ -243,6 +256,16 @@ IntentDialog {
             elide: Text.ElideRight
             visible: d.requesterName !== ""
                      && root.displayNameLookup(d.requesterName) !== d.requesterName
+        }
+
+        LogosText {
+            objectName: "intentChooserOnlyProvider"
+            Layout.fillWidth: true
+            visible: d.providers.length === 1
+            text: qsTr("Only %1 can answer this.").arg(d.selectedName)
+            font.pixelSize: Theme.typography.secondaryText
+            color: Theme.palette.textSecondary
+            wrapMode: Text.Wrap
         }
 
         // Who signed the package asking, as Details says for each app below.
@@ -280,7 +303,8 @@ IntentDialog {
                 implicitHeight: row.expanded ? d.rowHeight + facts_.implicitHeight
                                              : d.rowHeight
                 radius: Theme.spacing.radiusSmall
-                onClicked: d.answer(modelData.moduleName)
+                highlighted: d.selected === modelData.moduleName
+                onClicked: d.selected = modelData.moduleName
 
                 contentItem: ColumnLayout {
                     spacing: Theme.spacing.tiny
@@ -457,8 +481,8 @@ IntentDialog {
 
         // ── Remember (#612) ────────────────────────────────────────────────
         //
-        // Picked before the app: choosing a row answers at once. Every intent
-        // gets all three, since whether one moves value can't be told from
+        // Between the list and the Open button: pick the app, then how long
+        // the choice lasts, then confirm. Every intent gets all three, since whether one moves value can't be told from
         // its name; the person decides, and takes it back in Settings.
         ColumnLayout {
             objectName: "intentChooserRemember"

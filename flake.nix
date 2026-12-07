@@ -697,7 +697,6 @@
             cp -r ${./tests/fixtures/roles} $out
             chmod -R u+w $out
             mkdir -p $out/installed
-            cp -r ${./tests/fixtures}/install-fixture.mjs ${./tests/fixtures}/lgx.mjs $out/ 2>/dev/null || true
             bash ${./tests/fixtures}/roles/build-installed.sh $out/installed
           '';
           # basecamp-dependency-gate: the module that spec writes out, as an .lgx

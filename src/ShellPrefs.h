@@ -11,6 +11,9 @@ class ShellPrefs : public QObject {
     Q_PROPERTY(QString chosen READ chosen NOTIFY chosenChanged)
     // The shell running now (this build of main_ui).
     Q_PROPERTY(QString running READ running CONSTANT)
+    // The home role (docs/experiments/APP-ROLES.md): "" = Basecamp's own home
+    // page, else the module name of the app the person picked.
+    Q_PROPERTY(QString homeApp READ homeApp NOTIFY homeAppChanged)
 
 public:
     explicit ShellPrefs(QObject* parent = nullptr);
@@ -20,6 +23,10 @@ public:
 
     Q_INVOKABLE void choose(const QString& id);
 
+    QString homeApp() const;
+    Q_INVOKABLE void chooseHome(const QString& app);
+
 signals:
     void chosenChanged();
+    void homeAppChanged();
 };

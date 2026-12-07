@@ -36,3 +36,20 @@ void ShellPrefs::choose(const QString& id)
     s.remove(QStringLiteral("BasecampShell/strikes"));
     emit chosenChanged();
 }
+
+QString ShellPrefs::homeApp() const
+{
+    return QSettings().value(QStringLiteral("BasecampShell/home")).toString();
+}
+
+void ShellPrefs::chooseHome(const QString& app)
+{
+    if (app == homeApp())
+        return;
+    QSettings s;
+    if (app.isEmpty())
+        s.remove(QStringLiteral("BasecampShell/home"));
+    else
+        s.setValue(QStringLiteral("BasecampShell/home"), app);
+    emit homeAppChanged();
+}

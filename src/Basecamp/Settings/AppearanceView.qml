@@ -23,6 +23,13 @@ Item {
     property string chosenShell: "basecampium"
     property string runningShell: "basecampium"
 
+    // The home role (docs/experiments/APP-ROLES.md): "" = Basecamp home, else
+    // the app a New tab opens. `homeCandidates`: [{name, displayName, iconPath}]
+    // of the installed apps that provide home.show.
+    property string homeApp: ""
+    property var homeCandidates: []
+    signal homeSelectRequested(string app)
+
     // `result` is Logos::ThemeManager::install()'s
     // { ok, id, name, errors, warnings }. A clean install is a toast; problems
     // stay on the page until dismissed, so they can be read.
@@ -248,6 +255,75 @@ Item {
 
             Rectangle {
                 Layout.fillWidth: true
+                Layout.preferredHeight: Theme.size.borderWidth
+                color: Theme.palette.borderSubtle
+            }
+
+            // Home: what a New tab opens (Basecamp only, not Legacy).
+            ColumnLayout {
+                objectName: "appearance.home"
+                Layout.fillWidth: true
+                visible: root.runningShell === "basecampium"
+                spacing: Theme.spacing.tiny
+
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Home")
+                    font.pixelSize: Theme.typography.subtitleText
+                    font.weight: Theme.typography.weightMedium
+                    color: Theme.palette.text
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: root.homeCandidates.length === 0
+                          ? qsTr("What a New tab opens. Apps that can be your home appear here when you install them.")
+                          : qsTr("What a New tab opens.")
+                    font.pixelSize: Theme.typography.secondaryText
+                    color: Theme.palette.textSecondary
+                }
+
+                Repeater {
+                    model: [{ name: "", displayName: qsTr("Basecamp home"), iconPath: "" }].concat(root.homeCandidates)
+
+                    delegate: RowLayout {
+                        id: homeRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+
+                        LogosRadioButton {
+                            objectName: "appearance.home." + (homeRow.modelData.name || "basecamp")
+                            Accessible.name: homeRow.modelData.displayName
+                            checked: root.homeApp === homeRow.modelData.name
+                            onClicked: root.homeSelectRequested(homeRow.modelData.name)
+                        }
+                        LogosTile {
+                            visible: homeRow.modelData.name !== ""
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            label: homeRow.modelData.name
+                            source: homeRow.modelData.iconPath || ""
+                            fallbackColor: Theme.palette.surfaceRaised
+                            tileSize: 28
+                            interactive: false
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            text: homeRow.modelData.displayName
+                            font.pixelSize: Theme.typography.primaryText
+                            color: Theme.palette.text
+                            elide: Text.ElideRight
+                            TapHandler { onTapped: root.homeSelectRequested(homeRow.modelData.name) }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.runningShell === "basecampium"
                 Layout.preferredHeight: Theme.size.borderWidth
                 color: Theme.palette.borderSubtle
             }

@@ -658,3 +658,23 @@ IntentRegistry::Resolution IntentRegistry::resolveFor(const QString& requesterNa
                       : (resolution.found.size() == 1 ? Ok : Ambiguous);
     return resolution;
 }
+
+QList<IntentRegistry::DirectoryEntry> IntentRegistry::directory() const
+{
+    QMap<QString, DirectoryEntry> byIntent;
+    for (auto it = m_provides.cbegin(); it != m_provides.cend(); ++it) {
+        for (const QString& intent : it.value()) {
+            DirectoryEntry& entry = byIntent[intent];
+            entry.intent = intent;
+            entry.providers.append(it.key());
+        }
+    }
+    for (auto it = m_uses.cbegin(); it != m_uses.cend(); ++it) {
+        for (const QString& intent : it.value()) {
+            DirectoryEntry& entry = byIntent[intent];
+            entry.intent = intent;
+            entry.users.append(it.key());
+        }
+    }
+    return byIntent.values();
+}

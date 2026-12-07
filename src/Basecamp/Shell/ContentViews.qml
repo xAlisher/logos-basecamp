@@ -87,6 +87,12 @@ Item {
         portableBuild:       backend.isPortableBuild
         buildCommits:        backend.buildCommits
         userDirectory:       backend.userDirectory || ""
+        intentRules:         backend.intentRules || []
+        intentDirectory:     backend.intentDirectory || []
+        intentHistory:       backend.intentHistory || []
+
+        onIntentRevokeRequested: (intent, requester) => backend.revokeIntentChoice(intent, requester)
+        onIntentHistoryClearRequested: backend.clearIntentHistory()
 
         onOpenUserDirectoryRequested: if (!backend.openUserDirectory())
                                           settingsView.reportOpenUserDirectoryFailed()

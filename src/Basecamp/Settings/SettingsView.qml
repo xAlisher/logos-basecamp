@@ -26,6 +26,10 @@ Rectangle {
     property bool   portableBuild:       false
     property var    buildCommits:        []
     property string userDirectory:       ""
+    // Settings > Intents.
+    property var    intentRules:         []
+    property var    intentDirectory:     []
+    property var    intentHistory:       []
 
     signal repositoryRefreshRequested()
     signal repositoryAddRequested(string url)
@@ -34,6 +38,8 @@ Rectangle {
     signal downloadSourceRequested(string source)
     signal repositoriesBecameVisible()
     signal openUserDirectoryRequested()
+    signal intentRevokeRequested(string intent, string requester)
+    signal intentHistoryClearRequested()
 
     signal trustedPublisherRemoveRequested(string keyName)
     signal trustedPublishersRefreshRequested()
@@ -73,16 +79,18 @@ Rectangle {
         readonly property int sectionAppsInspector:   1
         readonly property int sectionModuleInspector: 2
         readonly property int sectionAppearance:      3
-        readonly property int sectionRepositories:    4
+        readonly property int sectionIntents:         4
+        readonly property int sectionRepositories:    5
 
         readonly property var sections: [
             { title: qsTr("Dashboard") },
             { title: qsTr("Apps Inspector") },
             { title: qsTr("Module Inspector") },
             { title: qsTr("Appearance") },
+            { title: qsTr("Intents") },
             { title: qsTr("Package Repositories") },
             { title: qsTr("Trusted Publishers") }
-        ].slice(0, root.repositoriesAvailable ? 6 : 4)   // Repositories and Trusted Publishers must stay last
+        ].slice(0, root.repositoriesAvailable ? 7 : 5)   // Repositories and Trusted Publishers must stay last
 
         readonly property int selectedIndex: settingsSections.currentIndex
 
@@ -178,7 +186,18 @@ Rectangle {
                 onRemoveRequested:  themeId => root.themeRemoveRequested(themeId)
             }
 
-            // 4 — Package Repositories.
+            // 4 — Intents.
+            IntentsView {
+                id: intentsView
+                rules:     root.intentRules
+                directory: root.intentDirectory
+                history:   root.intentHistory
+
+                onRevokeRequested: (intent, requester) => root.intentRevokeRequested(intent, requester)
+                onClearHistoryRequested: root.intentHistoryClearRequested()
+            }
+
+            // 5 — Package Repositories.
             RepositoriesView {
                 id: repositoriesView
 
@@ -196,7 +215,7 @@ Rectangle {
                                            root.repositoriesBecameVisible()
             }
 
-            // 5 — Trusted Publishers.
+            // 6 — Trusted Publishers.
             TrustedPublishersView {
                 id: trustedPublishersView
                 publishers:    root.trustedPublishers || []

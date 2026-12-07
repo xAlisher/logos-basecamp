@@ -174,6 +174,15 @@ public:
     bool declaresUse(const QString& moduleName, const QString& intent) const;
     bool declaresProvide(const QString& moduleName, const QString& intent) const;
 
+    // Every intent the installed apps and the shell provide or use, with the
+    // apps on each side, sorted: Settings > Intents' directory. Shell-only.
+    struct DirectoryEntry {
+        QString intent;
+        QStringList providers;
+        QStringList users;
+    };
+    QList<DirectoryEntry> directory() const;
+
     // Everything skipped or refused during the last rebuild. Never fatal, never
     // surfaced to an app — but a capability that silently fails to register is
     // otherwise very hard to diagnose from outside.

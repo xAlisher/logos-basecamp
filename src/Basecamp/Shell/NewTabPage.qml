@@ -10,6 +10,9 @@ import Basecamp.Icons
 // the shell's own apps sit in a row at the bottom. Picking a tile asks the
 // shell to turn the current New tab into that app. Activity is in the tab
 // bar's Activity panel (ActivityPanel.qml).
+// At phone width (searchInBar, set by the shell) the one bar at the bottom is
+// the search (barQuery) and home shows Recent apps and Activity; typing shows
+// the apps that match.
 Rectangle {
     id: root
 
@@ -19,7 +22,12 @@ Rectangle {
     function focusSearch() { search.forceActiveFocus() }
     function clearSearch() { search.text = "" }
 
-    readonly property string query: search.text.trim().toLowerCase()
+    property bool searchInBar: false
+    property string barQuery: ""
+    readonly property string typed: searchInBar ? barQuery : search.text
+    readonly property string query: typed.trim().toLowerCase()
+    // Phone home with nothing typed: Recent apps and Activity, not every app.
+    readonly property bool feed: searchInBar && query.length === 0
     readonly property int tileSize: 64
     readonly property int pitch: 112
 
@@ -106,9 +114,10 @@ Rectangle {
     ColumnLayout {
         id: mainColumn
         anchors.top: parent.top
-        anchors.topMargin: Math.max(Theme.size.controlSmall, parent.height * 0.08)
-        anchors.bottom: systemRow.top
-        anchors.bottomMargin: Theme.spacing.xlarge
+        anchors.topMargin: root.searchInBar ? Theme.spacing.large
+                                            : Math.max(Theme.size.controlSmall, parent.height * 0.08)
+        anchors.bottom: root.searchInBar ? parent.bottom : systemRow.top
+        anchors.bottomMargin: root.searchInBar ? 0 : Theme.spacing.xlarge
         anchors.horizontalCenter: parent.horizontalCenter
         // The page margin for this width (16 on a phone).
         width: Math.min(parent.width - Theme.pageMargin(parent.width) * 2, 880)
@@ -117,7 +126,8 @@ Rectangle {
         LogosSearchBar {
             id: search
             objectName: "newTab.search"
-            focus: true
+            visible: !root.searchInBar
+            focus: !root.searchInBar
             // From the first icon's left edge to the last icon's right edge
             // (icons, not their wider labels).
             Layout.alignment: Qt.AlignHCenter
@@ -152,11 +162,24 @@ Rectangle {
             width: scroller.width
             spacing: Theme.spacing.large
 
-            SectionLabel {
-                objectName: "newTab.recentLabel"
+            RowLayout {
                 x: grid.x
+                width: grid.width
                 visible: recentRow.visible
-                text: qsTr("Recent apps")
+                SectionLabel {
+                    objectName: "newTab.recentLabel"
+                    Layout.fillWidth: true
+                    text: qsTr("Recent apps")
+                }
+                // Phone home lists no grid of every app: Applications does.
+                LogosLink {
+                    objectName: "newTab.allApps"
+                    visible: root.feed
+                    text: qsTr("All apps")
+                    underline: false
+                    onActivated: root.openSystemApp("sys:applications")
+                    Layout.minimumHeight: Theme.size.touchTarget
+                }
             }
             Flow {
                 id: recentRow
@@ -182,12 +205,13 @@ Rectangle {
             SectionLabel {
                 objectName: "newTab.appsLabel"
                 x: grid.x
-                visible: recentRow.visible && root.shownApps.length > 0
+                visible: recentRow.visible && !root.feed && root.shownApps.length > 0
                 text: qsTr("All apps")
             }
         Flow {
             id: grid
             objectName: "newTab.grid"
+            visible: !root.feed
             // Whole columns only, centred under the search, so no ragged gap
             // is left on the right.
             readonly property int columns: Math.max(1, Math.floor(body.width / root.pitch))
@@ -211,7 +235,7 @@ Rectangle {
         }
 
         LogosText {
-            visible: root.apps.length === 0 && root.query.length === 0
+            visible: root.apps.length === 0 && root.query.length === 0 && !root.feed
             width: body.width
             horizontalAlignment: Text.AlignHCenter
             text: qsTr("No apps yet. Find some in Applications.")
@@ -223,9 +247,20 @@ Rectangle {
             visible: root.query.length > 0 && root.shownApps.length === 0
             width: body.width
             horizontalAlignment: Text.AlignHCenter
-            text: qsTr("Nothing matches “%1”.").arg(search.text)
+            text: qsTr("Nothing matches “%1”.").arg(root.typed)
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
+        }
+
+        // Phone home: Activity under Recent apps; the page scrolls, not the list.
+        ActivityFeed {
+            objectName: "newTab.activity"
+            visible: root.feed
+            width: body.width
+            entries: root.activity
+            apps: root.apps
+            scrolls: false
+            onClearRequested: activityLog.clear()
         }
         }
         }
@@ -242,6 +277,7 @@ Rectangle {
     Column {
         id: systemRow
         objectName: "newTab.systemRow"
+        visible: !root.searchInBar
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.spacing.xlarge * 1.5
         anchors.horizontalCenter: parent.horizontalCenter

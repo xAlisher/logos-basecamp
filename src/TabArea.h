@@ -7,12 +7,13 @@
 
 class QStackedWidget;
 class QLabel;
+class QLineEdit;
 class QToolButton;
 
 // Basecamp's tab frame: one bar with the tabs, "+", a drag area, the Activity
-// button and the window buttons, over a stack with one page per tab. A tab is identified by a key:
-// "sys:..." for the shell's own views, a module name for an app, "new:N" for a
-// New tab (all New tabs share one page, the New tab widget).
+// button and the window buttons, over a stack with one page per tab. A tab is
+// identified by a key: "sys:..." for the shell's own views, a module name for
+// an app, "new:N" for home (all home tabs share one page, the New tab widget).
 class TabStrip : public QTabBar
 {
     Q_OBJECT
@@ -74,12 +75,22 @@ public:
     void setActivityOpen(bool on);
     QWidget* activityButton() const;
 
-    // Phone-width layout: below this width the strip gives way to the current
-    // tab's title, a bottom bar (New tab · Tabs) and a tab switcher.
+    // Phone-width layout, one bar at the bottom (docs/experiments/MOBILE.md):
+    // [ current app · search ] [ open apps ]. Basecamp's home (the New tab) is
+    // the home page, not a tab: not counted, not listed, and it closes when
+    // another tab is shown.
     static constexpr int kCompactWidth = 600;
     static constexpr int kBottomBarHeight = 60;
     bool isCompact() const { return m_compact; }
-    void showSwitcher(bool on);
+    Q_INVOKABLE void showSwitcher(bool on);
+    // Shows home, reusing an open New tab; on home, focuses the bar's search.
+    Q_INVOKABLE void openHome();
+    // Esc / phone Back: closes the switcher, or leaves home for the last
+    // app. False when there was nothing to go back from.
+    Q_INVOKABLE bool handleBack();
+    // Open tabs, not counting New tabs.
+    int contentTabCount() const;
+    void closeAllTabs();
 
 signals:
     void closeRequested(const QString& key);
@@ -87,6 +98,9 @@ signals:
     void newTabShown();
     void compactChanged(bool compact);
     void activityClicked();
+    // The one bar's search on home, and its Enter.
+    void homeQueryChanged(const QString& text);
+    void homeQueryAccepted();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -98,6 +112,7 @@ private:
     void applyTheme();
     void updateStripWidth();
     void showMenu(int index, const QPoint& globalPos);
+    void showAppsMenu(QWidget* anchor);
     void onCurrentChanged(int index);
     void setCompact(bool on);
     void updateCompactBar();
@@ -119,10 +134,19 @@ private:
     bool m_watchingWindow = false;
     bool m_compact = false;
     bool m_switcherOpen = false;
-    QLabel* m_title = nullptr;              // compact: the current tab's title
-    QWidget* m_bottom = nullptr;            // compact: New tab · Tabs
-    QToolButton* m_newButton = nullptr;
-    QToolButton* m_tabsButton = nullptr;
-    QWidget* m_switcher = nullptr;          // compact: open tabs as cards
+    // A tab is being taken out while the switcher is up (its × or Close all
+    // apps): the current tab may move, and the switcher stays.
+    bool m_holdSwitcher = false;
+    QWidget* m_bottom = nullptr;            // compact: the one bar
+    QWidget* m_pill = nullptr;              // the current app, or the search on home
+    QLineEdit* m_pillSearch = nullptr;
+    QToolButton* m_appsButton = nullptr;    // the open-app count
+    QString m_prevKey;                      // the tab shown before the current one
+    QString m_returnKey;                    // the last tab that was not home
+    QWidget* m_switcher = nullptr;          // compact: open apps as cards
     QWidget* m_switcherGrid = nullptr;
+    QLabel* m_switcherCount = nullptr;      // "N open apps"
+    QLineEdit* m_switcherSearch = nullptr;  // shown with many apps
+    QWidget* m_switcherFoot = nullptr;      // "Close all apps", pinned under the cards
+    QToolButton* m_switcherCloseAll = nullptr;
 };

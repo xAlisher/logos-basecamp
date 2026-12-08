@@ -236,8 +236,51 @@ TestCase {
 
     function test_directory_card_copies_its_line() {
         const view = makeView();
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet (App), Signer (Background module) · Used by Chat (App)");
-        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Provided by main_ui · Used by Chat (App)");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet, Signer (background module) · Asked by Chat");
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Answered by main_ui · Asked by Chat");
+        compare(findChild(view, "intents.directory.copy.chain.watch").value, "chain.watch · Answered by Watcher (background module)", "no Asked by line without a user");
+    }
+
+    // Every item under `item`, depth first.
+    function descendants(item) {
+        let all = [];
+        for (let i = 0; i < item.children.length; ++i)
+            all = all.concat([item.children[i]], descendants(item.children[i]));
+        return all;
+    }
+
+    // Answered by / Asked by in one label column on every card, the names as
+    // plain text in the same size, no badge; only a background module is
+    // marked, in the secondary colour; a line with nobody on it is not there.
+    function test_directory_rows_are_a_two_label_grid() {
+        const view = makeView();
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        const answered = findChild(view, "intents.directory.answered.wallet.send");
+        const asked = findChild(view, "intents.directory.asked.wallet.send");
+        verify(answered.visible && asked.visible);
+        verify(!findChild(view, "intents.directory.asked.chain.watch").visible, "no Asked by line without a user");
+
+        const label = row => row.children[0];
+        const names = row => row.children[1];
+        compare(label(answered).text, "Answered by");
+        compare(label(asked).text, "Asked by");
+        compare(label(answered).width, label(asked).width, "one label column");
+        compare(names(answered).x, names(asked).x, "names start at one place");
+        compare(names(answered).mapToItem(view, 0, 0).x, names(findChild(view, "intents.directory.answered.chain.watch")).mapToItem(view, 0, 0).x, "on every card");
+
+        const card = findChild(view, "intents.directory.wallet.send");
+        const rowTexts = descendants(answered).concat(descendants(asked)).filter(item => item.visible && item.font !== undefined);
+        for (const text of rowTexts)
+            compare(text.font.pixelSize, Theme.typography.primaryText, "one text size: " + text.text);
+        compare(descendants(card).filter(item => item.labelItem !== undefined && item.iconItem !== undefined).length, 0, "no badges");
+
+        const marks = descendants(answered).filter(item => item.objectName === "intents.party.module" && item.visible);
+        compare(marks.length, 1, "only the background module is marked");
+        compare(marks[0].text, "· background module");
+        compare(marks[0].color, Theme.palette.textSecondary);
+        const shown = descendants(answered).filter(item => item.objectName === "intents.party" && item.visible).map(item => item.text);
+        compare(shown, ["Wallet,", "Signer"]);
     }
 
     // The intents with a card on the Directory page now.
@@ -246,6 +289,49 @@ TestCase {
             const card = findChild(view, "intents.directory.copy." + intent);
             return card !== null && card.visible;
         });
+    }
+
+    // On a narrow card the names wrap, a background module's mark on its
+    // own, and nothing runs under the copy button.
+    function test_directory_names_wrap_clear_of_the_copy_button() {
+        const view = makeView({
+            width: 300,
+            directory: [
+                {
+                    intent: "wallet.send",
+                    providers: [
+                        {
+                            label: "A Rather Long Provider Name",
+                            kind: "module"
+                        }
+                    ],
+                    users: [
+                        {
+                            label: "Chat",
+                            kind: "app"
+                        },
+                        {
+                            label: "Notes",
+                            kind: "app"
+                        },
+                        {
+                            label: "Blockchain",
+                            kind: "app"
+                        }
+                    ]
+                }
+            ]
+        });
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        const copy = findChild(view, "intents.directory.copy.wallet.send");
+        const copyLeft = copy.mapToItem(view, 0, 0).x;
+        const pieces = descendants(findChild(view, "intents.directory.wallet.send")).filter(item => item.visible && (item.objectName === "intents.party" || item.objectName === "intents.party.module"));
+        compare(pieces.length, 5);
+        for (const piece of pieces)
+            verify(piece.mapToItem(view, piece.width, 0).x <= copyLeft, piece.text + " ends at " + piece.mapToItem(view, piece.width, 0).x + ", the copy button starts at " + copyLeft);
+        const mark = pieces.find(item => item.objectName === "intents.party.module");
+        verify(mark.mapToItem(view, 0, 0).y > pieces[0].mapToItem(view, 0, 0).y, "the mark wrapped to its own line");
     }
 
     // All / Apps / Background modules: the parties of that kind, and the
@@ -259,15 +345,15 @@ TestCase {
         mouseClick(findChild(view, "intents.directory.filter.app"));
         waitForRendering(view);
         compare(directoryCards(view), ["basecamp.settings.open", "wallet.send"]);
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet (App) · Used by Chat (App)");
-        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Used by Chat (App)", "Basecamp is not an app");
-        verify(!findChild(view, "intents.directory.providers.basecamp.settings.open").visible, "no provider line where the filter hid them all");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet · Asked by Chat");
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Asked by Chat", "Basecamp is not an app");
+        verify(!findChild(view, "intents.directory.answered.basecamp.settings.open").visible, "no Answered by line where the filter hid them all");
 
         mouseClick(findChild(view, "intents.directory.filter.module"));
         waitForRendering(view);
         compare(directoryCards(view), ["chain.watch", "wallet.send"]);
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Signer (Background module)");
-        verify(!findChild(view, "intents.directory.users.wallet.send").visible, "no app among the users");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Signer (background module)");
+        verify(!findChild(view, "intents.directory.asked.wallet.send").visible, "no app among the users");
 
         mouseClick(findChild(view, "intents.directory.filter.all"));
         waitForRendering(view);

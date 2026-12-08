@@ -101,19 +101,44 @@ Item {
             }
         }
 
-        function kindLabel(kind) {
-            return kind === "app" ? qsTr("App") : kind === "module" ? qsTr("Background module") : "";
-        }
-
-        // "Wallet (App), Echo (Background module)"; Basecamp itself unmarked.
+        // "Wallet, Echo (background module)": only a background module is marked.
         function partiesLine(parties) {
-            return parties.map(party => party.kind === "" ? party.label : d.fill(qsTr("%1 (%2)"), [party.label, d.kindLabel(party.kind)])).join(", ");
+            return parties.map(party => party.kind === "module" ? qsTr("%1 (background module)").arg(party.label) : party.label).join(", ");
         }
 
         // What a card's copy button puts on the clipboard: the card as one line.
         function directoryLine(entry) {
-            return [entry.intent, entry.providers.length > 0 ? qsTr("Provided by %1").arg(d.partiesLine(entry.providers)) : (d.directoryFilter === "all" ? qsTr("Nothing installed provides it") : ""), entry.users.length > 0 ? qsTr("Used by %1").arg(d.partiesLine(entry.users)) : ""].filter(part => part !== "").join(" · ");
+            return [entry.intent, entry.providers.length > 0 ? qsTr("Answered by %1").arg(d.partiesLine(entry.providers)) : "", entry.users.length > 0 ? qsTr("Asked by %1").arg(d.partiesLine(entry.users)) : ""].filter(part => part !== "").join(" · ");
         }
+
+        // A Directory line's names as pieces: each name, then "· background
+        // module" for a background module, a comma after the last piece of
+        // each but the last party.
+        function partyPieces(parties) {
+            const pieces = [];
+            parties.forEach((party, index) => {
+                const comma = index < parties.length - 1 ? "," : "";
+                if (party.kind === "module") {
+                    pieces.push({
+                        text: party.label,
+                        mark: false
+                    });
+                    pieces.push({
+                        text: qsTr("· background module") + comma,
+                        mark: true
+                    });
+                } else {
+                    pieces.push({
+                        text: party.label + comma,
+                        mark: false
+                    });
+                }
+            });
+            return pieces;
+        }
+
+        // The Directory's label column, as wide as its wider label, on every card.
+        readonly property real partyLabelWidth: Math.ceil(Math.max(answeredProbe.implicitWidth, askedProbe.implicitWidth))
 
         readonly property string directoryEmpty: d.directoryFilter === "app" ? qsTr("No app provides or uses an intent.") : d.directoryFilter === "module" ? qsTr("No background module provides or uses an intent.") : qsTr("Nothing installed provides or uses an intent.")
 
@@ -129,63 +154,55 @@ Item {
         wrapMode: Text.Wrap
     }
 
-    // "Provided by" or "Used by", then each party, marked App or Background
-    // module; Basecamp itself is neither, and unmarked. Wraps on a phone.
-    component Parties: Flow {
+    // "Answered by" or "Asked by" in the label column, then the names, one
+    // text size; a background module says so after its name, in the
+    // secondary colour. No line without a name. Wraps on a phone.
+    component Parties: RowLayout {
         id: parties
         property string heading
         property var list: []
-        property bool primary: true
-        readonly property int textSize: primary ? Theme.typography.primaryText : Theme.typography.secondaryText
-        readonly property color textColor: primary ? Theme.palette.textSecondary : Theme.palette.textTertiary
         Layout.fillWidth: true
-        spacing: Theme.spacing.tiny
+        spacing: Theme.spacing.medium
         visible: list.length > 0
 
-        // Every item on a badge's height, so names and the heading share a line.
-        LogosBadge {
-            id: lineMetrics
-            visible: false
-            text: "App"
+        LogosText {
+            Layout.preferredWidth: d.partyLabelWidth
+            Layout.alignment: Qt.AlignTop
+            text: parties.heading
+            color: Theme.palette.textSecondary
         }
-        Item {
-            implicitWidth: headingText.implicitWidth
-            height: lineMetrics.implicitHeight
+        Flow {
+            id: names
+            Layout.fillWidth: true
+            spacing: Theme.spacing.tiny
 
-            LogosText {
-                id: headingText
-                anchors.verticalCenter: parent.verticalCenter
-                text: parties.heading
-                font.pixelSize: parties.textSize
-                color: parties.textColor
-            }
-        }
-        Repeater {
-            model: parties.list
+            // A name and its mark are separate pieces, so the mark wraps
+            // to the next line on its own where the line is full.
+            Repeater {
+                model: d.partyPieces(parties.list)
 
-            delegate: Row {
-                id: party
-                required property var modelData
-                required property int index
-                height: lineMetrics.implicitHeight
-                spacing: Theme.spacing.tiny
-
-                LogosText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    // A badge parts two names; without one, a comma does.
-                    text: party.modelData.label + (party.modelData.kind === "" && party.index < parties.list.length - 1 ? "," : "")
-                    font.pixelSize: parties.textSize
-                    color: parties.textColor
-                }
-                LogosBadge {
-                    objectName: "intents.party." + party.modelData.kind
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: party.modelData.kind !== ""
-                    text: party.modelData.kind === "module" ? qsTr("Background module") : qsTr("App")
-                    color: party.modelData.kind === "module" ? Theme.palette.textSecondary : Theme.palette.info
+                delegate: LogosText {
+                    required property var modelData
+                    objectName: modelData.mark ? "intents.party.module" : "intents.party"
+                    width: Math.min(implicitWidth, names.width)
+                    text: modelData.text
+                    color: modelData.mark ? Theme.palette.textSecondary : Theme.palette.text
+                    wrapMode: Text.Wrap
                 }
             }
         }
+    }
+
+    // What the Directory's label column is measured by.
+    LogosText {
+        id: answeredProbe
+        visible: false
+        text: qsTr("Answered by")
+    }
+    LogosText {
+        id: askedProbe
+        visible: false
+        text: qsTr("Asked by")
     }
 
     // The DS copy button, with a 44 px hit area where touch needs one.
@@ -403,26 +420,20 @@ Item {
                                     color: Theme.palette.text
                                     wrapMode: Text.WrapAnywhere
                                 }
-                                Parties {
-                                    objectName: "intents.directory.providers." + entry.modelData.intent
+                                ColumnLayout {
                                     Layout.topMargin: Theme.spacing.tiny
-                                    heading: qsTr("Provided by")
-                                    list: entry.modelData.providers
-                                }
-                                LogosText {
-                                    // Only where nothing is hidden by the filter.
-                                    visible: entry.modelData.providers.length === 0 && d.directoryFilter === "all"
-                                    Layout.topMargin: Theme.spacing.tiny
-                                    text: qsTr("Nothing installed provides it")
-                                    font.pixelSize: Theme.typography.primaryText
-                                    color: Theme.palette.textSecondary
-                                    wrapMode: Text.Wrap
-                                }
-                                Parties {
-                                    objectName: "intents.directory.users." + entry.modelData.intent
-                                    heading: qsTr("Used by")
-                                    list: entry.modelData.users
-                                    primary: false
+                                    spacing: Theme.spacing.tiny
+
+                                    Parties {
+                                        objectName: "intents.directory.answered." + entry.modelData.intent
+                                        heading: qsTr("Answered by")
+                                        list: entry.modelData.providers
+                                    }
+                                    Parties {
+                                        objectName: "intents.directory.asked." + entry.modelData.intent
+                                        heading: qsTr("Asked by")
+                                        list: entry.modelData.users
+                                    }
                                 }
 
                                 trailing: CardCopy {

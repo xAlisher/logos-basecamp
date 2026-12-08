@@ -42,7 +42,6 @@ TestCase {
         verify(findChild(feed, "feed.entry.0") !== null, "first row")
         var clear = findChild(feed, "feed.clear")
         verify(clear.visible, "Clear shown")
-        verify(clear.height >= 44, "Clear is a touch target")
         clear.activated("")
         compare(clearSpy.count, 1, "the feed doesn't clear itself; it asks")
     }

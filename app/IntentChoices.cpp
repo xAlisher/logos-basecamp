@@ -48,6 +48,15 @@ bool IntentChoices::revoke(const QString& intent, const QString& requester)
     return true;
 }
 
+int IntentChoices::revokeAll()
+{
+    const int count = int(m_rules.size());
+    if (count == 0) return 0;
+    m_rules.clear();
+    save();
+    return count;
+}
+
 int IntentChoices::prune(const std::function<bool(const QString&, const QString&)>& stillProvides)
 {
     const qsizetype gone = m_rules.removeIf([&](const Rule& rule) {
@@ -55,6 +64,21 @@ int IntentChoices::prune(const std::function<bool(const QString&, const QString&
     });
     if (gone > 0) save();
     return int(gone);
+}
+
+void IntentChoices::record(const QString& requester, const QString& intent,
+                           const QString& provider, const QString& outcome)
+{
+    m_history.prepend({QDateTime::currentDateTimeUtc(), requester, intent, provider, outcome});
+    while (m_history.size() > kHistoryCap) m_history.removeLast();
+    save();
+}
+
+void IntentChoices::clearHistory()
+{
+    if (m_history.isEmpty()) return;
+    m_history.clear();
+    save();
 }
 
 void IntentChoices::load()
@@ -74,6 +98,15 @@ void IntentChoices::load()
         if (rule.intent.isEmpty() || rule.requester.isEmpty() || rule.provider.isEmpty()) continue;
         m_rules.append(rule);
     }
+    for (const QJsonValue& v : root.value(QStringLiteral("history")).toArray()) {
+        if (m_history.size() >= kHistoryCap) break;
+        const QJsonObject o = v.toObject();
+        m_history.append({QDateTime::fromString(o.value(QStringLiteral("at")).toString(), Qt::ISODate),
+                          o.value(QStringLiteral("requester")).toString(),
+                          o.value(QStringLiteral("intent")).toString(),
+                          o.value(QStringLiteral("provider")).toString(),
+                          o.value(QStringLiteral("outcome")).toString()});
+    }
 }
 
 void IntentChoices::save() const
@@ -86,10 +119,19 @@ void IntentChoices::save() const
                                  {QStringLiteral("provider"), rule.provider},
                                  {QStringLiteral("createdAt"), rule.createdAt.toString(Qt::ISODate)}});
     }
+    QJsonArray history;
+    for (const Event& event : m_history) {
+        history.append(QJsonObject{{QStringLiteral("at"), event.at.toString(Qt::ISODate)},
+                                   {QStringLiteral("requester"), event.requester},
+                                   {QStringLiteral("intent"), event.intent},
+                                   {QStringLiteral("provider"), event.provider},
+                                   {QStringLiteral("outcome"), event.outcome}});
+    }
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QSaveFile file(m_path);
     if (!file.open(QIODevice::WriteOnly)
-        || file.write(QJsonDocument(QJsonObject{{QStringLiteral("rules"), rules}})
+        || file.write(QJsonDocument(QJsonObject{{QStringLiteral("rules"), rules},
+                                                {QStringLiteral("history"), history}})
                           .toJson(QJsonDocument::Compact)) < 0
         || !file.commit())
         qWarning() << "IntentChoices: failed to write" << m_path;

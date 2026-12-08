@@ -54,7 +54,7 @@ IntentDialog {
     // `dispatchId` is the BROKER's id for this request, never the requester's
     // own — that one never leaves its side.
     // `remember`: "once", "app" (this intent from this app) or "any" (from
-    // any app).
+    // any app). Settings > Intents takes a remembered one back.
     signal providerChosen(string dispatchId, string providerName, string remember)
     signal choiceCancelled(string dispatchId)
 
@@ -509,7 +509,8 @@ IntentDialog {
         // Between the list and the Open button: pick the app, then how long
         // the choice lasts, then confirm. Every intent gets all three, since
         // whether one moves value can't be told from its name; the person
-        // decides. Never offered for a link (rememberLookup).
+        // decides, and takes it back in Settings › Intents. Never offered for
+        // a link (rememberLookup).
         ColumnLayout {
             objectName: "intentChooserRemember"
             Layout.fillWidth: true

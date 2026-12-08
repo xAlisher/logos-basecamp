@@ -248,7 +248,7 @@ Item {
 
         function onIntentSwitched(providerLabel, intent, requesterLabel) {
             intentSwitchedToast.show(qsTr("Switching to %1").arg(providerLabel),
-                                     _dialogDeps.fill(qsTr("To answer %1 for %2."),
+                                     _dialogDeps.fill(qsTr("To answer %1 for %2. Change this in Settings › Intents."),
                                                       [intent, requesterLabel]));
         }
 

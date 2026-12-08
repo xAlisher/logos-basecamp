@@ -7,21 +7,22 @@
 
 #include <functional>
 
-// What the person told the chooser to remember (#612).
+// What the person told the chooser to remember, and what was asked (#612).
 //
 // A rule is { intent, requester | "*", provider, createdAt }. It routes a
 // request without the chooser only while its provider is among the ones the
 // chooser would have offered, which is "still installed and still declares the
 // intent". A requester's own rule wins over an "any app" one.
 //
-// The shell's alone: no app reads the rules, and a request answers exactly as
-// it would through the chooser, so this adds no way to learn what is
-// installed. Kept in the profile (--user-dir), so it resets with it.
+// The shell's alone: no app reads the rules or the history, and a request
+// answers exactly as it would through the chooser, so this adds no way to learn
+// what is installed. Kept in the profile (--user-dir), so it resets with it.
 //
 // Dependency-free like RecentlyClosedStore, so the matching rules are unit
 // tested without a shell.
 class IntentChoices {
 public:
+    static constexpr int kHistoryCap = 200;
     static inline const QString kAnyApp = QStringLiteral("*");
 
     struct Rule {
@@ -29,6 +30,15 @@ public:
         QString requester;   // an app, or kAnyApp
         QString provider;
         QDateTime createdAt;
+    };
+
+    // What happened to one request that reached the chooser step.
+    struct Event {
+        QDateTime at;
+        QString requester;
+        QString intent;
+        QString provider;    // empty when none was picked
+        QString outcome;     // "chosen", "remembered", "cancelled", "ended"
     };
 
     // An empty path keeps everything in memory.
@@ -41,12 +51,20 @@ public:
     // Replaces the rule for the same intent and requester.
     void remember(const QString& intent, const QString& requester, const QString& provider);
     bool revoke(const QString& intent, const QString& requester);
+    // Drops every rule; the history stays. Returns how many went.
+    int revokeAll();
 
     // Drops the rules whose provider no longer provides their intent. A new
     // provider of the intent never inherits them. Returns how many went.
     int prune(const std::function<bool(const QString& provider, const QString& intent)>& stillProvides);
 
+    // Newest first, at most kHistoryCap.
+    void record(const QString& requester, const QString& intent,
+                const QString& provider, const QString& outcome);
+    void clearHistory();
+
     const QList<Rule>& rules() const { return m_rules; }
+    const QList<Event>& history() const { return m_history; }
 
 private:
     void load();
@@ -54,4 +72,5 @@ private:
 
     QString m_path;
     QList<Rule> m_rules;
+    QList<Event> m_history;
 };

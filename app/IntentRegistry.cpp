@@ -13,6 +13,7 @@
 namespace {
 
 constexpr const char* kTypeUiQml = "ui_qml";
+constexpr const char* kTypeCore = "core";
 
 bool isReservedNamespace(const QString& name)
 {
@@ -657,4 +658,57 @@ IntentRegistry::Resolution IntentRegistry::resolveFor(const QString& requesterNa
     resolution.status = resolution.found.isEmpty() ? None
                       : (resolution.found.size() == 1 ? Ok : Ambiguous);
     return resolution;
+}
+
+void IntentRegistry::setModuleDeclarations(const QMap<QString, QString>& installDirs)
+{
+    m_moduleProvides.clear();
+    m_moduleUses.clear();
+    // Their problems are intents_module's to report: it reads the same files.
+    QStringList ignored;
+    for (auto it = installDirs.cbegin(); it != installDirs.cend(); ++it) {
+        const QString& name = it.key();
+        if (name.isEmpty() || name == m_shellModuleName || name == m_linkModuleName) continue;
+        QString error;
+        const QVariantMap onDisk = readMetadataFile(it.value(), &error);
+        if (onDisk.value(QStringLiteral("type")).toString() != QLatin1String(kTypeCore)) continue;
+        QStringList provides = parseIntentArray(onDisk.value(QStringLiteral("provides")), name,
+                                                QStringLiteral("provides"), false, &ignored);
+        provides.removeIf(isReservedNamespace);
+        const QStringList uses = parseIntentArray(onDisk.value(QStringLiteral("uses")), name,
+                                                  QStringLiteral("uses"), true, &ignored);
+        if (!provides.isEmpty()) m_moduleProvides.insert(name, provides);
+        if (!uses.isEmpty()) m_moduleUses.insert(name, uses);
+    }
+}
+
+QList<IntentRegistry::DirectoryEntry> IntentRegistry::directory() const
+{
+    const auto kindOf = [this](const QString& name) {
+        return name == m_shellModuleName || name == m_linkModuleName ? PartyKind::Shell : PartyKind::App;
+    };
+    QMap<QString, DirectoryEntry> byIntent;
+    const auto add = [&byIntent](const QMap<QString, QStringList>& table, auto kind,
+                                 QList<Party> DirectoryEntry::*side) {
+        for (auto it = table.cbegin(); it != table.cend(); ++it) {
+            for (const QString& intent : it.value()) {
+                DirectoryEntry& entry = byIntent[intent];
+                entry.intent = intent;
+                (entry.*side).append({it.key(), kind(it.key())});
+            }
+        }
+    };
+    const auto module = [](const QString&) { return PartyKind::Module; };
+    add(m_provides, kindOf, &DirectoryEntry::providers);
+    add(m_moduleProvides, module, &DirectoryEntry::providers);
+    add(m_uses, kindOf, &DirectoryEntry::users);
+    add(m_moduleUses, module, &DirectoryEntry::users);
+    return byIntent.values();
+}
+
+QString IntentRegistry::hostLabel(const QString& moduleName) const
+{
+    if (isShellProvider(moduleName)) return tr("Basecamp");
+    if (isLinkRequester(moduleName)) return tr("Web links");
+    return QString();
 }

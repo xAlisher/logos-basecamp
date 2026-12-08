@@ -135,6 +135,11 @@ class MainUIBackend : public QObject {
     Q_PROPERTY(bool repositoriesLoading READ repositoriesLoading NOTIFY repositoriesLoadingChanged)
     Q_PROPERTY(QString downloadSource READ downloadSource NOTIFY downloadSourceChanged)
     Q_PROPERTY(bool onboardingRequired READ onboardingRequired NOTIFY onboardingRequiredChanged)
+
+    // Settings > Intents (#612). The shell's alone: no app reads these.
+    Q_PROPERTY(QVariantList intentRules READ intentRules NOTIFY intentChoicesChanged)
+    Q_PROPERTY(QVariantList intentHistory READ intentHistory NOTIFY intentChoicesChanged)
+    Q_PROPERTY(QVariantList intentDirectory READ intentDirectory NOTIFY intentDirectoryChanged)
     Q_PROPERTY(bool online READ online NOTIFY onlineChanged)
     Q_PROPERTY(QString storageState READ storageState NOTIFY storageStateChanged)
     Q_PROPERTY(QString storageError READ storageError NOTIFY storageStateChanged)
@@ -248,6 +253,13 @@ public slots:
     // Whether the chooser offers to remember: never for a link, whose request
     // a web page causes.
     Q_INVOKABLE bool canRememberIntentChoice(const QString& requesterName) const;
+    Q_INVOKABLE void revokeIntentChoice(const QString& intent, const QString& requester);
+    Q_INVOKABLE void revokeAllIntentChoices();
+    Q_INVOKABLE void clearIntentHistory();
+    QVariantList intentRules() const;
+    QVariantList intentHistory() const;
+    QVariantList intentDirectory() const;
+    QString intentPartyLabel(const QString& moduleName) const;
     Q_INVOKABLE void cancelIntentChooser(const QString& dispatchId);
     // The chooser dialog has closed, after its exit transition: the next one may come up.
     Q_INVOKABLE void intentChooserClosed(const QString& dispatchId);
@@ -386,6 +398,8 @@ signals:
     // A remembered choice routed a request without the chooser: the toast.
     void intentSwitched(const QString& providerLabel, const QString& intent,
                         const QString& requesterLabel);
+    void intentChoicesChanged();
+    void intentDirectoryChanged();
 
     // Nothing installed provides the requested capability, but the catalog
     // knows packages that would. `candidates` is sorted. The REQUESTER is never
@@ -581,7 +595,7 @@ private:
     // same reason: bridges tell it when they go.
     IntentsModuleHost*   m_intentsHost     = nullptr;
     IntentChooserQueue*  m_chooserQueue    = nullptr;
-    // Remembered chooser answers (#612).
+    // Remembered chooser answers and the request history (#612).
     std::unique_ptr<IntentChoices> m_intentChoices;
     struct ChooserAsk { QString intent; QString requester; };
     QHash<QString, ChooserAsk> m_chooserAsks;   // on screen or queued, by dispatch
@@ -590,6 +604,7 @@ private:
     void withdrawIntentChooser(const QString& id);
     void routeIntentChoice(const QString& id, const QString& provider);
     void pruneIntentChoices();
+    QMap<QString, QString> moduleDirs() const;
     ConfirmationQueue*   m_confirmations   = nullptr;
     std::unique_ptr<ShellIntentEndpoint> m_shellEndpoint;
     std::unique_ptr<ShellIntentChooser>  m_intentChooser;

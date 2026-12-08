@@ -151,6 +151,11 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     m_packageCoordinator->setChangeInFlight([this]() { return !m_confirmations->changing().isEmpty(); });
     connect(m_packageCoordinator, &PackageCoordinator::installedPackagesRead,
             m_confirmations, &ConfirmationQueue::installedChanged);
+    // Settings > Intents names apps by their display names, known from here on.
+    connect(m_packageCoordinator, &PackageCoordinator::installedPackagesRead, this, [this]() {
+        emit intentChoicesChanged();
+        emit intentDirectoryChanged();
+    });
     connect(m_packageCoordinator, &PackageCoordinator::packageOnItsWay,
             m_confirmations, &ConfirmationQueue::progressed);
     connect(m_packageCoordinator, &PackageCoordinator::packageFilesChanged,
@@ -821,19 +826,31 @@ void MainUIBackend::pushInstalledToIntentsModule()
             {QStringLiteral("displayName"), displayName},
             {QStringLiteral("iconSource"), icon}});
     }
-    if (m_core) {
-        for (const QJsonValue& v : QJsonDocument::fromJson(m_core->modulesInfoJson().toUtf8()).array()) {
-            const QJsonObject module = v.toObject();
-            const QString name = module.value(QStringLiteral("name")).toString();
-            if (name.isEmpty() || plugins.contains(name) || m_uiPluginManager->isAppBackend(name)) continue;
-            const QFileInfo path(module.value(QStringLiteral("path")).toString());
-            installed.append(QJsonObject{
-                {QStringLiteral("name"), name},
-                {QStringLiteral("installDir"), path.isDir() ? path.absoluteFilePath() : path.absolutePath()},
-                {QStringLiteral("displayName"), displayNameFor(name)}});
-        }
+    const QMap<QString, QString> modules = moduleDirs();
+    for (auto it = modules.cbegin(); it != modules.cend(); ++it) {
+        installed.append(QJsonObject{
+            {QStringLiteral("name"), it.key()},
+            {QStringLiteral("installDir"), it.value()},
+            {QStringLiteral("displayName"), displayNameFor(it.key())}});
     }
     m_intentsHost->setInstalled(installed);
+}
+
+// The modules the core knows that are neither an app nor an app's backend,
+// by name, with the directory their metadata.json is in.
+QMap<QString, QString> MainUIBackend::moduleDirs() const
+{
+    QMap<QString, QString> dirs;
+    if (!m_core || !m_uiPluginManager) return dirs;
+    const QMap<QString, QVariantMap> plugins = m_uiPluginManager->uiPluginMetadataSnapshot();
+    for (const QJsonValue& v : QJsonDocument::fromJson(m_core->modulesInfoJson().toUtf8()).array()) {
+        const QJsonObject module = v.toObject();
+        const QString name = module.value(QStringLiteral("name")).toString();
+        if (name.isEmpty() || plugins.contains(name) || m_uiPluginManager->isAppBackend(name)) continue;
+        const QFileInfo path(module.value(QStringLiteral("path")).toString());
+        dirs.insert(name, path.isDir() ? path.absoluteFilePath() : path.absolutePath());
+    }
+    return dirs;
 }
 
 void MainUIBackend::rebuildIntentRegistry()
@@ -846,7 +863,9 @@ void MainUIBackend::rebuildIntentRegistry()
         [this](const QString& name) {
             return m_uiPluginManager->pluginIconUrl(name);
         });
+    m_intentRegistry->setModuleDeclarations(moduleDirs());
     pruneIntentChoices();
+    emit intentDirectoryChanged();
 
     // Surface what was skipped or refused. Without this a malformed `uses`
     // block is invisible: the app's request comes back `not_declared` and the
@@ -941,12 +960,16 @@ void MainUIBackend::resolveIntentChooser(const QString& dispatchId,
                                          const QString& remember)
 {
     const ChooserAsk ask = m_chooserAsks.take(dispatchId);
-    if (!ask.intent.isEmpty() && canRememberIntentChoice(ask.requester)
-        && (remember == QLatin1String("app") || remember == QLatin1String("any")))
-        m_intentChoices->remember(ask.intent,
-                                  remember == QLatin1String("any") ? IntentChoices::kAnyApp
-                                                                   : ask.requester,
-                                  providerName);
+    if (!ask.intent.isEmpty()) {
+        if (canRememberIntentChoice(ask.requester)
+            && (remember == QLatin1String("app") || remember == QLatin1String("any")))
+            m_intentChoices->remember(ask.intent,
+                                      remember == QLatin1String("any") ? IntentChoices::kAnyApp
+                                                                       : ask.requester,
+                                      providerName);
+        m_intentChoices->record(ask.requester, ask.intent, providerName, QStringLiteral("chosen"));
+        emit intentChoicesChanged();
+    }
     routeIntentChoice(dispatchId, providerName);
 }
 
@@ -960,7 +983,11 @@ void MainUIBackend::routeIntentChoice(const QString& dispatchId, const QString& 
 
 void MainUIBackend::cancelIntentChooser(const QString& dispatchId)
 {
-    m_chooserAsks.remove(dispatchId);
+    const ChooserAsk ask = m_chooserAsks.take(dispatchId);
+    if (!ask.intent.isEmpty()) {
+        m_intentChoices->record(ask.requester, ask.intent, QString(), QStringLiteral("cancelled"));
+        emit intentChoicesChanged();
+    }
     if (m_intentsHost && m_intentsHost->ownsChoice(dispatchId))
         m_intentsHost->cancelChoice(dispatchId);
     else if (m_intentBroker)
@@ -1156,7 +1183,9 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
     }
     // Answered as the person said to, and said so every time: switching apps
     // without a click is dramatic even when approved before.
-    emit intentSwitched(displayNameFor(remembered), intent, displayNameFor(requester));
+    m_intentChoices->record(requester, intent, remembered, QStringLiteral("remembered"));
+    emit intentChoicesChanged();
+    emit intentSwitched(intentPartyLabel(remembered), intent, intentPartyLabel(requester));
     // Not from inside the broker's present() call.
     QMetaObject::invokeMethod(this, [this, id, remembered]() { routeIntentChoice(id, remembered); },
                               Qt::QueuedConnection);
@@ -1164,7 +1193,11 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
 
 void MainUIBackend::withdrawIntentChooser(const QString& id)
 {
-    m_chooserAsks.remove(id);
+    const ChooserAsk ask = m_chooserAsks.take(id);
+    if (!ask.intent.isEmpty()) {
+        m_intentChoices->record(ask.requester, ask.intent, QString(), QStringLiteral("ended"));
+        emit intentChoicesChanged();
+    }
     m_chooserQueue->withdraw(id);
 }
 
@@ -1172,6 +1205,22 @@ bool MainUIBackend::canRememberIntentChoice(const QString& requesterName) const
 {
     return !requesterName.isEmpty()
         && !(m_intentRegistry && m_intentRegistry->isLinkRequester(requesterName));
+}
+
+void MainUIBackend::revokeIntentChoice(const QString& intent, const QString& requester)
+{
+    if (m_intentChoices->revoke(intent, requester)) emit intentChoicesChanged();
+}
+
+void MainUIBackend::revokeAllIntentChoices()
+{
+    if (m_intentChoices->revokeAll() > 0) emit intentChoicesChanged();
+}
+
+void MainUIBackend::clearIntentHistory()
+{
+    m_intentChoices->clearHistory();
+    emit intentChoicesChanged();
 }
 
 // A provider that went, or stopped declaring the intent, takes its rules with
@@ -1184,11 +1233,68 @@ void MainUIBackend::pruneIntentChoices()
     const QMap<QString, QVariantMap> apps = m_uiPluginManager->uiPluginMetadataSnapshot();
     if (apps.isEmpty()) return;   // the bootstrap rebuild, before the scan
     const QStringList modules = m_coreModuleManager ? m_coreModuleManager->knownModules() : QStringList();
-    m_intentChoices->prune([&](const QString& provider, const QString& intent) {
+    const int gone = m_intentChoices->prune([&](const QString& provider, const QString& intent) {
         if (m_intentRegistry->declaresProvide(provider, intent)) return true;
         if (apps.contains(provider)) return !m_uiPluginManager->backendOfApp(provider).isEmpty();
         return modules.contains(provider);
     });
+    if (gone > 0) emit intentChoicesChanged();
+}
+
+QVariantList MainUIBackend::intentRules() const
+{
+    QVariantList out;
+    for (const IntentChoices::Rule& rule : m_intentChoices->rules()) {
+        const bool anyApp = rule.requester == IntentChoices::kAnyApp;
+        out.append(QVariantMap{
+            {QStringLiteral("intent"), rule.intent},
+            {QStringLiteral("requester"), rule.requester},
+            {QStringLiteral("requesterLabel"), anyApp ? tr("Any app") : intentPartyLabel(rule.requester)},
+            {QStringLiteral("provider"), rule.provider},
+            {QStringLiteral("providerLabel"), intentPartyLabel(rule.provider)},
+            {QStringLiteral("createdAt"), rule.createdAt.toLocalTime()}});
+    }
+    return out;
+}
+
+QVariantList MainUIBackend::intentHistory() const
+{
+    QVariantList out;
+    for (const IntentChoices::Event& event : m_intentChoices->history()) {
+        out.append(QVariantMap{
+            {QStringLiteral("at"), event.at.toLocalTime()},
+            {QStringLiteral("intent"), event.intent},
+            {QStringLiteral("requesterLabel"), intentPartyLabel(event.requester)},
+            {QStringLiteral("providerLabel"), event.provider.isEmpty() ? QString()
+                                                                      : intentPartyLabel(event.provider)},
+            {QStringLiteral("outcome"), event.outcome}});
+    }
+    return out;
+}
+
+QVariantList MainUIBackend::intentDirectory() const
+{
+    QVariantList out;
+    if (!m_intentRegistry) return out;
+    // `kind`: "app" (a window), "module" (a core module, no window), or ""
+    // for Basecamp itself, which is neither.
+    const auto parties = [this](const QList<IntentRegistry::Party>& list) {
+        QVariantList shown;
+        for (const IntentRegistry::Party& party : list) {
+            const QString kind = party.kind == IntentRegistry::PartyKind::App ? QStringLiteral("app")
+                : party.kind == IntentRegistry::PartyKind::Module ? QStringLiteral("module")
+                : QString();
+            shown.append(QVariantMap{{QStringLiteral("label"), intentPartyLabel(party.name)},
+                                     {QStringLiteral("kind"), kind}});
+        }
+        return shown;
+    };
+    for (const IntentRegistry::DirectoryEntry& entry : m_intentRegistry->directory()) {
+        out.append(QVariantMap{{QStringLiteral("intent"), entry.intent},
+                               {QStringLiteral("providers"), parties(entry.providers)},
+                               {QStringLiteral("users"), parties(entry.users)}});
+    }
+    return out;
 }
 
 void MainUIBackend::noticeBuiltInCopy(const QString& name, const QString& from, const QString& to,
@@ -1287,6 +1393,13 @@ void MainUIBackend::beginIntentInstall(const QString& providerName)
 
 QString MainUIBackend::displayNameFor(const QString& n) const {
     return m_packageCoordinator ? m_packageCoordinator->displayNameFor(n) : n;
+}
+
+// Basecamp's own parties by what they are (IntentRegistry::hostLabel), the
+// rest by their display names.
+QString MainUIBackend::intentPartyLabel(const QString& n) const {
+    const QString host = m_intentRegistry ? m_intentRegistry->hostLabel(n) : QString();
+    return host.isEmpty() ? displayNameFor(n) : host;
 }
 void MainUIBackend::confirmUninstallCascade(const QString& n, const QStringList& optionalNames, const QVariantMap& optionalVersionPins, bool trustPublishers) { m_packageCoordinator->confirmUninstallCascade(n, optionalNames, optionalVersionPins, trustPublishers); }
 void MainUIBackend::confirmUninstallMultiCascade(const QStringList& names) { m_packageCoordinator->confirmUninstallMultiCascade(names); }

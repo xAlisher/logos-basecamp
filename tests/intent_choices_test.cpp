@@ -1,8 +1,8 @@
 // srcdeps: IntentChoices.cpp
 //
-// Remembered chooser answers (#612): which rule routes a request and when one
-// stops applying. Persistence is checked through a second store over the same
-// file, as a restart reads it.
+// Remembered chooser answers (#612): which rule routes a request, when one
+// stops applying, and the history's cap. Persistence is checked through a
+// second store over the same file, as a restart reads it.
 
 #include "../app/IntentChoices.h"
 
@@ -64,6 +64,19 @@ private slots:
         QVERIFY(choices.rules().isEmpty());
     }
 
+    void revokeAllDropsEveryRuleAndKeepsHistory()
+    {
+        IntentChoices choices;
+        QCOMPARE(choices.revokeAll(), 0);
+        choices.remember("wallet.send", "chat_ui", "wallet_a");
+        choices.remember("wallet.send", IntentChoices::kAnyApp, "wallet_b");
+        choices.record("chat_ui", "wallet.send", "wallet_a", "chosen");
+        QCOMPARE(choices.revokeAll(), 2);
+        QVERIFY(choices.rules().isEmpty());
+        QCOMPARE(choices.history().size(), 1);
+        QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_a", "wallet_b"}), QString());
+    }
+
     void pruneDropsUninstalledAndUndeclared()
     {
         IntentChoices choices;
@@ -79,6 +92,18 @@ private slots:
         QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_a", "wallet_c"}), QString());
     }
 
+    void historyIsCappedNewestFirst()
+    {
+        IntentChoices choices;
+        for (int i = 0; i < IntentChoices::kHistoryCap + 25; ++i)
+            choices.record("chat_ui", QStringLiteral("intent.%1").arg(i), "wallet_a", "chosen");
+        QCOMPARE(choices.history().size(), IntentChoices::kHistoryCap);
+        QCOMPARE(choices.history().first().intent,
+                 QStringLiteral("intent.%1").arg(IntentChoices::kHistoryCap + 24));
+        choices.clearHistory();
+        QVERIFY(choices.history().isEmpty());
+    }
+
     void survivesARestart()
     {
         QTemporaryDir dir;
@@ -86,9 +111,12 @@ private slots:
         {
             IntentChoices choices(path);
             choices.remember("wallet.send", "chat_ui", "wallet_b");
+            choices.record("chat_ui", "wallet.send", "wallet_b", "remembered");
         }
         IntentChoices again(path);
         QCOMPARE(again.providerFor("wallet.send", "chat_ui", {"wallet_b"}), QStringLiteral("wallet_b"));
+        QCOMPARE(again.history().size(), 1);
+        QCOMPARE(again.history().first().outcome, QStringLiteral("remembered"));
     }
 
     // A hand-edited file never yields a rule that names no provider or no

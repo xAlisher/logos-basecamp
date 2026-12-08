@@ -200,6 +200,13 @@ public:
     };
     QList<DirectoryEntry> directory() const;
 
+    // What Settings > Intents calls Basecamp's own parties, by the names this
+    // host registered them under: the shell is "Basecamp", and the requester
+    // a basecamp:// link asks under is "Web links". Empty for any other name.
+    // Never from a manifest's display_name: an app that calls itself
+    // "Basecamp" is still that app, shown by its own name and kind.
+    QString hostLabel(const QString& moduleName) const;
+
     // Everything skipped or refused during the last rebuild. Never fatal, never
     // surfaced to an app — but a capability that silently fails to register is
     // otherwise very hard to diagnose from outside.

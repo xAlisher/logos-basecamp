@@ -78,7 +78,7 @@ TestCase {
             intent: "basecamp.settings.open",
             providers: [
                 {
-                    label: "main_ui",
+                    label: "Basecamp",
                     kind: ""
                 }
             ],
@@ -86,6 +86,10 @@ TestCase {
                 {
                     label: "Chat",
                     kind: "app"
+                },
+                {
+                    label: "Web links",
+                    kind: ""
                 }
             ]
         }
@@ -238,8 +242,44 @@ TestCase {
     function test_directory_card_copies_its_line() {
         const view = makeView();
         compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet, Signer (background module) · Asked by Chat");
-        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Answered by main_ui · Asked by Chat");
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Answered by Basecamp · Asked by Chat, Web links");
         compare(findChild(view, "intents.directory.copy.chain.watch").value, "chain.watch · Answered by Watcher (background module)", "no Asked by line without a user");
+    }
+
+    // Basecamp's own parties by role, as the backend names them; an app that
+    // calls itself "Basecamp" is its own name, an app, and not the shell.
+    function test_directory_names_basecamp_by_role_and_keeps_an_impostor_apart() {
+        const view = makeView({
+            directory: [
+                {
+                    intent: "basecamp.settings.open",
+                    providers: [
+                        {
+                            label: "Basecamp",
+                            kind: ""
+                        }
+                    ],
+                    users: [
+                        {
+                            label: "Basecamp",
+                            kind: "app"
+                        },
+                        {
+                            label: "Web links",
+                            kind: ""
+                        }
+                    ]
+                }
+            ]
+        });
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        const shown = row => descendants(findChild(view, row)).filter(item => item.objectName === "intents.party" && item.visible).map(item => item.text);
+        compare(shown("intents.directory.answered.basecamp.settings.open"), ["Basecamp"]);
+        compare(shown("intents.directory.asked.basecamp.settings.open"), ["Basecamp,", "Web links"], "the impostor is a name of its own");
+        pickFilter(view, 1, "Apps");
+        waitForRendering(view);
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Asked by Basecamp", "only the app is an app");
     }
 
     // Every item under `item`, depth first.

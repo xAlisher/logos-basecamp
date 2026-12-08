@@ -705,3 +705,10 @@ QList<IntentRegistry::DirectoryEntry> IntentRegistry::directory() const
     add(m_moduleUses, module, &DirectoryEntry::users);
     return byIntent.values();
 }
+
+QString IntentRegistry::hostLabel(const QString& moduleName) const
+{
+    if (isShellProvider(moduleName)) return tr("Basecamp");
+    if (isLinkRequester(moduleName)) return tr("Web links");
+    return QString();
+}

@@ -70,6 +70,7 @@ private slots:
     void testRepeatedInstallableInputChangesNothing();
     void testRebuildRecomputesInstallable();
     void testDirectoryMarksAppsModulesAndTheShell();
+    void testHostPartiesAreNamedByRoleNotByManifest();
     void testModuleDeclarationsNeverResolve();
 };
 
@@ -674,6 +675,44 @@ void TestIntentRegistry::testDirectoryMarksAppsModulesAndTheShell()
     for (const auto& entry : registry.directory())
         for (const auto& party : entry.providers + entry.users)
             QVERIFY(party.kind != IntentRegistry::PartyKind::Module);
+}
+
+// Basecamp's own parties go by their role, from the names this host registered
+// them under. An app whose display name is "Basecamp" stays that app.
+void TestIntentRegistry::testHostPartiesAreNamedByRoleNotByManifest()
+{
+    QTemporaryDir root;
+    const QString fake = makeApp(root, QStringLiteral("fake"),
+        R"({"name":"fake_basecamp","type":"ui_qml","display_name":"Basecamp",
+            "uses":[{"intent":"basecamp.settings.open"}]})");
+
+    IntentRegistry registry;
+    registry.registerShellProvider(QStringLiteral("main_ui"), { QStringLiteral("basecamp.settings.open") },
+                                   {}, QStringLiteral("Logos"), QString());
+    registry.registerLinkRequester(QStringLiteral("logos_link"), { QStringLiteral("basecamp.settings.open") });
+    // Every manifest and catalogue name says "Basecamp", the shell's included.
+    registry.rebuild({ { QStringLiteral("fake_basecamp"), plugin(fake) } },
+                     [](const QString&) { return QStringLiteral("Basecamp"); }, nullptr);
+
+    QCOMPARE(registry.hostLabel(QStringLiteral("main_ui")), QStringLiteral("Basecamp"));
+    QCOMPARE(registry.hostLabel(QStringLiteral("logos_link")), QStringLiteral("Web links"));
+    QVERIFY2(registry.hostLabel(QStringLiteral("fake_basecamp")).isEmpty(), "not the host's");
+    QVERIFY(registry.hostLabel(QString()).isEmpty());
+
+    IntentRegistry::DirectoryEntry settings;
+    for (const auto& entry : registry.directory())
+        if (entry.intent == QStringLiteral("basecamp.settings.open")) settings = entry;
+    QCOMPARE(settings.providers.size(), 1);
+    QCOMPARE(registry.hostLabel(settings.providers.first().name), QStringLiteral("Basecamp"));
+    QCOMPARE(settings.providers.first().kind, IntentRegistry::PartyKind::Shell);
+
+    QMap<QString, IntentRegistry::PartyKind> users;
+    for (const auto& party : settings.users) users.insert(party.name, party.kind);
+    QCOMPARE(users.size(), 2);
+    QCOMPARE(users.value(QStringLiteral("logos_link")), IntentRegistry::PartyKind::Shell);
+    QCOMPARE(registry.hostLabel(QStringLiteral("logos_link")), QStringLiteral("Web links"));
+    QVERIFY2(users.contains(QStringLiteral("fake_basecamp")), "its own row, not merged with the shell");
+    QCOMPARE(users.value(QStringLiteral("fake_basecamp")), IntentRegistry::PartyKind::App);
 }
 
 // Shown only: the QML path neither dispatches to a core module nor takes a

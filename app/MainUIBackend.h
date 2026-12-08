@@ -607,6 +607,7 @@ private:
     void routeIntentChoice(const QString& id, const QString& provider);
     void refuseIntentChoice(const QString& id);
     void pruneIntentChoices();
+    QMap<QString, QString> moduleDirs() const;
     ConfirmationQueue*   m_confirmations   = nullptr;
     std::unique_ptr<ShellIntentEndpoint> m_shellEndpoint;
     std::unique_ptr<ShellIntentChooser>  m_intentChooser;

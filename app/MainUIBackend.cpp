@@ -826,19 +826,31 @@ void MainUIBackend::pushInstalledToIntentsModule()
             {QStringLiteral("displayName"), displayName},
             {QStringLiteral("iconSource"), icon}});
     }
-    if (m_core) {
-        for (const QJsonValue& v : QJsonDocument::fromJson(m_core->modulesInfoJson().toUtf8()).array()) {
-            const QJsonObject module = v.toObject();
-            const QString name = module.value(QStringLiteral("name")).toString();
-            if (name.isEmpty() || plugins.contains(name) || m_uiPluginManager->isAppBackend(name)) continue;
-            const QFileInfo path(module.value(QStringLiteral("path")).toString());
-            installed.append(QJsonObject{
-                {QStringLiteral("name"), name},
-                {QStringLiteral("installDir"), path.isDir() ? path.absoluteFilePath() : path.absolutePath()},
-                {QStringLiteral("displayName"), displayNameFor(name)}});
-        }
+    const QMap<QString, QString> modules = moduleDirs();
+    for (auto it = modules.cbegin(); it != modules.cend(); ++it) {
+        installed.append(QJsonObject{
+            {QStringLiteral("name"), it.key()},
+            {QStringLiteral("installDir"), it.value()},
+            {QStringLiteral("displayName"), displayNameFor(it.key())}});
     }
     m_intentsHost->setInstalled(installed);
+}
+
+// The modules the core knows that are neither an app nor an app's backend,
+// by name, with the directory their metadata.json is in.
+QMap<QString, QString> MainUIBackend::moduleDirs() const
+{
+    QMap<QString, QString> dirs;
+    if (!m_core || !m_uiPluginManager) return dirs;
+    const QMap<QString, QVariantMap> plugins = m_uiPluginManager->uiPluginMetadataSnapshot();
+    for (const QJsonValue& v : QJsonDocument::fromJson(m_core->modulesInfoJson().toUtf8()).array()) {
+        const QJsonObject module = v.toObject();
+        const QString name = module.value(QStringLiteral("name")).toString();
+        if (name.isEmpty() || plugins.contains(name) || m_uiPluginManager->isAppBackend(name)) continue;
+        const QFileInfo path(module.value(QStringLiteral("path")).toString());
+        dirs.insert(name, path.isDir() ? path.absoluteFilePath() : path.absolutePath());
+    }
+    return dirs;
 }
 
 void MainUIBackend::rebuildIntentRegistry()
@@ -851,6 +863,7 @@ void MainUIBackend::rebuildIntentRegistry()
         [this](const QString& name) {
             return m_uiPluginManager->pluginIconUrl(name);
         });
+    m_intentRegistry->setModuleDeclarations(moduleDirs());
     pruneIntentChoices();
     emit intentDirectoryChanged();
 
@@ -1291,15 +1304,23 @@ QVariantList MainUIBackend::intentDirectory() const
 {
     QVariantList out;
     if (!m_intentRegistry) return out;
-    const auto labels = [this](const QStringList& names) {
-        QStringList shown;
-        for (const QString& name : names) shown.append(displayNameFor(name));
+    // `kind`: "app" (a window), "module" (a core module, no window), or ""
+    // for Basecamp itself, which is neither.
+    const auto parties = [this](const QList<IntentRegistry::Party>& list) {
+        QVariantList shown;
+        for (const IntentRegistry::Party& party : list) {
+            const QString kind = party.kind == IntentRegistry::PartyKind::App ? QStringLiteral("app")
+                : party.kind == IntentRegistry::PartyKind::Module ? QStringLiteral("module")
+                : QString();
+            shown.append(QVariantMap{{QStringLiteral("label"), displayNameFor(party.name)},
+                                     {QStringLiteral("kind"), kind}});
+        }
         return shown;
     };
     for (const IntentRegistry::DirectoryEntry& entry : m_intentRegistry->directory()) {
         out.append(QVariantMap{{QStringLiteral("intent"), entry.intent},
-                               {QStringLiteral("providers"), labels(entry.providers)},
-                               {QStringLiteral("users"), labels(entry.users)}});
+                               {QStringLiteral("providers"), parties(entry.providers)},
+                               {QStringLiteral("users"), parties(entry.users)}});
     }
     return out;
 }

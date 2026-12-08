@@ -14,7 +14,8 @@ Item {
 
     // [{ intent, requester, requesterLabel, provider, providerLabel, blocked, createdAt }]
     property var rules: []
-    // [{ intent, providers: [label], users: [label] }]
+    // [{ intent, providers: [{ label, kind }], users: [{ label, kind }] }], where
+    // kind is "app" (a window), "module" (a background module) or "" (Basecamp)
     property var directory: []
     // [{ at, intent, requesterLabel, providerLabel, outcome }], newest first
     property var history: []
@@ -28,6 +29,22 @@ Item {
 
     QtObject {
         id: d
+
+        // The Directory's filter: "all", "app" or "module".
+        property string directoryFilter: "all"
+
+        // Each entry with only the parties the filter keeps; an entry with
+        // none left goes.
+        readonly property var shownDirectory: {
+            if (d.directoryFilter === "all")
+                return root.directory;
+            const keep = party => party.kind === d.directoryFilter;
+            return root.directory.map(entry => ({
+                        intent: entry.intent,
+                        providers: entry.providers.filter(keep),
+                        users: entry.users.filter(keep)
+                    })).filter(entry => entry.providers.length + entry.users.length > 0);
+        }
 
         readonly property bool anyBlocked: root.rules.some(rule => rule.blocked)
 
@@ -63,18 +80,21 @@ Item {
             }
         }
 
-        function providedBy(entry) {
-            return entry.providers.length > 0 ? qsTr("Provided by %1").arg(entry.providers.join(", ")) : qsTr("Nothing installed provides it");
+        function kindLabel(kind) {
+            return kind === "app" ? qsTr("App") : kind === "module" ? qsTr("Background module") : "";
         }
 
-        function usedBy(entry) {
-            return entry.users.length > 0 ? qsTr("Used by %1").arg(entry.users.join(", ")) : "";
+        // "Wallet (App), Echo (Background module)"; Basecamp itself unmarked.
+        function partiesLine(parties) {
+            return parties.map(party => party.kind === "" ? party.label : d.fill(qsTr("%1 (%2)"), [party.label, d.kindLabel(party.kind)])).join(", ");
         }
 
         // What a card's copy button puts on the clipboard: the card as one line.
         function directoryLine(entry) {
-            return [entry.intent, d.providedBy(entry), d.usedBy(entry)].filter(part => part !== "").join(" · ");
+            return [entry.intent, entry.providers.length > 0 ? qsTr("Provided by %1").arg(d.partiesLine(entry.providers)) : (d.directoryFilter === "all" ? qsTr("Nothing installed provides it") : ""), entry.users.length > 0 ? qsTr("Used by %1").arg(d.partiesLine(entry.users)) : ""].filter(part => part !== "").join(" · ");
         }
+
+        readonly property string directoryEmpty: d.directoryFilter === "app" ? qsTr("No app provides or uses an intent.") : d.directoryFilter === "module" ? qsTr("No background module provides or uses an intent.") : qsTr("Nothing installed provides or uses an intent.")
 
         function historyLine(entry) {
             return [d.moment(entry.at), entry.requesterLabel, entry.intent, d.outcome(entry)].filter(part => part !== "").join(" · ");
@@ -86,6 +106,65 @@ Item {
         font.pixelSize: Theme.typography.secondaryText
         color: Theme.palette.textTertiary
         wrapMode: Text.Wrap
+    }
+
+    // "Provided by" or "Used by", then each party, marked App or Background
+    // module; Basecamp itself is neither, and unmarked. Wraps on a phone.
+    component Parties: Flow {
+        id: parties
+        property string heading
+        property var list: []
+        property bool primary: true
+        readonly property int textSize: primary ? Theme.typography.primaryText : Theme.typography.secondaryText
+        readonly property color textColor: primary ? Theme.palette.textSecondary : Theme.palette.textTertiary
+        Layout.fillWidth: true
+        spacing: Theme.spacing.tiny
+        visible: list.length > 0
+
+        // Every item on a badge's height, so names and the heading share a line.
+        LogosBadge {
+            id: lineMetrics
+            visible: false
+            text: "App"
+        }
+        Item {
+            implicitWidth: headingText.implicitWidth
+            height: lineMetrics.implicitHeight
+
+            LogosText {
+                id: headingText
+                anchors.verticalCenter: parent.verticalCenter
+                text: parties.heading
+                font.pixelSize: parties.textSize
+                color: parties.textColor
+            }
+        }
+        Repeater {
+            model: parties.list
+
+            delegate: Row {
+                id: party
+                required property var modelData
+                required property int index
+                height: lineMetrics.implicitHeight
+                spacing: Theme.spacing.tiny
+
+                LogosText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    // A badge parts two names; without one, a comma does.
+                    text: party.modelData.label + (party.modelData.kind === "" && party.index < parties.list.length - 1 ? "," : "")
+                    font.pixelSize: parties.textSize
+                    color: parties.textColor
+                }
+                LogosBadge {
+                    objectName: "intents.party." + party.modelData.kind
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: party.modelData.kind !== ""
+                    text: party.modelData.kind === "module" ? qsTr("Background module") : qsTr("App")
+                    color: party.modelData.kind === "module" ? Theme.palette.textSecondary : Theme.palette.info
+                }
+            }
+        }
     }
 
     // The DS copy button, with a 44 px hit area where touch needs one.
@@ -240,14 +319,47 @@ Item {
                     width: directoryScroll.availableWidth
                     spacing: Theme.spacing.small
 
+                    // Apps have a window; background modules (core modules)
+                    // don't. A DS radio group: 3f21d34 has no segmented control.
+                    Flow {
+                        objectName: "intents.directory.filter"
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.medium
+
+                        Repeater {
+                            model: [
+                                {
+                                    key: "all",
+                                    text: qsTr("All")
+                                },
+                                {
+                                    key: "app",
+                                    text: qsTr("Apps")
+                                },
+                                {
+                                    key: "module",
+                                    text: qsTr("Background modules")
+                                }
+                            ]
+
+                            delegate: LogosRadioButton {
+                                required property var modelData
+                                objectName: "intents.directory.filter." + modelData.key
+                                text: modelData.text
+                                checked: d.directoryFilter === modelData.key
+                                onClicked: d.directoryFilter = modelData.key
+                            }
+                        }
+                    }
+
                     Hint {
                         objectName: "intents.directory.hint"
-                        visible: root.directory.length === 0
-                        text: qsTr("No installed app provides or uses an intent.")
+                        visible: d.shownDirectory.length === 0
+                        text: d.directoryEmpty
                     }
 
                     Repeater {
-                        model: root.directory
+                        model: d.shownDirectory
 
                         delegate: LogosFrame {
                             id: entry
@@ -265,19 +377,26 @@ Item {
                                     color: Theme.palette.text
                                     wrapMode: Text.WrapAnywhere
                                 }
-                                LogosText {
+                                Parties {
+                                    objectName: "intents.directory.providers." + entry.modelData.intent
                                     Layout.topMargin: Theme.spacing.tiny
-                                    text: d.providedBy(entry.modelData)
+                                    heading: qsTr("Provided by")
+                                    list: entry.modelData.providers
+                                }
+                                LogosText {
+                                    // Only where nothing is hidden by the filter.
+                                    visible: entry.modelData.providers.length === 0 && d.directoryFilter === "all"
+                                    Layout.topMargin: Theme.spacing.tiny
+                                    text: qsTr("Nothing installed provides it")
                                     font.pixelSize: Theme.typography.primaryText
                                     color: Theme.palette.textSecondary
                                     wrapMode: Text.Wrap
                                 }
-                                LogosText {
-                                    visible: text !== ""
-                                    text: d.usedBy(entry.modelData)
-                                    font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textTertiary
-                                    wrapMode: Text.Wrap
+                                Parties {
+                                    objectName: "intents.directory.users." + entry.modelData.intent
+                                    heading: qsTr("Used by")
+                                    list: entry.modelData.users
+                                    primary: false
                                 }
 
                                 trailing: CardCopy {

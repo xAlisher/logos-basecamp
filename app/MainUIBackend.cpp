@@ -988,6 +988,25 @@ void MainUIBackend::cancelIntentChooser(const QString& dispatchId)
         m_intentChoices->record(ask.requester, ask.intent, QString(), QStringLiteral("cancelled"));
         emit intentChoicesChanged();
     }
+    refuseIntentChoice(dispatchId);
+}
+
+void MainUIBackend::blockIntentChooser(const QString& dispatchId)
+{
+    const ChooserAsk ask = m_chooserAsks.take(dispatchId);
+    if (!ask.intent.isEmpty()) {
+        const bool blocked = canRememberIntentChoice(ask.requester)
+            && m_intentChoices->block(ask.intent, ask.requester);
+        m_intentChoices->record(ask.requester, ask.intent, QString(),
+                                blocked ? QStringLiteral("blocked") : QStringLiteral("cancelled"));
+        emit intentChoicesChanged();
+    }
+    refuseIntentChoice(dispatchId);
+}
+
+// The answer a dismissed chooser gives: the requester gets `cancelled`.
+void MainUIBackend::refuseIntentChoice(const QString& dispatchId)
+{
     if (m_intentsHost && m_intentsHost->ownsChoice(dispatchId))
         m_intentsHost->cancelChoice(dispatchId);
     else if (m_intentBroker)
@@ -1174,8 +1193,18 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
     QStringList offered;
     for (const QVariant& provider : providers)
         offered.append(provider.toMap().value(QStringLiteral("moduleName")).toString());
-    const QString remembered = canRememberIntentChoice(requester)
-        ? m_intentChoices->providerFor(intent, requester, offered) : QString();
+    const bool rules = canRememberIntentChoice(requester);
+    if (rules && m_intentChoices->blocks(intent, requester)) {
+        // "Never" for this app: no chooser and no switch. Answered as a
+        // dismissed chooser, so the app learns only that the answer is no.
+        m_intentChoices->record(requester, intent, QString(), QStringLiteral("blocked"));
+        emit intentChoicesChanged();
+        if (m_intentChoices->firstRefusal(intent, requester))
+            emit intentBlocked(intentPartyLabel(requester), intent, requester);
+        QMetaObject::invokeMethod(this, [this, id]() { refuseIntentChoice(id); }, Qt::QueuedConnection);
+        return;
+    }
+    const QString remembered = rules ? m_intentChoices->providerFor(intent, requester, offered) : QString();
     if (remembered.isEmpty()) {
         m_chooserAsks.insert(id, {intent, requester});
         m_chooserQueue->request({id, intent, requester, providers});
@@ -1223,6 +1252,12 @@ void MainUIBackend::clearIntentHistory()
     emit intentChoicesChanged();
 }
 
+void MainUIBackend::showIntentRule(const QString& intent, const QString& requester)
+{
+    setCurrentActiveSectionIndex(ShellSection::Settings);
+    emit intentRuleShowRequested(intent, requester);
+}
+
 // A provider that went, or stopped declaring the intent, takes its rules with
 // it. Judged only where the shell can: an app's own declaration, or a module
 // no longer installed. A backend's declarations are intents_module's, and the
@@ -1251,7 +1286,8 @@ QVariantList MainUIBackend::intentRules() const
             {QStringLiteral("requester"), rule.requester},
             {QStringLiteral("requesterLabel"), anyApp ? tr("Any app") : intentPartyLabel(rule.requester)},
             {QStringLiteral("provider"), rule.provider},
-            {QStringLiteral("providerLabel"), intentPartyLabel(rule.provider)},
+            {QStringLiteral("providerLabel"), rule.blocked ? QString() : intentPartyLabel(rule.provider)},
+            {QStringLiteral("blocked"), rule.blocked},
             {QStringLiteral("createdAt"), rule.createdAt.toLocalTime()}});
     }
     return out;
@@ -1267,7 +1303,8 @@ QVariantList MainUIBackend::intentHistory() const
             {QStringLiteral("requesterLabel"), intentPartyLabel(event.requester)},
             {QStringLiteral("providerLabel"), event.provider.isEmpty() ? QString()
                                                                       : intentPartyLabel(event.provider)},
-            {QStringLiteral("outcome"), event.outcome}});
+            {QStringLiteral("outcome"), event.outcome},
+            {QStringLiteral("count"), event.count}});
     }
     return out;
 }

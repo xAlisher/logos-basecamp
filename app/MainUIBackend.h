@@ -253,9 +253,14 @@ public slots:
     // Whether the chooser offers to remember: never for a link, whose request
     // a web page causes.
     Q_INVOKABLE bool canRememberIntentChoice(const QString& requesterName) const;
+    // "Never allow this app to ask for this": kept as a rule, and this request
+    // ends as a dismissed chooser does (`cancelled`).
+    Q_INVOKABLE void blockIntentChooser(const QString& dispatchId);
     Q_INVOKABLE void revokeIntentChoice(const QString& intent, const QString& requester);
     Q_INVOKABLE void revokeAllIntentChoices();
     Q_INVOKABLE void clearIntentHistory();
+    // Settings > Intents > Remembered, at the rule for this app and intent.
+    Q_INVOKABLE void showIntentRule(const QString& intent, const QString& requester);
     QVariantList intentRules() const;
     QVariantList intentHistory() const;
     QVariantList intentDirectory() const;
@@ -398,6 +403,12 @@ signals:
     // A remembered choice routed a request without the chooser: the toast.
     void intentSwitched(const QString& providerLabel, const QString& intent,
                         const QString& requesterLabel);
+    // A block refused a request, the first time this session for this app and
+    // intent: the toast. Later ones show in History alone.
+    void intentBlocked(const QString& requesterLabel, const QString& intent,
+                       const QString& requester);
+    // showIntentRule(): Settings is up; its Intents page shows the rule.
+    void intentRuleShowRequested(const QString& intent, const QString& requester);
     void intentChoicesChanged();
     void intentDirectoryChanged();
 
@@ -603,6 +614,7 @@ private:
                               const QString& requester, const QVariantList& providers);
     void withdrawIntentChooser(const QString& id);
     void routeIntentChoice(const QString& id, const QString& provider);
+    void refuseIntentChoice(const QString& id);
     void pruneIntentChoices();
     QMap<QString, QString> moduleDirs() const;
     ConfirmationQueue*   m_confirmations   = nullptr;

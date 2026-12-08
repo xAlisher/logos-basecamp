@@ -8,8 +8,8 @@ import Logos.Theme
 import "../../src/Basecamp/Settings"
 
 // Settings > Intents (#612): three tabs, Revoke all behind a warning,
-// History copied as plain text, and the Directory's rows and its filter
-// dropdown.
+// History copied as plain text, blocked rules, and the Directory's rows and
+// its filter dropdown.
 TestCase {
     id: testCase
     name: "IntentsView"
@@ -35,6 +35,15 @@ TestCase {
             createdAt: "2026-12-07T10:05:00Z"
         }
     ]
+    readonly property var blockedRule: ({
+            intent: "wallet.sign",
+            requester: "spam_ui",
+            requesterLabel: "Spam",
+            provider: "",
+            providerLabel: "",
+            blocked: true,
+            createdAt: "2026-12-08T09:00:00Z"
+        })
     readonly property var directory: [
         {
             intent: "wallet.send",
@@ -450,5 +459,107 @@ TestCase {
         const hint = findChild(view2, "intents.directory.hint");
         verify(hint.visible);
         compare(hint.text, "No module provides or uses an intent.");
+    }
+
+    // A Never rule reads as one, with a Blocked badge, and revokes like any
+    // other rule; Revoke all says blocked apps may ask again.
+    function test_a_blocked_rule_is_marked_and_revocable() {
+        const view = makeView({
+            rules: testCase.rules.concat([testCase.blockedRule])
+        });
+        const badge = findChild(view, "intents.blocked.wallet.sign.spam_ui");
+        verify(badge && badge.visible, "a Blocked badge");
+        compare(badge.text, "Blocked");
+        verify(!findChild(view, "intents.blocked.wallet.send.chat_ui").visible, "an Always rule has none");
+
+        const spy = createTemporaryObject(spyComp, testCase, {
+            target: view,
+            signalName: "revokeRequested"
+        });
+        mouseClick(findChild(view, "intents.revoke.wallet.sign.spam_ui"));
+        compare(spy.count, 1);
+        compare(spy.signalArguments[0][0], "wallet.sign");
+        compare(spy.signalArguments[0][1], "spam_ui");
+
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        const message = findChild(view, "intents.revokeAllConfirm.message").text;
+        verify(message.indexOf("All 3 remembered") >= 0, message);
+        verify(message.indexOf("Apps you blocked may ask again.") >= 0, message);
+        mouseClick(findChild(view, "intents.revokeAllConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    function test_without_blocks_revoke_all_says_nothing_of_them() {
+        const view = makeView();
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        verify(findChild(view, "intents.revokeAllConfirm.message").text.indexOf("blocked") < 0);
+        mouseClick(findChild(view, "intents.revokeAllConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    function test_a_blocked_request_reads_blocked_in_history() {
+        const view = makeView({
+            history: [
+                {
+                    at: "2026-12-08T09:01:00Z",
+                    intent: "wallet.sign",
+                    requesterLabel: "Spam",
+                    providerLabel: "",
+                    outcome: "blocked"
+                }
+            ]
+        });
+        verify(historyText(view).indexOf("Spam · wallet.sign · Blocked") > 0, historyText(view));
+    }
+
+    // A blocked run is one entry with its count, and Clear counts every
+    // request in it.
+    function test_a_blocked_run_reads_as_one_entry_with_its_count() {
+        const view = makeView({
+            history: [
+                {
+                    at: "2026-12-08T09:03:00Z",
+                    intent: "wallet.sign",
+                    requesterLabel: "Spam",
+                    providerLabel: "",
+                    outcome: "blocked",
+                    count: 3
+                },
+                testCase.history[1]]
+        });
+        findChild(view, "intents.tabs").currentIndex = 2;
+        waitForRendering(view);
+        compare(historyText(view).split("\n").length, 2, "one line for the run");
+        verify(historyText(view).indexOf("Spam · wallet.sign · Blocked ×3") > 0, historyText(view));
+        mouseClick(findChild(view, "intents.clearHistory"));
+        const dialog = findChild(view, "intents.clearHistoryConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        const message = findChild(view, "intents.clearHistoryConfirm.message").text;
+        verify(message.indexOf("All 4 requests") >= 0, message);
+        mouseClick(findChild(view, "intents.clearHistoryConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    // The blocked toast's link: Remembered, with that rule marked, until
+    // another tab is picked.
+    function test_show_rule_opens_remembered_and_marks_it() {
+        const view = makeView({
+            rules: testCase.rules.concat([testCase.blockedRule])
+        });
+        const tabs = findChild(view, "intents.tabs");
+        tabs.currentIndex = 2;
+        waitForRendering(view);
+        view.showRule("wallet.sign", "spam_ui");
+        compare(tabs.currentIndex, 0);
+        const marked = findChild(view, "intents.rule.wallet.sign.spam_ui");
+        const other = findChild(view, "intents.rule.wallet.send.chat_ui");
+        compare(marked.borderColor, Theme.palette.primary);
+        compare(other.borderColor, Theme.palette.border);
+        tabs.currentIndex = 1;
+        compare(marked.borderColor, Theme.palette.border, "the mark goes with another tab");
     }
 }

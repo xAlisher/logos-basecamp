@@ -14,18 +14,26 @@ Item {
     id: root
     objectName: "intentsView"
 
-    // [{ intent, requester, requesterLabel, provider, providerLabel, createdAt }]
+    // [{ intent, requester, requesterLabel, provider, providerLabel, blocked, createdAt }]
     property var rules: []
     // [{ intent, providers: [{ label, kind }], users: [{ label, kind }] }], where
     // kind is "app" (a window), "module" (a core module, no window) or ""
     // (Basecamp itself)
     property var directory: []
-    // [{ at, intent, requesterLabel, providerLabel, outcome }], newest first
+    // [{ at, intent, requesterLabel, providerLabel, outcome, count }], newest
+    // first; `count` is how many blocked requests in a row the entry stands for
     property var history: []
 
     signal revokeRequested(string intent, string requester)
     signal revokeAllRequested
     signal clearHistoryRequested
+
+    // Remembered, at this app's rule for this intent, marked until another tab.
+    function showRule(intent, requester) {
+        tabs.currentIndex = 0;
+        d.shownRule = intent + "\n" + requester;
+        Qt.callLater(d.scrollToShownRule);
+    }
 
     QtObject {
         id: d
@@ -46,8 +54,23 @@ Item {
                     })).filter(entry => entry.providers.length + entry.users.length > 0);
         }
 
+        readonly property bool anyBlocked: root.rules.some(rule => rule.blocked)
+
         // The text "Copy all" puts on the clipboard: one line per entry.
         readonly property string historyText: root.history.map(entry => d.historyLine(entry)).join("\n")
+
+        // "intent\nrequester" of the rule showRule() marks, or "".
+        property string shownRule: ""
+
+        function scrollToShownRule() {
+            const card = rulesRepeater.itemAt(root.rules.findIndex(rule => rule.intent + "\n" + rule.requester === d.shownRule));
+            const bar = rulesScroll.ScrollBar.vertical;
+            if (card && bar && rulesColumn.height > 0)
+                bar.position = Math.max(0, Math.min(card.y / rulesColumn.height, 1 - bar.size));
+        }
+
+        // Every request the history holds, a blocked run counted in full.
+        readonly property int requestCount: root.history.reduce((sum, entry) => sum + (entry.count || 1), 0)
 
         // One pass, unlike chained arg(): a name that reads "%2" stays as it is.
         function fill(template, values) {
@@ -70,6 +93,8 @@ Item {
                 return qsTr("%1, chosen").arg(entry.providerLabel);
             case "remembered":
                 return qsTr("%1, by a remembered choice").arg(entry.providerLabel);
+            case "blocked":
+                return entry.count > 1 ? qsTr("Blocked ×%1").arg(entry.count) : qsTr("Blocked");
             case "cancelled":
                 return qsTr("Cancelled");
             case "ended":
@@ -226,6 +251,8 @@ Item {
             id: tabs
             objectName: "intents.tabs"
             Layout.fillWidth: true
+            onCurrentIndexChanged: if (currentIndex !== 0)
+                d.shownRule = ""
 
             LogosTabButton {
                 objectName: "intents.tab.rules"
@@ -263,7 +290,7 @@ Item {
                         objectName: "intents.rules.empty"
                         // Empty state only: the tab name and the page text say the rest.
                         visible: root.rules.length === 0
-                        text: qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use.")
+                        text: qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use, or “Never…” " + "to stop an app asking.")
                     }
                     LogosButton {
                         objectName: "intents.revokeAll"
@@ -275,6 +302,7 @@ Item {
                     }
 
                     Repeater {
+                        id: rulesRepeater
                         model: root.rules
 
                         delegate: LogosFrame {
@@ -282,6 +310,7 @@ Item {
                             required property var modelData
                             objectName: "intents.rule." + modelData.intent + "." + modelData.requester
                             Layout.fillWidth: true
+                            borderColor: d.shownRule === modelData.intent + "\n" + modelData.requester ? Theme.palette.primary : Theme.palette.border
 
                             LogosItemLayout {
                                 width: parent.width
@@ -295,7 +324,7 @@ Item {
                                 }
                                 LogosText {
                                     Layout.topMargin: Theme.spacing.tiny
-                                    text: d.fill(qsTr("%1 → %2"), [rule.modelData.requesterLabel, rule.modelData.providerLabel])
+                                    text: rule.modelData.blocked ? qsTr("%1 may not ask for this").arg(rule.modelData.requesterLabel) : d.fill(qsTr("%1 → %2"), [rule.modelData.requesterLabel, rule.modelData.providerLabel])
                                     font.pixelSize: Theme.typography.primaryText
                                     color: Theme.palette.textSecondary
                                     wrapMode: Text.Wrap
@@ -304,6 +333,13 @@ Item {
                                     text: qsTr("since %1").arg(d.day(rule.modelData.createdAt))
                                     font.pixelSize: Theme.typography.secondaryText
                                     color: Theme.palette.textTertiary
+                                }
+
+                                meta: LogosBadge {
+                                    objectName: "intents.blocked." + rule.modelData.intent + "." + rule.modelData.requester
+                                    visible: rule.modelData.blocked === true
+                                    text: qsTr("Blocked")
+                                    color: Theme.palette.error
                                 }
 
                                 trailing: LogosButton {
@@ -523,7 +559,7 @@ Item {
 
         body: LogosText {
             objectName: "intents.revokeAllConfirm.message"
-            text: (root.rules.length === 1 ? qsTr("Every app will ask again which app answers. The one remembered choice " + "goes; the history stays.") : qsTr("Every app will ask again which app answers. All %1 remembered choices " + "go; the history stays.").arg(root.rules.length))
+            text: (root.rules.length === 1 ? qsTr("Every app will ask again which app answers. The one remembered choice " + "goes; the history stays.") : qsTr("Every app will ask again which app answers. All %1 remembered choices " + "go; the history stays.").arg(root.rules.length)) + (d.anyBlocked ? " " + qsTr("Apps you blocked may ask again.") : "")
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.WordWrap
@@ -559,7 +595,7 @@ Item {
 
         body: LogosText {
             objectName: "intents.clearHistoryConfirm.message"
-            text: root.history.length === 1 ? qsTr("The one request in the history goes. Remembered choices stay.") : qsTr("All %1 requests in the history go. Remembered choices stay.").arg(root.history.length)
+            text: d.requestCount === 1 ? qsTr("The one request in the history goes. Remembered choices stay.") : qsTr("All %1 requests in the history go. Remembered choices stay.").arg(d.requestCount)
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.WordWrap

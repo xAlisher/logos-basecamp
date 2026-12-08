@@ -9,6 +9,8 @@
 #include <QJsonObject>
 #include <QSaveFile>
 
+#include <algorithm>
+
 IntentChoices::IntentChoices(QString filePath)
     : m_path(std::move(filePath))
 {
@@ -19,14 +21,22 @@ QString IntentChoices::providerFor(const QString& intent, const QString& request
                                    const QStringList& offered) const
 {
     // The requester's own rule first, then "any app"; each only while its
-    // provider is one the chooser would offer.
+    // provider is one the chooser would offer. A block ends the search.
     for (const QString& who : {requester, kAnyApp}) {
         for (const Rule& rule : m_rules) {
-            if (rule.intent == intent && rule.requester == who && offered.contains(rule.provider))
-                return rule.provider;
+            if (rule.intent != intent || rule.requester != who) continue;
+            if (rule.blocked) return QString();
+            if (offered.contains(rule.provider)) return rule.provider;
         }
     }
     return QString();
+}
+
+bool IntentChoices::blocks(const QString& intent, const QString& requester) const
+{
+    return std::any_of(m_rules.cbegin(), m_rules.cend(), [&](const Rule& rule) {
+        return rule.blocked && rule.intent == intent && rule.requester == requester;
+    });
 }
 
 void IntentChoices::remember(const QString& intent, const QString& requester, const QString& provider)
@@ -35,6 +45,15 @@ void IntentChoices::remember(const QString& intent, const QString& requester, co
     revoke(intent, requester);
     m_rules.prepend({intent, requester, provider, QDateTime::currentDateTimeUtc()});
     save();
+}
+
+bool IntentChoices::block(const QString& intent, const QString& requester)
+{
+    if (intent.isEmpty() || requester.isEmpty() || requester == kAnyApp) return false;
+    revoke(intent, requester);
+    m_rules.prepend({intent, requester, QString(), QDateTime::currentDateTimeUtc(), true});
+    save();
+    return true;
 }
 
 bool IntentChoices::revoke(const QString& intent, const QString& requester)
@@ -60,7 +79,7 @@ int IntentChoices::revokeAll()
 int IntentChoices::prune(const std::function<bool(const QString&, const QString&)>& stillProvides)
 {
     const qsizetype gone = m_rules.removeIf([&](const Rule& rule) {
-        return !stillProvides(rule.provider, rule.intent);
+        return !rule.blocked && !stillProvides(rule.provider, rule.intent);
     });
     if (gone > 0) save();
     return int(gone);
@@ -93,9 +112,14 @@ void IntentChoices::load()
         Rule rule{o.value(QStringLiteral("intent")).toString(),
                   o.value(QStringLiteral("requester")).toString(),
                   o.value(QStringLiteral("provider")).toString(),
-                  QDateTime::fromString(o.value(QStringLiteral("createdAt")).toString(), Qt::ISODate)};
-        // A hand-edited file never yields a rule that matches everything.
-        if (rule.intent.isEmpty() || rule.requester.isEmpty() || rule.provider.isEmpty()) continue;
+                  QDateTime::fromString(o.value(QStringLiteral("createdAt")).toString(), Qt::ISODate),
+                  o.value(QStringLiteral("blocked")).toBool()};
+        // A hand-edited file never yields a rule that matches everything, nor
+        // a block on every app or one that names a provider.
+        if (rule.intent.isEmpty() || rule.requester.isEmpty()) continue;
+        if (rule.blocked ? (rule.requester == kAnyApp || !rule.provider.isEmpty())
+                         : rule.provider.isEmpty())
+            continue;
         m_rules.append(rule);
     }
     for (const QJsonValue& v : root.value(QStringLiteral("history")).toArray()) {
@@ -114,10 +138,12 @@ void IntentChoices::save() const
     if (m_path.isEmpty()) return;
     QJsonArray rules;
     for (const Rule& rule : m_rules) {
-        rules.append(QJsonObject{{QStringLiteral("intent"), rule.intent},
-                                 {QStringLiteral("requester"), rule.requester},
-                                 {QStringLiteral("provider"), rule.provider},
-                                 {QStringLiteral("createdAt"), rule.createdAt.toString(Qt::ISODate)}});
+        QJsonObject o{{QStringLiteral("intent"), rule.intent},
+                      {QStringLiteral("requester"), rule.requester},
+                      {QStringLiteral("provider"), rule.provider},
+                      {QStringLiteral("createdAt"), rule.createdAt.toString(Qt::ISODate)}};
+        if (rule.blocked) o.insert(QStringLiteral("blocked"), true);
+        rules.append(o);
     }
     QJsonArray history;
     for (const Event& event : m_history) {

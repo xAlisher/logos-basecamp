@@ -572,6 +572,55 @@ TestCase {
         dlg.destroy();
     }
 
+    // "Never allow this app to ask for this": the fourth option turns Open
+    // into Block, which answers requesterBlocked alone, whatever is selected.
+    function test_never_blocks_instead_of_choosing() {
+        var dlg = dialogComp.createObject(testCase);
+        dlg.rememberLookup = function (requester) { return true; };
+        var chosen = chosenSpy.createObject(testCase, { target: dlg });
+        var cancelled = cancelSpy.createObject(testCase, { target: dlg });
+        var blocked = blockedSpy.createObject(testCase, { target: dlg });
+        dlg.openWith({ dispatchId: "d-never", intent: "wallet.send",
+                       requesterName: "chat_ui", providers: testCase.twoProviders });
+        waitForRendering(testCase);
+
+        var never = null;
+        tryVerify(function () {
+            never = deepFind(dlg.contentItem, "intentChooserRemember_never");
+            return never !== null && never.visible && never.width > 0;
+        }, 5000, "the Never option is offered");
+        var confirm = deepFind(dlg.footerItem, "intentChooserConfirm");
+        verify(!confirm.enabled, "nothing selected yet");
+
+        mouseClick(never);
+        compare(confirm.text, "Block");
+        verify(confirm.enabled, "Block needs no provider");
+        mouseClick(confirm);
+
+        compare(blocked.count, 1, "blocked once");
+        compare(blocked.signalArguments[0][0], "d-never");
+        compare(chosen.count, 0, "no provider chosen");
+        compare(cancelled.count, 0, "and not a second, plain cancel");
+        tryVerify(function () { return !dlg.visible; }, 5000, "closed");
+
+        blocked.destroy(); cancelled.destroy(); chosen.destroy();
+        dlg.destroy();
+    }
+
+    // A link's request is caused by a web page: nothing is remembered for it,
+    // so it cannot be blocked from the chooser either.
+    function test_never_is_not_offered_where_nothing_is_remembered() {
+        var dlg = dialogComp.createObject(testCase);
+        dlg.rememberLookup = function (requester) { return false; };
+        dlg.openWith({ dispatchId: "d-link", intent: "wallet.send",
+                       requesterName: "logos_link", providers: testCase.oneProvider });
+        waitForRendering(testCase);
+        var group = deepFind(dlg.contentItem, "intentChooserRemember");
+        verify(group !== null && !group.visible, "no remember options at all");
+        compare(deepFind(dlg.footerItem, "intentChooserConfirm").text, "Open in Wallet A");
+        dlg.destroy();
+    }
+
     function test_dismissing_cancels_rather_than_going_silent() {
         var dlg = dialogComp.createObject(testCase);
         var spy = cancelSpy.createObject(testCase, { target: dlg });
@@ -638,6 +687,7 @@ TestCase {
 
     Component { id: cancelSpy;  SignalSpy { signalName: "choiceCancelled" } }
     Component { id: chosenSpy;  SignalSpy { signalName: "providerChosen" } }
+    Component { id: blockedSpy; SignalSpy { signalName: "requesterBlocked" } }
     Component { id: copySpy;    SignalSpy { signalName: "copied" } }
     Component { id: installSpy; SignalSpy { signalName: "installRequested" } }
 }

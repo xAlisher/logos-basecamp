@@ -7,8 +7,8 @@ import Logos.Theme
 // Directory import: see tst_IntentChooserDialog.qml.
 import "../../src/Basecamp/Settings"
 
-// Settings > Intents (#612): three tabs, Revoke all behind a warning, and
-// History copied as plain text.
+// Settings > Intents (#612): three tabs, Revoke all behind a warning,
+// History copied as plain text, and blocked rules.
 TestCase {
     id: testCase
     name: "IntentsView"
@@ -34,6 +34,15 @@ TestCase {
             createdAt: "2026-12-07T10:05:00Z"
         }
     ]
+    readonly property var blockedRule: ({
+            intent: "wallet.sign",
+            requester: "spam_ui",
+            requesterLabel: "Spam",
+            provider: "",
+            providerLabel: "",
+            blocked: true,
+            createdAt: "2026-12-08T09:00:00Z"
+        })
     readonly property var directory: [
         {
             intent: "wallet.send",
@@ -189,5 +198,60 @@ TestCase {
     function test_directory_card_copies_its_line() {
         const view = makeView();
         compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet · Used by Chat");
+    }
+
+    // A Never rule reads as one, with a Blocked badge, and revokes like any
+    // other rule; Revoke all says blocked apps may ask again.
+    function test_a_blocked_rule_is_marked_and_revocable() {
+        const view = makeView({
+            rules: testCase.rules.concat([testCase.blockedRule])
+        });
+        const badge = findChild(view, "intents.blocked.wallet.sign.spam_ui");
+        verify(badge && badge.visible, "a Blocked badge");
+        compare(badge.text, "Blocked");
+        verify(!findChild(view, "intents.blocked.wallet.send.chat_ui").visible, "an Always rule has none");
+
+        const spy = createTemporaryObject(spyComp, testCase, {
+            target: view,
+            signalName: "revokeRequested"
+        });
+        mouseClick(findChild(view, "intents.revoke.wallet.sign.spam_ui"));
+        compare(spy.count, 1);
+        compare(spy.signalArguments[0][0], "wallet.sign");
+        compare(spy.signalArguments[0][1], "spam_ui");
+
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        const message = findChild(view, "intents.revokeAllConfirm.message").text;
+        verify(message.indexOf("All 3 remembered") >= 0, message);
+        verify(message.indexOf("Apps you blocked may ask again.") >= 0, message);
+        mouseClick(findChild(view, "intents.revokeAllConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    function test_without_blocks_revoke_all_says_nothing_of_them() {
+        const view = makeView();
+        mouseClick(findChild(view, "intents.revokeAll"));
+        const dialog = findChild(view, "intents.revokeAllConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        verify(findChild(view, "intents.revokeAllConfirm.message").text.indexOf("blocked") < 0);
+        mouseClick(findChild(view, "intents.revokeAllConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    function test_a_blocked_request_reads_blocked_in_history() {
+        const view = makeView({
+            history: [
+                {
+                    at: "2026-12-08T09:01:00Z",
+                    intent: "wallet.sign",
+                    requesterLabel: "Spam",
+                    providerLabel: "",
+                    outcome: "blocked"
+                }
+            ]
+        });
+        verify(view.historyText.indexOf("Spam · wallet.sign · Blocked") > 0, view.historyText);
     }
 }

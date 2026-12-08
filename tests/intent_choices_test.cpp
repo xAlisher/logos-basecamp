@@ -1,11 +1,12 @@
 // srcdeps: IntentChoices.cpp
 //
-// Remembered chooser answers (#612): which rule routes a request, when one
-// stops applying, and the history's cap. Persistence is checked through a
-// second store over the same file, as a restart reads it.
+// Remembered chooser answers (#612): which rule routes a request, which
+// refuses one, when one stops applying, and the history's cap. Persistence
+// is checked through a second store over the same file, as a restart reads it.
 
 #include "../app/IntentChoices.h"
 
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -107,6 +108,89 @@ private slots:
         QCOMPARE(again.providerFor("wallet.send", "chat_ui", {"wallet_b"}), QStringLiteral("wallet_b"));
         QCOMPARE(again.history().size(), 1);
         QCOMPARE(again.history().first().outcome, QStringLiteral("remembered"));
+    }
+
+    // "Never allow this app to ask for this": refused with no chooser and no
+    // provider, even where an "any app" rule would have routed it.
+    void aBlockRefusesThatAppOnly()
+    {
+        IntentChoices choices;
+        choices.remember("wallet.send", IntentChoices::kAnyApp, "wallet_a");
+        QVERIFY(choices.block("wallet.send", "chat_ui"));
+        QVERIFY(choices.blocks("wallet.send", "chat_ui"));
+        QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_a"}), QString());
+        // Another app, or another intent from the same app, is not blocked.
+        QVERIFY(!choices.blocks("wallet.send", "notes_ui"));
+        QCOMPARE(choices.providerFor("wallet.send", "notes_ui", {"wallet_a"}), QStringLiteral("wallet_a"));
+        QVERIFY(!choices.blocks("wallet.sign", "chat_ui"));
+    }
+
+    void aBlockIsForOneAppNeverAny()
+    {
+        IntentChoices choices;
+        QVERIFY(!choices.block("wallet.send", IntentChoices::kAnyApp));
+        QVERIFY(!choices.blocks("wallet.send", IntentChoices::kAnyApp));
+        QVERIFY(choices.rules().isEmpty());
+    }
+
+    // One rule per intent and app: a block replaces an "Always", and back.
+    void aBlockAndAnAlwaysReplaceEachOther()
+    {
+        IntentChoices choices;
+        choices.remember("wallet.send", "chat_ui", "wallet_a");
+        QVERIFY(choices.block("wallet.send", "chat_ui"));
+        QCOMPARE(choices.rules().size(), 1);
+        QVERIFY(choices.rules().first().blocked);
+        QVERIFY(choices.rules().first().provider.isEmpty());
+        choices.remember("wallet.send", "chat_ui", "wallet_b");
+        QCOMPARE(choices.rules().size(), 1);
+        QVERIFY(!choices.blocks("wallet.send", "chat_ui"));
+        QCOMPARE(choices.providerFor("wallet.send", "chat_ui", {"wallet_b"}), QStringLiteral("wallet_b"));
+    }
+
+    // Revoking a block, alone or with Revoke all, brings the chooser back.
+    void revokingABlockAsksAgain()
+    {
+        IntentChoices choices;
+        choices.block("wallet.send", "chat_ui");
+        QVERIFY(choices.revoke("wallet.send", "chat_ui"));
+        QVERIFY(!choices.blocks("wallet.send", "chat_ui"));
+        choices.block("wallet.send", "chat_ui");
+        choices.remember("wallet.sign", "chat_ui", "wallet_a");
+        QCOMPARE(choices.revokeAll(), 2);
+        QVERIFY(!choices.blocks("wallet.send", "chat_ui"));
+    }
+
+    void pruneKeepsBlocks()
+    {
+        IntentChoices choices;
+        choices.block("wallet.send", "chat_ui");
+        QCOMPARE(choices.prune([](const QString&, const QString&) { return false; }), 0);
+        QVERIFY(choices.blocks("wallet.send", "chat_ui"));
+    }
+
+    void aBlockSurvivesARestartAndABadOneIsDropped()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("intent-choices.json");
+        {
+            IntentChoices choices(path);
+            choices.block("wallet.send", "chat_ui");
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+        }
+        QVERIFY(IntentChoices(path).blocks("wallet.send", "chat_ui"));
+        QCOMPARE(IntentChoices(path).history().first().outcome, QStringLiteral("blocked"));
+
+        // Hand-edited: a block on every app, and one that names a provider.
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(R"({"rules":[
+            {"intent":"wallet.send","requester":"*","provider":"","blocked":true},
+            {"intent":"wallet.sign","requester":"chat_ui","provider":"wallet_a","blocked":true}
+        ]})");
+        file.close();
+        IntentChoices edited(path);
+        QVERIFY(edited.rules().isEmpty());
     }
 };
 

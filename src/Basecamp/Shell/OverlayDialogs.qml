@@ -161,6 +161,9 @@ Item {
         onProviderChosen: function(dispatchId, providerName, remember) {
             backend.resolveIntentChooser(dispatchId, providerName, remember);
         }
+        onRequesterBlocked: function(dispatchId) {
+            backend.blockIntentChooser(dispatchId);
+        }
         onChoiceCancelled: function(dispatchId) {
             backend.cancelIntentChooser(dispatchId);
         }

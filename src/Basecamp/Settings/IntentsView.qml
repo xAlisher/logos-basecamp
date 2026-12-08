@@ -12,7 +12,7 @@ Item {
     id: root
     objectName: "intentsView"
 
-    // [{ intent, requester, requesterLabel, provider, providerLabel, createdAt }]
+    // [{ intent, requester, requesterLabel, provider, providerLabel, blocked, createdAt }]
     property var rules: []
     // [{ intent, providers: [label], users: [label] }]
     property var directory: []
@@ -28,6 +28,8 @@ Item {
 
     QtObject {
         id: d
+
+        readonly property bool anyBlocked: root.rules.some(rule => rule.blocked)
 
         // One pass, unlike chained arg(): a name that reads "%2" stays as it is.
         function fill(template, values) {
@@ -50,6 +52,8 @@ Item {
                 return qsTr("%1, chosen").arg(entry.providerLabel);
             case "remembered":
                 return qsTr("%1, by a remembered choice").arg(entry.providerLabel);
+            case "blocked":
+                return qsTr("Blocked");
             case "cancelled":
                 return qsTr("Cancelled");
             case "ended":
@@ -165,7 +169,7 @@ Item {
                         objectName: "intents.rules.empty"
                         // Empty state only: the tab name and the page text say the rest.
                         visible: root.rules.length === 0
-                        text: qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use.")
+                        text: qsTr("Nothing remembered. To skip the question next time, pick " + "“Always…” when Basecamp asks which app to use, or “Never…” " + "to stop an app asking.")
                     }
                     LogosButton {
                         objectName: "intents.revokeAll"
@@ -197,7 +201,7 @@ Item {
                                 }
                                 LogosText {
                                     Layout.topMargin: Theme.spacing.tiny
-                                    text: d.fill(qsTr("%1 → %2"), [rule.modelData.requesterLabel, rule.modelData.providerLabel])
+                                    text: rule.modelData.blocked ? qsTr("%1 may not ask for this").arg(rule.modelData.requesterLabel) : d.fill(qsTr("%1 → %2"), [rule.modelData.requesterLabel, rule.modelData.providerLabel])
                                     font.pixelSize: Theme.typography.primaryText
                                     color: Theme.palette.textSecondary
                                     wrapMode: Text.Wrap
@@ -206,6 +210,13 @@ Item {
                                     text: qsTr("since %1").arg(d.day(rule.modelData.createdAt))
                                     font.pixelSize: Theme.typography.secondaryText
                                     color: Theme.palette.textTertiary
+                                }
+
+                                meta: LogosBadge {
+                                    objectName: "intents.blocked." + rule.modelData.intent + "." + rule.modelData.requester
+                                    visible: rule.modelData.blocked === true
+                                    text: qsTr("Blocked")
+                                    color: Theme.palette.error
                                 }
 
                                 trailing: LogosButton {
@@ -377,7 +388,7 @@ Item {
 
         body: LogosText {
             objectName: "intents.revokeAllConfirm.message"
-            text: root.rules.length === 1 ? qsTr("Every app will ask again which app answers. The one remembered choice " + "goes; the history stays.") : qsTr("Every app will ask again which app answers. All %1 remembered choices " + "go; the history stays.").arg(root.rules.length)
+            text: (root.rules.length === 1 ? qsTr("Every app will ask again which app answers. The one remembered choice " + "goes; the history stays.") : qsTr("Every app will ask again which app answers. All %1 remembered choices " + "go; the history stays.").arg(root.rules.length)) + (d.anyBlocked ? " " + qsTr("Apps you blocked may ask again.") : "")
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.WordWrap

@@ -57,6 +57,9 @@ IntentDialog {
     // any app). Settings > Intents takes a remembered one back.
     signal providerChosen(string dispatchId, string providerName, string remember)
     signal choiceCancelled(string dispatchId)
+    // "Never allow this app to ask for this": the answer is no, this time and
+    // after. Instead of choiceCancelled, never with it.
+    signal requesterBlocked(string dispatchId)
 
     // After the exit transition, however it closed: the slot is free.
     signal choiceClosed(string dispatchId)
@@ -204,6 +207,12 @@ IntentDialog {
             root.close()
         }
 
+        function block() {
+            d.answered = true
+            root.requesterBlocked(d.dispatchId)
+            root.close()
+        }
+
         // Answer FIRST, then ask for the install. Both, in that order: the
         // broker is holding a request that nothing here can service, and
         // leaving it open across a download would give AwaitingChoice — which
@@ -235,15 +244,17 @@ IntentDialog {
         // The answer. A row only selects (#612), so the person picks the app,
         // then how long the choice lasts, then confirms, and the button names
         // the app it will open. Disabled until something is selected; with one
-        // provider that one is preselected.
+        // provider that one is preselected. With "Never" it blocks instead,
+        // whatever is selected.
         LogosButton {
             objectName: "intentChooserConfirm"
-            text: d.selectedName !== "" ? qsTr("Open in %1").arg(d.selectedName)
+            text: d.remember === "never" ? qsTr("Block")
+                : d.selectedName !== "" ? qsTr("Open in %1").arg(d.selectedName)
                                         : qsTr("Open")
             variant: LogosButton.Variant.Primary
             visible: d.providers.length > 0
-            enabled: d.selected !== ""
-            onClicked: d.answer(d.selected)
+            enabled: d.remember === "never" || d.selected !== ""
+            onClicked: d.remember === "never" ? d.block() : d.answer(d.selected)
         }
     ]
 
@@ -508,8 +519,9 @@ IntentDialog {
         // ── Remember (#612) ────────────────────────────────────────────────
         //
         // Between the list and the Open button: pick the app, then how long
-        // the choice lasts, then confirm. Every intent gets all three, since whether one moves value can't be told from
+        // the choice lasts, then confirm. Every intent gets all four, since whether one moves value can't be told from
         // its name; the person decides, and takes it back in Settings.
+        // "Never" is for this app only: no app can block every other.
         ColumnLayout {
             objectName: "intentChooserRemember"
             Layout.fillWidth: true
@@ -521,7 +533,8 @@ IntentDialog {
                 model: [
                     { key: "once", text: qsTr("Use only this time") },
                     { key: "app",  text: qsTr("Always for this intent when requested by this app") },
-                    { key: "any",  text: qsTr("Always for this intent when requested by any app") }
+                    { key: "any",  text: qsTr("Always for this intent when requested by any app") },
+                    { key: "never", text: qsTr("Never allow this app to ask for this") }
                 ]
 
                 // The label is its own text so it wraps on a phone rather than

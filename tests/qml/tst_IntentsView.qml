@@ -241,9 +241,9 @@ TestCase {
 
     function test_directory_card_copies_its_line() {
         const view = makeView();
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet, Signer (background module) · Asked by Chat");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet, Signer (module) · Asked by Chat");
         compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Answered by Basecamp · Asked by Chat, Web links");
-        compare(findChild(view, "intents.directory.copy.chain.watch").value, "chain.watch · Answered by Watcher (background module)", "no Asked by line without a user");
+        compare(findChild(view, "intents.directory.copy.chain.watch").value, "chain.watch · Answered by Watcher (module)", "no Asked by line without a user");
     }
 
     // Basecamp's own parties by role, as the backend names them; an app that
@@ -318,7 +318,7 @@ TestCase {
 
         const marks = descendants(answered).filter(item => item.objectName === "intents.party.module" && item.visible);
         compare(marks.length, 1, "only the background module is marked");
-        compare(marks[0].text, "· background module");
+        compare(marks[0].text, "· module");
         compare(marks[0].color, Theme.palette.textSecondary);
         const shown = descendants(answered).filter(item => item.objectName === "intents.party" && item.visible).map(item => item.text);
         compare(shown, ["Wallet,", "Signer"]);
@@ -404,12 +404,12 @@ TestCase {
         compare(findChild(view, "intents.directory.filter.app"), null, "no radio buttons");
         const before = combo.width;
         verify(combo.contentLabel.implicitWidth <= before, "the entry fits");
-        pickFilter(view, 2, "Background modules");
+        pickFilter(view, 2, "Modules");
         verify(combo.contentLabel.implicitWidth <= combo.width, "the widest entry fits");
         compare(combo.width, before, "one width whatever is picked");
     }
 
-    // All / Apps / Background modules: the parties of that kind, and the
+    // All / Apps / Modules: the parties of that kind, and the
     // intents that have one. Basecamp itself shows under All only.
     function test_directory_filter_shows_the_right_subset() {
         const view = makeView();
@@ -424,10 +424,10 @@ TestCase {
         compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Asked by Chat", "Basecamp is not an app");
         verify(!findChild(view, "intents.directory.answered.basecamp.settings.open").visible, "no Answered by line where the filter hid them all");
 
-        pickFilter(view, 2, "Background modules");
+        pickFilter(view, 2, "Modules");
         waitForRendering(view);
         compare(directoryCards(view), ["chain.watch", "wallet.send"]);
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Signer (background module)");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Signer (module)");
         verify(!findChild(view, "intents.directory.asked.wallet.send").visible, "no app among the users");
 
         pickFilter(view, 0, "All");
@@ -442,7 +442,7 @@ TestCase {
         findChild(view, "intents.tabs").currentIndex = 1;
         waitForRendering(view);
         verify(!findChild(view, "intents.directory.hint").visible);
-        pickFilter(view, 2, "Background modules");
+        pickFilter(view, 2, "Modules");
         pickFilter(view, 1, "Apps");
         verify(!findChild(view, "intents.directory.hint").visible);
         const view2 = makeView({
@@ -450,11 +450,11 @@ TestCase {
         });
         findChild(view2, "intents.tabs").currentIndex = 1;
         waitForRendering(view2);
-        pickFilter(view2, 2, "Background modules");
+        pickFilter(view2, 2, "Modules");
         waitForRendering(view2);
         const hint = findChild(view2, "intents.directory.hint");
         verify(hint.visible);
-        compare(hint.text, "No background module provides or uses an intent.");
+        compare(hint.text, "No module provides or uses an intent.");
     }
 
     // A Never rule reads as one, with a Blocked badge, and revokes like any

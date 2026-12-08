@@ -103,7 +103,7 @@ Item {
 
         // "Wallet, Echo (background module)": only a background module is marked.
         function partiesLine(parties) {
-            return parties.map(party => party.kind === "module" ? qsTr("%1 (background module)").arg(party.label) : party.label).join(", ");
+            return parties.map(party => party.kind === "module" ? qsTr("%1 (module)").arg(party.label) : party.label).join(", ");
         }
 
         // What a card's copy button puts on the clipboard: the card as one line.
@@ -124,7 +124,7 @@ Item {
                         mark: false
                     });
                     pieces.push({
-                        text: qsTr("· background module") + comma,
+                        text: qsTr("· module") + comma,
                         mark: true
                     });
                 } else {
@@ -140,7 +140,7 @@ Item {
         // The Directory's label column, as wide as its wider label, on every card.
         readonly property real partyLabelWidth: Math.ceil(Math.max(answeredProbe.implicitWidth, askedProbe.implicitWidth))
 
-        readonly property string directoryEmpty: d.directoryFilter === "app" ? qsTr("No app provides or uses an intent.") : d.directoryFilter === "module" ? qsTr("No background module provides or uses an intent.") : qsTr("Nothing installed provides or uses an intent.")
+        readonly property string directoryEmpty: d.directoryFilter === "app" ? qsTr("No app provides or uses an intent.") : d.directoryFilter === "module" ? qsTr("No module provides or uses an intent.") : qsTr("Nothing installed provides or uses an intent.")
 
         function historyLine(entry) {
             return [d.moment(entry.at), entry.requesterLabel, entry.intent, d.outcome(entry)].filter(part => part !== "").join(" · ");
@@ -397,7 +397,7 @@ Item {
                                 },
                                 {
                                     key: "module",
-                                    text: qsTr("Background modules")
+                                    text: qsTr("Modules")
                                 }
                             ]
                             onActivated: d.directoryFilter = currentValue

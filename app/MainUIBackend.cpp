@@ -1200,7 +1200,7 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
         m_intentChoices->record(requester, intent, QString(), QStringLiteral("blocked"));
         emit intentChoicesChanged();
         if (m_intentChoices->firstRefusal(intent, requester))
-            emit intentBlocked(displayNameFor(requester), intent, requester);
+            emit intentBlocked(intentPartyLabel(requester), intent, requester);
         QMetaObject::invokeMethod(this, [this, id]() { refuseIntentChoice(id); }, Qt::QueuedConnection);
         return;
     }
@@ -1214,7 +1214,7 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
     // without a click is dramatic even when approved before.
     m_intentChoices->record(requester, intent, remembered, QStringLiteral("remembered"));
     emit intentChoicesChanged();
-    emit intentSwitched(displayNameFor(remembered), intent, displayNameFor(requester));
+    emit intentSwitched(intentPartyLabel(remembered), intent, intentPartyLabel(requester));
     // Not from inside the broker's present() call.
     QMetaObject::invokeMethod(this, [this, id, remembered]() { routeIntentChoice(id, remembered); },
                               Qt::QueuedConnection);
@@ -1284,9 +1284,9 @@ QVariantList MainUIBackend::intentRules() const
         out.append(QVariantMap{
             {QStringLiteral("intent"), rule.intent},
             {QStringLiteral("requester"), rule.requester},
-            {QStringLiteral("requesterLabel"), anyApp ? tr("Any app") : displayNameFor(rule.requester)},
+            {QStringLiteral("requesterLabel"), anyApp ? tr("Any app") : intentPartyLabel(rule.requester)},
             {QStringLiteral("provider"), rule.provider},
-            {QStringLiteral("providerLabel"), rule.blocked ? QString() : displayNameFor(rule.provider)},
+            {QStringLiteral("providerLabel"), rule.blocked ? QString() : intentPartyLabel(rule.provider)},
             {QStringLiteral("blocked"), rule.blocked},
             {QStringLiteral("createdAt"), rule.createdAt.toLocalTime()}});
     }
@@ -1300,9 +1300,9 @@ QVariantList MainUIBackend::intentHistory() const
         out.append(QVariantMap{
             {QStringLiteral("at"), event.at.toLocalTime()},
             {QStringLiteral("intent"), event.intent},
-            {QStringLiteral("requesterLabel"), displayNameFor(event.requester)},
+            {QStringLiteral("requesterLabel"), intentPartyLabel(event.requester)},
             {QStringLiteral("providerLabel"), event.provider.isEmpty() ? QString()
-                                                                      : displayNameFor(event.provider)},
+                                                                      : intentPartyLabel(event.provider)},
             {QStringLiteral("outcome"), event.outcome},
             {QStringLiteral("count"), event.count}});
     }
@@ -1321,7 +1321,7 @@ QVariantList MainUIBackend::intentDirectory() const
             const QString kind = party.kind == IntentRegistry::PartyKind::App ? QStringLiteral("app")
                 : party.kind == IntentRegistry::PartyKind::Module ? QStringLiteral("module")
                 : QString();
-            shown.append(QVariantMap{{QStringLiteral("label"), displayNameFor(party.name)},
+            shown.append(QVariantMap{{QStringLiteral("label"), intentPartyLabel(party.name)},
                                      {QStringLiteral("kind"), kind}});
         }
         return shown;
@@ -1430,6 +1430,13 @@ void MainUIBackend::beginIntentInstall(const QString& providerName)
 
 QString MainUIBackend::displayNameFor(const QString& n) const {
     return m_packageCoordinator ? m_packageCoordinator->displayNameFor(n) : n;
+}
+
+// Basecamp's own parties by what they are (IntentRegistry::hostLabel), the
+// rest by their display names.
+QString MainUIBackend::intentPartyLabel(const QString& n) const {
+    const QString host = m_intentRegistry ? m_intentRegistry->hostLabel(n) : QString();
+    return host.isEmpty() ? displayNameFor(n) : host;
 }
 void MainUIBackend::confirmUninstallCascade(const QString& n, const QStringList& optionalNames, const QVariantMap& optionalVersionPins, bool trustPublishers) { m_packageCoordinator->confirmUninstallCascade(n, optionalNames, optionalVersionPins, trustPublishers); }
 void MainUIBackend::confirmUninstallMultiCascade(const QStringList& names) { m_packageCoordinator->confirmUninstallMultiCascade(names); }

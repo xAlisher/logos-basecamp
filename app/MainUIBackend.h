@@ -264,6 +264,7 @@ public slots:
     QVariantList intentRules() const;
     QVariantList intentHistory() const;
     QVariantList intentDirectory() const;
+    QString intentPartyLabel(const QString& moduleName) const;
     Q_INVOKABLE void cancelIntentChooser(const QString& dispatchId);
     // The chooser dialog has closed, after its exit transition: the next one may come up.
     Q_INVOKABLE void intentChooserClosed(const QString& dispatchId);

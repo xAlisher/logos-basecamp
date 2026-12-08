@@ -44,6 +44,7 @@ Item {
     // shows only this part of the overlay over the apps while no dialog is up.
     readonly property rect toastRect: {
         const toast = intentSwitchedToast.visible ? intentSwitchedToast
+                    : intentBlockedToast.visible ? intentBlockedToast
                     : linkFailedToast.visible ? linkFailedToast : null
         if (!toast) return Qt.rect(0, 0, 0, 0)
         const pad = Theme.spacing.medium
@@ -227,6 +228,37 @@ Item {
         duration: 6000
     }
 
+    // A block refused a request (#612), once per app and intent a session:
+    // later ones show in History alone. Its link opens the rule.
+    LogosToast {
+        id: intentBlockedToast
+        objectName: "intentBlockedToast"
+        parent: root
+        anchors.right: root.right
+        anchors.rightMargin: Theme.spacing.large
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: Theme.spacing.large
+        width: Math.min(root.width - Theme.spacing.large * 2, 400)
+        severity: LogosNotice.Info
+        duration: 6000
+        title: qsTr("Blocked")
+
+        // The rule the link opens.
+        property string intent
+        property string requester
+
+        actions: [
+            LogosLink {
+                objectName: "intentBlockedToast.manage"
+                text: qsTr("Manage in Settings › Intents")
+                onActivated: {
+                    backend.showIntentRule(intentBlockedToast.intent, intentBlockedToast.requester)
+                    intentBlockedToast.hide()
+                }
+            }
+        ]
+    }
+
     LogosToolTip {
         id: sidebarTip
         parent: root
@@ -247,9 +279,19 @@ Item {
             // One pass, unlike chained arg(): a name that reads "%2" stays as it is.
             const fill = (template, values) => template.replace(/%([1-9])/g,
                 (match, n) => n <= values.length ? values[n - 1] : match);
+            intentBlockedToast.hide()
             intentSwitchedToast.show(qsTr("Switching to %1").arg(providerLabel),
                                      fill(qsTr("To answer %1 for %2. Change this in Settings › Intents."),
                                           [intent, requesterLabel]));
+        }
+
+        function onIntentBlocked(requesterLabel, intent, requester) {
+            const fill = (template, values) => template.replace(/%([1-9])/g,
+                (match, n) => n <= values.length ? values[n - 1] : match);
+            intentSwitchedToast.hide()
+            intentBlockedToast.intent = intent
+            intentBlockedToast.requester = requester
+            intentBlockedToast.show(undefined, fill(qsTr("%1 asked to %2."), [requesterLabel, intent]))
         }
 
         function onLinkFailed(reason) {

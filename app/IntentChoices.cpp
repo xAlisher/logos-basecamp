@@ -85,10 +85,28 @@ int IntentChoices::prune(const std::function<bool(const QString&, const QString&
     return int(gone);
 }
 
+bool IntentChoices::firstRefusal(const QString& intent, const QString& requester)
+{
+    const QString key = intent + QChar(u'\n') + requester;
+    if (m_refused.contains(key)) return false;
+    m_refused.insert(key);
+    return true;
+}
+
 void IntentChoices::record(const QString& requester, const QString& intent,
                            const QString& provider, const QString& outcome)
 {
-    m_history.prepend({QDateTime::currentDateTimeUtc(), requester, intent, provider, outcome});
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (outcome == QLatin1String("blocked") && !m_history.isEmpty()) {
+        Event& last = m_history.first();
+        if (last.outcome == outcome && last.requester == requester && last.intent == intent) {
+            last.at = now;
+            ++last.count;
+            save();
+            return;
+        }
+    }
+    m_history.prepend({now, requester, intent, provider, outcome});
     while (m_history.size() > kHistoryCap) m_history.removeLast();
     save();
 }
@@ -129,7 +147,8 @@ void IntentChoices::load()
                           o.value(QStringLiteral("requester")).toString(),
                           o.value(QStringLiteral("intent")).toString(),
                           o.value(QStringLiteral("provider")).toString(),
-                          o.value(QStringLiteral("outcome")).toString()});
+                          o.value(QStringLiteral("outcome")).toString(),
+                          qMax(1, o.value(QStringLiteral("count")).toInt(1))});
     }
 }
 
@@ -147,11 +166,13 @@ void IntentChoices::save() const
     }
     QJsonArray history;
     for (const Event& event : m_history) {
-        history.append(QJsonObject{{QStringLiteral("at"), event.at.toString(Qt::ISODate)},
-                                   {QStringLiteral("requester"), event.requester},
-                                   {QStringLiteral("intent"), event.intent},
-                                   {QStringLiteral("provider"), event.provider},
-                                   {QStringLiteral("outcome"), event.outcome}});
+        QJsonObject o{{QStringLiteral("at"), event.at.toString(Qt::ISODate)},
+                      {QStringLiteral("requester"), event.requester},
+                      {QStringLiteral("intent"), event.intent},
+                      {QStringLiteral("provider"), event.provider},
+                      {QStringLiteral("outcome"), event.outcome}};
+        if (event.count > 1) o.insert(QStringLiteral("count"), event.count);
+        history.append(o);
     }
     QDir().mkpath(QFileInfo(m_path).absolutePath());
     QSaveFile file(m_path);

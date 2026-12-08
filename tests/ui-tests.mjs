@@ -3176,6 +3176,24 @@ test("intents: a blocked requester is refused without a chooser until revoked", 
     if (sawChooser) throw new Error("a blocked requester raised the chooser");
     await answered("the blocked request ends cancelled");
     assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].outcome"), "blocked", "history entry");
+    // The first refusal says so, once; the run is one History entry.
+    assertEq(await evalOn(app, overlay.id, "intentBlockedToast.visible"), true, "the blocked toast");
+    assertEq(await evalOn(app, overlay.id, "intentBlockedToast.message"),
+             "Intent Requester asked to test.solo.", "the toast names the app and the intent");
+    assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].count"), 2, "the choice and the refusal, one entry");
+    await evalOn(app, overlay.id, "intentBlockedToast.hide()");
+
+    // Again: refused and counted, no second toast this session.
+    await ask();
+    await answered("the repeat ends cancelled");
+    let sawToast = false;
+    const quiet = Date.now() + 1500;
+    while (Date.now() < quiet) {
+      if (await evalOn(app, overlay.id, "intentBlockedToast.visible")) sawToast = true;
+      await sleep(100);
+    }
+    if (sawToast) throw new Error("a repeat refusal showed the toast again");
+    assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].count"), 3, "the repeat counted into the entry");
 
     // Revoked: the chooser is back.
     await evalOn(app, overlay.id, 'backend.revokeIntentChoice("test.solo", "intent_requester_demo")');

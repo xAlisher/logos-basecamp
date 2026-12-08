@@ -259,6 +259,8 @@ public slots:
     Q_INVOKABLE void revokeIntentChoice(const QString& intent, const QString& requester);
     Q_INVOKABLE void revokeAllIntentChoices();
     Q_INVOKABLE void clearIntentHistory();
+    // Settings > Intents > Remembered, at the rule for this app and intent.
+    Q_INVOKABLE void showIntentRule(const QString& intent, const QString& requester);
     QVariantList intentRules() const;
     QVariantList intentHistory() const;
     QVariantList intentDirectory() const;
@@ -400,6 +402,12 @@ signals:
     // A remembered choice routed a request without the chooser: the toast.
     void intentSwitched(const QString& providerLabel, const QString& intent,
                         const QString& requesterLabel);
+    // A block refused a request, the first time this session for this app and
+    // intent: the toast. Later ones show in History alone.
+    void intentBlocked(const QString& requesterLabel, const QString& intent,
+                       const QString& requester);
+    // showIntentRule(): Settings is up; its Intents page shows the rule.
+    void intentRuleShowRequested(const QString& intent, const QString& requester);
     void intentChoicesChanged();
     void intentDirectoryChanged();
 

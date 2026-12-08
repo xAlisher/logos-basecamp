@@ -1199,6 +1199,8 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
         // dismissed chooser, so the app learns only that the answer is no.
         m_intentChoices->record(requester, intent, QString(), QStringLiteral("blocked"));
         emit intentChoicesChanged();
+        if (m_intentChoices->firstRefusal(intent, requester))
+            emit intentBlocked(displayNameFor(requester), intent, requester);
         QMetaObject::invokeMethod(this, [this, id]() { refuseIntentChoice(id); }, Qt::QueuedConnection);
         return;
     }
@@ -1250,6 +1252,12 @@ void MainUIBackend::clearIntentHistory()
     emit intentChoicesChanged();
 }
 
+void MainUIBackend::showIntentRule(const QString& intent, const QString& requester)
+{
+    setCurrentActiveSectionIndex(ShellSection::Settings);
+    emit intentRuleShowRequested(intent, requester);
+}
+
 // A provider that went, or stopped declaring the intent, takes its rules with
 // it. Judged only where the shell can: an app's own declaration, or a module
 // no longer installed. A backend's declarations are intents_module's, and the
@@ -1295,7 +1303,8 @@ QVariantList MainUIBackend::intentHistory() const
             {QStringLiteral("requesterLabel"), displayNameFor(event.requester)},
             {QStringLiteral("providerLabel"), event.provider.isEmpty() ? QString()
                                                                       : displayNameFor(event.provider)},
-            {QStringLiteral("outcome"), event.outcome}});
+            {QStringLiteral("outcome"), event.outcome},
+            {QStringLiteral("count"), event.count}});
     }
     return out;
 }

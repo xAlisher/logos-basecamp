@@ -821,6 +821,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     : QWidget(parent)
     , m_newTabPage(newTabPage)
 {
+    setObjectName(QStringLiteral("basecampium.tabArea"));
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);

@@ -340,6 +340,8 @@ void MainContainer::setupUi()
             [this](QObject* root) {
                 connect(root, SIGNAL(openSystemApp(QString)), this, SLOT(tabOpenSystem(QString)));
                 connect(root, SIGNAL(launchApp(QString)), this, SLOT(tabLaunchApp(QString)));
+                // The design system's phone sizes (Theme.touch) follow home's width.
+                Logos::ThemeManager::followViewWidth(qobject_cast<QQuickItem*>(root));
                 // A hot reload keeps the phone layout (set again in setupTabsUi).
                 root->setProperty("searchInBar", m_tabArea && m_tabArea->isCompact());
             });
@@ -981,7 +983,7 @@ void MainContainer::openSystemTab(const QString& key)
 {
     static const QHash<QString, std::pair<QString, QString>> meta = {
         { QStringLiteral("sys:applications"),
-          { tr("App Manager"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/dashboard.svg") } },
+          { tr("Applications"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/dashboard.svg") } },
         { QStringLiteral("sys:packages"),
           { tr("Package Manager"), QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/module.svg") } },
         { QStringLiteral("sys:settings"),

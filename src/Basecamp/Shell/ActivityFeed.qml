@@ -28,9 +28,9 @@ ColumnLayout {
 
     spacing: Theme.spacing.small
 
-    function iconOf(app) {
-        for (const a of root.apps) if (a.name === app) return a.iconPath || ""
-        return ""
+    function appOf(name) {
+        for (const a of root.apps) if (a.name === name) return a
+        return {}
     }
     function ago(ms) {
         const s = Math.max(0, Math.floor((Date.now() - ms) / 1000))
@@ -56,8 +56,6 @@ ColumnLayout {
             text: qsTr("Clear")
             underline: false
             onActivated: root.clearRequested()
-            Layout.minimumHeight: Theme.size.touchTarget
-            Layout.minimumWidth: Theme.size.touchTarget
         }
         LogosIconButton {
             objectName: root.objectName + ".close"
@@ -107,13 +105,15 @@ ColumnLayout {
                 anchors.margins: Theme.spacing.small
                 spacing: Theme.spacing.small
 
+                // Its own size: at touch density the tile keeps 32 px inside a
+                // transparent margin.
                 LogosTile {
-                    Layout.preferredWidth: Theme.size.controlSmall
-                    Layout.preferredHeight: Theme.size.controlSmall
                     Layout.alignment: Qt.AlignTop
                     visible: entry.modelData.app !== ""
-                    label: entry.modelData.app
-                    source: root.iconOf(entry.modelData.app)
+                    readonly property var app: root.appOf(entry.modelData.app)
+                    label: app.displayName || entry.modelData.app
+                    source: app.iconPath || ""
+                    insetArtwork: app.supportsFullBleedIcon !== true
                     fallbackColor: Theme.palette.surfaceRaised
                     tileSize: Theme.size.controlSmall
                     interactive: false

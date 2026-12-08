@@ -841,7 +841,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_plus = new QToolButton(m_bar);
     m_plus->setObjectName(QStringLiteral("basecampium.newTab"));
     m_plus->setText(QStringLiteral("+"));
-    m_plus->setToolTip(tr("New tab (Ctrl+T)"));
+    m_plus->setToolTip(tr("Open Basecamp (Ctrl+T)"));
     m_plus->setFixedSize(36, 32);
     m_plus->setFocusPolicy(Qt::NoFocus);
     connect(m_plus, &QToolButton::clicked, this, [this]() { addNewTab(); });
@@ -1268,8 +1268,8 @@ QString TabArea::addNewTab()
     const QString key = QStringLiteral("new:%1").arg(++m_newCounter);
     const int i = m_tabs->addTab(QString());
     m_tabs->setTabData(i, key);
-    setLabel(m_tabs, i, iconFor(QString()), tr("New tab"));
-    m_tabs->setTabToolTip(i, tr("New tab"));
+    setLabel(m_tabs, i, iconFor(QString()), tr("Basecamp"));
+    m_tabs->setTabToolTip(i, tr("Basecamp"));
     updateStripWidth();
     m_tabs->setCurrentIndex(i);
     onCurrentChanged(i);

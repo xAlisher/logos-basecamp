@@ -192,6 +192,8 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/AppGridDelegate.qml
         Basecamp/Shell/PackageRowDelegate.qml
         Basecamp/Shell/NewTabPage.qml
+        Basecamp/Shell/ActivityFeed.qml
+        Basecamp/Shell/ActivityPanel.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml
@@ -212,6 +214,7 @@ qt_add_qml_module(basecamp_icons_qml
         Basecamp/Icons/workspace.svg
         Basecamp/Icons/close.svg
         Basecamp/Icons/to-tab.svg
+        Basecamp/Icons/activity.svg
 )
 
 

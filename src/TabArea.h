@@ -9,8 +9,8 @@ class QStackedWidget;
 class QLabel;
 class QToolButton;
 
-// Basecampium's frame: one bar with "+", the tabs, a drag area and the window
-// buttons, over a stack with one page per tab. A tab is identified by a key:
+// Basecamp's tab frame: one bar with the tabs, "+", a drag area, the Activity
+// button and the window buttons, over a stack with one page per tab. A tab is identified by a key:
 // "sys:..." for the shell's own views, a module name for an app, "new:N" for a
 // New tab (all New tabs share one page, the New tab widget).
 class TabStrip : public QTabBar
@@ -68,6 +68,12 @@ public:
     void nextTab(int delta);
     void goToTab(int index);  // -1 = last
 
+    // The tab bar's Activity button (desktop and tablet): a dot while
+    // Activity holds something not seen yet, held down while its panel is open.
+    void setActivityUnread(bool on);
+    void setActivityOpen(bool on);
+    QWidget* activityButton() const;
+
     // Phone-width layout: below this width the strip gives way to the current
     // tab's title, a bottom bar (New tab · Tabs) and a tab switcher.
     static constexpr int kCompactWidth = 600;
@@ -80,6 +86,7 @@ signals:
     void currentKeyChanged(const QString& key);
     void newTabShown();
     void compactChanged(bool compact);
+    void activityClicked();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -100,6 +107,7 @@ private:
     QToolButton* m_plus = nullptr;
     TabStrip* m_tabs = nullptr;
     QWidget* m_drag = nullptr;
+    QToolButton* m_activity = nullptr;
     QWidget* m_buttons = nullptr;
     QToolButton* m_maxButton = nullptr;
     QStackedWidget* m_stack = nullptr;

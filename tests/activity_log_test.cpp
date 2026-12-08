@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QSignalSpy>
 #include <QTest>
 #include <QVariantMap>
 
@@ -103,6 +104,30 @@ private slots:
         QCOMPARE(again.entries().size(), 0);
         FakeBackend b2;
         QCOMPARE(ActivityLog(&b2).entries().size(), 0);
+    }
+
+    void unseenCountsWhatCameSinceActivityWasShown()
+    {
+        FakeBackend b;
+        {
+            ActivityLog log(&b);
+            QSignalSpy changed(&log, &ActivityLog::unseenChanged);
+            QCOMPARE(log.unseen(), 0);
+            emit b.loadFailureNoticeRequested("a_ui", "x");
+            emit b.loadFailureNoticeRequested("b_ui", "y");
+            QCOMPARE(log.unseen(), 2);
+            QVERIFY(changed.count() >= 2);
+            log.markSeen();
+            QCOMPARE(log.unseen(), 0);
+            QTest::qWait(2);   // a later millisecond than the seen entries
+            emit b.loadFailureNoticeRequested("c_ui", "z");
+            QCOMPARE(log.unseen(), 1);
+        }
+        // Seen is kept on this device too.
+        ActivityLog again(&b);
+        QCOMPARE(again.unseen(), 1);
+        again.clear();
+        QCOMPARE(again.unseen(), 0);
     }
 
     void theAppListFillingInIsNotAnInstall()

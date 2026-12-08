@@ -53,6 +53,41 @@ QIcon iconFor(const QString& path)
     return QIcon(p);
 }
 
+// The tab bar's Activity button: the shell's activity icon, tinted to the
+// theme, with a dot while Activity holds something not seen yet.
+class ActivityButton : public QToolButton
+{
+public:
+    using QToolButton::QToolButton;
+    void setUnread(bool on) { if (on != m_unread) { m_unread = on; update(); } }
+
+protected:
+    void paintEvent(QPaintEvent* e) override
+    {
+        QToolButton::paintEvent(e);   // hover and checked background from the style sheet
+        const int g = ThemeColours::metric("size.iconSmall");
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPixmap glyph = QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/activity.svg"))
+                            .pixmap(QSize(g, g), devicePixelRatioF());
+        if (!glyph.isNull()) {
+            QPainter tp(&glyph);
+            tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            tp.fillRect(glyph.rect(), tok(underMouse() || isChecked() ? "text" : "textSecondary"));
+        }
+        const QRect r((width() - g) / 2, (height() - g) / 2, g, g);
+        p.drawPixmap(r, glyph);
+        if (m_unread) {
+            p.setPen(QPen(tok("backgroundSecondary"), 1.5));
+            p.setBrush(tok("primary"));
+            p.drawEllipse(QRectF(r.right() - 3, r.top() - 3, 8, 8));
+        }
+    }
+
+private:
+    bool m_unread = false;
+};
+
 // The empty part of the bar: drag to move the window, double-click to maximise.
 class DragArea : public QWidget
 {
@@ -93,6 +128,7 @@ QString barStyleSheet()
         "#basecampium\\.bar { background: %1; border-bottom: 1px solid %6; }"
         "QToolButton { background: transparent; border: none; color: %4; font-size: 16px; border-radius: 6px; }"
         "QToolButton:hover { background: %3; color: %5; }"
+        "QToolButton#basecampium\\.activity:checked { background: %3; }"
         "QToolButton#basecampium\\.newTab { font-size: 22px; border-radius: 8px; }"
         "QToolButton#basecampium\\.close { border-radius: 0; }"
         "QToolButton#basecampium\\.close:hover { background: %7; color: white; }"
@@ -580,6 +616,21 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_title->setVisible(false);
     dragRow->addWidget(m_title, 1);
 
+    // Activity: right of the tabs, before the window buttons.
+    m_activity = new ActivityButton(m_bar);
+    m_activity->setObjectName(QStringLiteral("basecampium.activity"));
+    m_activity->setToolTip(tr("Activity"));
+    m_activity->setAccessibleName(tr("Activity"));
+    m_activity->setCheckable(true);
+    m_activity->setFixedSize(40, 32);
+    m_activity->setFocusPolicy(Qt::NoFocus);
+    // The panel opens and closes through the shell, which sets the state back.
+    connect(m_activity, &QToolButton::clicked, this, [this]() {
+        m_activity->setChecked(!m_activity->isChecked());
+        emit activityClicked();
+    });
+    row->addWidget(m_activity, 0, Qt::AlignTop);
+
 #ifndef Q_OS_MAC
     m_buttons = new QWidget(m_bar);
     auto* br = new QHBoxLayout(m_buttons);
@@ -840,6 +891,7 @@ void TabArea::rebuildSwitcher()
 void TabArea::updateStripWidth()
 {
     int reserved = 8 + m_plus->width() + 8 + 120;  // margins, "+", minimum drag area
+    reserved += m_activity->width() + 4;
     if (m_buttons)
         reserved += m_buttons->sizeHint().width();
 #ifdef Q_OS_MAC
@@ -1121,6 +1173,21 @@ void TabArea::goToTab(int index)
     if (n == 0)
         return;
     m_tabs->setCurrentIndex(index < 0 || index >= n ? n - 1 : index);
+}
+
+void TabArea::setActivityUnread(bool on)
+{
+    static_cast<ActivityButton*>(m_activity)->setUnread(on);
+}
+
+void TabArea::setActivityOpen(bool on)
+{
+    m_activity->setChecked(on);
+}
+
+QWidget* TabArea::activityButton() const
+{
+    return m_activity;
 }
 
 void TabArea::showMenu(int index, const QPoint& globalPos)

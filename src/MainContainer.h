@@ -72,6 +72,7 @@ private slots:
     // Basecampium: from the New tab page.
     void tabOpenSystem(const QString& key);
     void tabLaunchApp(const QString& name);
+    void closeActivity();
 
 private:
     void wireSidebar(QObject* sidebarRoot);
@@ -152,6 +153,14 @@ private:
     bool m_tabsLayout = false;
     TabArea* m_tabArea = nullptr;
     QQuickWidget* m_newTabWidget = nullptr;
+    // What happened in this Basecamp (ActivityLog), shown in the panel the
+    // tab bar's Activity button opens on the window's right edge.
+    class ActivityLog* m_activityLog = nullptr;
+    QQuickWidget* m_activityWidget = nullptr;
+    void setActivityOpen(bool on);
+    void placeActivity();
+    // Marks Activity seen while it is on screen; keeps the button's dot.
+    void noteActivitySeen();
     QString m_pendingNewTab;      // the New tab an app was picked from
     QString m_pendingSystemTab;   // a system tab waiting for its app's widget
     QStringList m_closedKeys;     // for Ctrl+Shift+T

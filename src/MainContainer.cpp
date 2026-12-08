@@ -331,9 +331,10 @@ void MainContainer::setupUi()
         m_newTabWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
         ThemeColours::clearToBackground(m_newTabWidget);
         m_newTabWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
-        // The home page's Activity, kept by the shell from what the host reports.
-        m_newTabWidget->rootContext()->setContextProperty("activityLog",
-            new ActivityLog(m_host->backendObject(), m_newTabWidget));
+        // Activity, kept by the shell from what the host reports. Home reads
+        // it for Recent apps; the Activity panel shows it.
+        m_activityLog = new ActivityLog(m_host->backendObject(), this);
+        m_newTabWidget->rootContext()->setContextProperty("activityLog", m_activityLog);
         ShellDevQml::load(m_newTabWidget,
             QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NewTabPage.qml")),
             [this](QObject* root) {
@@ -342,6 +343,21 @@ void MainContainer::setupUi()
             });
         m_tabArea = new TabArea(m_newTabWidget, this);
         m_mainLayout->addWidget(m_tabArea, 1);
+
+        // The Activity panel floats over the tabs' content, outside the layout.
+        m_activityWidget = new QQuickWidget(this);
+        m_activityWidget->setObjectName(QStringLiteral("basecampium.activityPanel"));
+        m_activityWidget->setResizeMode(QQuickWidget::SizeRootObjectToView);
+        m_activityWidget->setAttribute(Qt::WA_AlwaysStackOnTop);
+        ThemeColours::clearToBackground(m_activityWidget);
+        m_activityWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
+        m_activityWidget->rootContext()->setContextProperty("activityLog", m_activityLog);
+        ShellDevQml::load(m_activityWidget,
+            QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/ActivityPanel.qml")),
+            [this](QObject* root) {
+                connect(root, SIGNAL(closeRequested()), this, SLOT(closeActivity()));
+            });
+        m_activityWidget->hide();
     }
 
     // === OVERLAY DIALOGS (QML) ===
@@ -410,6 +426,8 @@ void MainContainer::resizeEvent(QResizeEvent* event)
         m_onboardingWidget->raise();
     }
     if (m_offlineToast && !m_offlineToast->isHidden()) placeOfflineToast();
+    if (m_activityWidget && m_activityWidget->isVisible())
+        placeActivity();
     if (m_overlayWidget) {
         m_overlayWidget->setGeometry(0, 0, width(), height());
         // Qt re-stacks siblings on resize in some cases; keep the
@@ -505,6 +523,19 @@ void MainContainer::onSidebarTooltipRequested(const QString& text, qreal y)
 
 bool MainContainer::eventFilter(QObject* watched, QEvent* event)
 {
+    // The Activity panel closes on a press anywhere else in the window (the
+    // button itself toggles it). The press still goes where it was aimed.
+    if (event->type() == QEvent::MouseButtonPress && m_activityWidget && m_activityWidget->isVisible()) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (w && w->window() == window()) {
+            const QPoint at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+            const QRect panel(m_activityWidget->mapToGlobal(QPoint(0, 0)), m_activityWidget->size());
+            QWidget* button = m_tabArea->activityButton();
+            const QRect onButton(button->mapToGlobal(QPoint(0, 0)), button->size());
+            if (!panel.contains(at) && !onButton.contains(at))
+                setActivityOpen(false);
+        }
+    }
     if (m_tabsLayout && tabsEdgeResize(watched, event))
         return true;
     if (m_tabsLayout && event->type() == QEvent::KeyPress) {
@@ -882,6 +913,15 @@ void MainContainer::setupTabsUi()
             m_shortcutBridge->rebindDeferred();
         saveTabs();
     });
+    connect(m_tabArea, &TabArea::activityClicked, this, [this]() {
+        setActivityOpen(!m_activityWidget->isVisible());
+    });
+    connect(m_tabArea, &TabArea::compactChanged, this, [this](bool compact) {
+        if (compact)
+            setActivityOpen(false);
+    });
+    connect(m_activityLog, &ActivityLog::unseenChanged, this, &MainContainer::noteActivitySeen);
+    noteActivitySeen();
     connect(m_tabArea, &TabArea::newTabShown, this, [this]() {
         // The home role: a New tab opens the app the person picked as home,
         // while it is installed and still provides home.show
@@ -1173,6 +1213,10 @@ bool MainContainer::tabsKey(QKeyEvent* e)
         return false;
     const auto mods = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     const int key = e->key();
+    if (key == Qt::Key_Escape && mods == Qt::NoModifier && m_activityWidget->isVisible()) {
+        setActivityOpen(false);
+        return true;
+    }
     if (key == Qt::Key_F11 && mods == Qt::NoModifier) {
         QWidget* top = window();
         if (top->isFullScreen()) top->showNormal(); else top->showFullScreen();
@@ -1202,4 +1246,50 @@ bool MainContainer::tabsKey(QKeyEvent* e)
     if (ctrl && key == Qt::Key_Comma) { openSystemTab(QStringLiteral("sys:settings")); return true; }
     if (ctrlShift && key == Qt::Key_T) { reopenClosedTab(); return true; }
     return false;
+}
+
+// ── Activity panel ──────────────────────────────────────────────────────────
+
+void MainContainer::setActivityOpen(bool on)
+{
+    if (!m_activityWidget)
+        return;
+    // At phone width Activity is on home; the tab bar and its button are gone.
+    if (on && m_tabArea->isCompact())
+        on = false;
+    if (on) {
+        placeActivity();
+        m_activityWidget->show();
+        m_activityWidget->raise();
+        // Dialogs stay over the panel.
+        if (m_overlayWidget && m_overlayWidget->isVisible())
+            m_overlayWidget->raise();
+    } else {
+        m_activityWidget->hide();
+    }
+    m_tabArea->setActivityOpen(on);
+    noteActivitySeen();
+}
+
+void MainContainer::closeActivity()
+{
+    setActivityOpen(false);
+}
+
+void MainContainer::placeActivity()
+{
+    // Under the tab bar, on the window's right edge.
+    const QWidget* bar = m_tabArea->activityButton()->parentWidget();
+    const int top = bar->mapTo(this, QPoint(0, bar->height())).y();
+    const int w = qMin(400, width());
+    m_activityWidget->setGeometry(width() - w, top, w, height() - top);
+}
+
+void MainContainer::noteActivitySeen()
+{
+    if (!m_activityLog || !m_tabArea)
+        return;
+    if (m_activityWidget && m_activityWidget->isVisible())
+        m_activityLog->markSeen();
+    m_tabArea->setActivityUnread(m_activityLog->unseen() > 0);
 }

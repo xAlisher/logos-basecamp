@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -45,6 +46,7 @@ public:
         QString intent;
         QString provider;    // empty when none was picked
         QString outcome;     // "chosen", "remembered", "blocked", "cancelled", "ended"
+        int count = 1;       // blocked requests in a row, collapsed into one
     };
 
     // An empty path keeps everything in memory.
@@ -70,7 +72,13 @@ public:
     // provider. Returns how many went.
     int prune(const std::function<bool(const QString& provider, const QString& intent)>& stillProvides);
 
-    // Newest first, at most kHistoryCap.
+    // True only the first time this session a block refuses this app this
+    // intent: the cue for the one toast. Held in memory, never saved.
+    bool firstRefusal(const QString& intent, const QString& requester);
+
+    // Newest first, at most kHistoryCap. A blocked request right after one
+    // from the same app for the same intent is counted into that entry,
+    // which takes the later time.
     void record(const QString& requester, const QString& intent,
                 const QString& provider, const QString& outcome);
     void clearHistory();
@@ -85,4 +93,5 @@ private:
     QString m_path;
     QList<Rule> m_rules;
     QList<Event> m_history;
+    QSet<QString> m_refused;
 };

@@ -350,4 +350,51 @@ TestCase {
         });
         verify(view.historyText.indexOf("Spam · wallet.sign · Blocked") > 0, view.historyText);
     }
+
+    // A blocked run is one entry with its count, and Clear counts every
+    // request in it.
+    function test_a_blocked_run_reads_as_one_entry_with_its_count() {
+        const view = makeView({
+            history: [
+                {
+                    at: "2026-12-08T09:03:00Z",
+                    intent: "wallet.sign",
+                    requesterLabel: "Spam",
+                    providerLabel: "",
+                    outcome: "blocked",
+                    count: 3
+                },
+                testCase.history[1]]
+        });
+        findChild(view, "intents.tabs").currentIndex = 2;
+        waitForRendering(view);
+        compare(view.historyText.split("\n").length, 2, "one line for the run");
+        verify(view.historyText.indexOf("Spam · wallet.sign · Blocked ×3") > 0, view.historyText);
+        mouseClick(findChild(view, "intents.clearHistory"));
+        const dialog = findChild(view, "intents.clearHistoryConfirm");
+        tryVerify(() => dialog.opened, 3000);
+        const message = findChild(view, "intents.clearHistoryConfirm.message").text;
+        verify(message.indexOf("All 4 requests") >= 0, message);
+        mouseClick(findChild(view, "intents.clearHistoryConfirm.cancel"));
+        tryVerify(() => !dialog.visible, 3000);
+    }
+
+    // The blocked toast's link: Remembered, with that rule marked, until
+    // another tab is picked.
+    function test_show_rule_opens_remembered_and_marks_it() {
+        const view = makeView({
+            rules: testCase.rules.concat([testCase.blockedRule])
+        });
+        const tabs = findChild(view, "intents.tabs");
+        tabs.currentIndex = 2;
+        waitForRendering(view);
+        view.showRule("wallet.sign", "spam_ui");
+        compare(tabs.currentIndex, 0);
+        const marked = findChild(view, "intents.rule.wallet.sign.spam_ui");
+        const other = findChild(view, "intents.rule.wallet.send.chat_ui");
+        compare(marked.borderColor, Theme.palette.primary);
+        compare(other.borderColor, Theme.palette.border);
+        tabs.currentIndex = 1;
+        compare(marked.borderColor, Theme.palette.border, "the mark goes with another tab");
+    }
 }

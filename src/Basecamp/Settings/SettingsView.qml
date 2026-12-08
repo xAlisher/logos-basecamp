@@ -79,6 +79,10 @@ Rectangle {
         trustedPublishersView.reportFailure(message)
     }
 
+    function showIntentRule(intent, requester) {
+        settingsSections.currentIndex = d.sectionIntents
+        intentsView.showRule(intent, requester)
+    }
     function showRepositories() { if (root.repositoriesAvailable) settingsSections.currentIndex = d.sectionRepositories }
 
     QtObject {

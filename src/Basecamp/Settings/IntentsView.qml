@@ -17,15 +17,23 @@ Item {
     // [{ intent, providers: [{ label, kind }], users: [{ label, kind }] }], where
     // kind is "app" (a window), "module" (a background module) or "" (Basecamp)
     property var directory: []
-    // [{ at, intent, requesterLabel, providerLabel, outcome }], newest first
+    // [{ at, intent, requesterLabel, providerLabel, outcome, count }], newest
+    // first; `count` is how many blocked requests in a row the entry stands for
     property var history: []
 
     signal revokeRequested(string intent, string requester)
     signal revokeAllRequested
     signal clearHistoryRequested
 
-    // The text "Copy all" puts on the clipboard: one line per request.
+    // The text "Copy all" puts on the clipboard: one line per entry.
     readonly property string historyText: root.history.map(entry => d.historyLine(entry)).join("\n")
+
+    // Remembered, at this app's rule for this intent, marked until another tab.
+    function showRule(intent, requester) {
+        tabs.currentIndex = 0;
+        d.shownRule = intent + "\n" + requester;
+        Qt.callLater(d.scrollToShownRule);
+    }
 
     QtObject {
         id: d
@@ -47,6 +55,19 @@ Item {
         }
 
         readonly property bool anyBlocked: root.rules.some(rule => rule.blocked)
+
+        // "intent\nrequester" of the rule showRule() marks, or "".
+        property string shownRule: ""
+
+        function scrollToShownRule() {
+            const card = rulesRepeater.itemAt(root.rules.findIndex(rule => rule.intent + "\n" + rule.requester === d.shownRule));
+            const bar = rulesScroll.ScrollBar.vertical;
+            if (card && bar && rulesColumn.height > 0)
+                bar.position = Math.max(0, Math.min(card.y / rulesColumn.height, 1 - bar.size));
+        }
+
+        // Every request the history holds, a blocked run counted in full.
+        readonly property int requestCount: root.history.reduce((sum, entry) => sum + (entry.count || 1), 0)
 
         // One pass, unlike chained arg(): a name that reads "%2" stays as it is.
         function fill(template, values) {
@@ -70,7 +91,7 @@ Item {
             case "remembered":
                 return qsTr("%1, by a remembered choice").arg(entry.providerLabel);
             case "blocked":
-                return qsTr("Blocked");
+                return entry.count > 1 ? qsTr("Blocked ×%1").arg(entry.count) : qsTr("Blocked");
             case "cancelled":
                 return qsTr("Cancelled");
             case "ended":
@@ -212,6 +233,8 @@ Item {
             id: tabs
             objectName: "intents.tabs"
             Layout.fillWidth: true
+            onCurrentIndexChanged: if (currentIndex !== 0)
+                d.shownRule = ""
 
             LogosTabButton {
                 objectName: "intents.tab.rules"
@@ -241,6 +264,7 @@ Item {
                 clip: true
 
                 ColumnLayout {
+                    id: rulesColumn
                     width: rulesScroll.availableWidth
                     spacing: Theme.spacing.small
 
@@ -260,6 +284,7 @@ Item {
                     }
 
                     Repeater {
+                        id: rulesRepeater
                         model: root.rules
 
                         delegate: LogosFrame {
@@ -267,6 +292,7 @@ Item {
                             required property var modelData
                             objectName: "intents.rule." + modelData.intent + "." + modelData.requester
                             Layout.fillWidth: true
+                            borderColor: d.shownRule === modelData.intent + "\n" + modelData.requester ? Theme.palette.primary : Theme.palette.border
 
                             LogosItemLayout {
                                 width: parent.width
@@ -543,7 +569,7 @@ Item {
 
         body: LogosText {
             objectName: "intents.clearHistoryConfirm.message"
-            text: root.history.length === 1 ? qsTr("The one request in the history goes. Remembered choices stay.") : qsTr("All %1 requests in the history go. Remembered choices stay.").arg(root.history.length)
+            text: d.requestCount === 1 ? qsTr("The one request in the history goes. Remembered choices stay.") : qsTr("All %1 requests in the history go. Remembered choices stay.").arg(d.requestCount)
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
             wrapMode: Text.WordWrap

@@ -192,6 +192,58 @@ private slots:
         IntentChoices edited(path);
         QVERIFY(edited.rules().isEmpty());
     }
+
+    // The blocked toast's cue: once per app and intent in a session, never
+    // again for repeats, and back with a new session (a new store).
+    void firstRefusalOncePerAppAndIntent()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("intent-choices.json");
+        {
+            IntentChoices choices(path);
+            QVERIFY(choices.firstRefusal("wallet.send", "chat_ui"));
+            QVERIFY(!choices.firstRefusal("wallet.send", "chat_ui"));
+            QVERIFY(!choices.firstRefusal("wallet.send", "chat_ui"));
+            QVERIFY(choices.firstRefusal("wallet.sign", "chat_ui"));
+            QVERIFY(choices.firstRefusal("wallet.send", "notes_ui"));
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+        }
+        IntentChoices nextSession(path);
+        QVERIFY(nextSession.firstRefusal("wallet.send", "chat_ui"));
+    }
+
+    // Blocked requests in a row from one app for one intent are one entry
+    // with a count and the latest time; anything between starts a new one.
+    void blockedRunsCollapseIntoOneEntry()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("intent-choices.json");
+        {
+            IntentChoices choices(path);
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+            const QDateTime first = choices.history().first().at;
+            QTest::qWait(5);
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+            QCOMPARE(choices.history().size(), 1);
+            QCOMPARE(choices.history().first().count, 3);
+            QVERIFY(choices.history().first().at > first);
+
+            // Another app, another intent or another outcome breaks the run.
+            choices.record("notes_ui", "wallet.send", QString(), "blocked");
+            choices.record("chat_ui", "wallet.send", QString(), "blocked");
+            choices.record("chat_ui", "wallet.sign", QString(), "blocked");
+            choices.record("chat_ui", "wallet.sign", QString(), "cancelled");
+            choices.record("chat_ui", "wallet.sign", QString(), "cancelled");
+            QCOMPARE(choices.history().size(), 6);
+            QCOMPARE(choices.history().at(0).count, 1);
+            QCOMPARE(choices.history().at(1).count, 1);
+            QCOMPARE(choices.history().at(5).count, 3);
+        }
+        IntentChoices again(path);
+        QCOMPARE(again.history().at(5).count, 3);
+        QCOMPARE(again.history().at(0).count, 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(IntentChoicesTest)

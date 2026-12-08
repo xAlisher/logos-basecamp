@@ -20,6 +20,10 @@ Item {
         function onRepositoryOperationCompleted(operation, url, success, error) {
             settingsView.reportRepositoryResult(operation, url, success, error)
         }
+        // The blocked toast's link: Settings is up, show the rule there.
+        function onIntentRuleShowRequested(intent, requester) {
+            settingsView.showIntentRule(intent, requester)
+        }
         function onTrustedPublisherChangeFailed(keyName, message) {
             settingsView.reportPublisherFailure(message)
         }

@@ -69,6 +69,8 @@ private slots:
     void testInstallableIsSortedAndDeduplicated();
     void testRepeatedInstallableInputChangesNothing();
     void testRebuildRecomputesInstallable();
+    void testDirectoryMarksAppsModulesAndTheShell();
+    void testModuleDeclarationsNeverResolve();
 };
 
 void TestIntentRegistry::testResolvesSingleProvider()
@@ -627,6 +629,75 @@ void TestIntentRegistry::testRebuildRecomputesInstallable()
     registry.rebuild({ { QStringLiteral("wallet_ui"), plugin(dir) } }, nullptr, nullptr);
     QVERIFY(registry.setInstallableProviders(offer));
     QVERIFY(registry.installableProvidersFor(QStringLiteral("wallet.send")).isEmpty());
+}
+
+// Settings > Intents' directory says who has a window: an app, a core module
+// (from the type its own metadata.json gives), or Basecamp itself.
+void TestIntentRegistry::testDirectoryMarksAppsModulesAndTheShell()
+{
+    QTemporaryDir root;
+    const QString app = makeApp(root, QStringLiteral("chat"),
+        R"({"name":"chat_ui","type":"ui_qml","uses":[{"intent":"wallet.send"}]})");
+    const QString echo = makeApp(root, QStringLiteral("echo"),
+        R"({"name":"echo_module","type":"core","provides":[{"intent":"wallet.send"}],
+            "uses":[{"intent":"basecamp.settings.open"}]})");
+    // Says it is an app: not a module, whatever list it came in.
+    const QString liar = makeApp(root, QStringLiteral("liar"),
+        R"({"name":"liar","type":"ui_qml","provides":[{"intent":"wallet.send"}]})");
+
+    IntentRegistry registry;
+    registry.registerShellProvider(QStringLiteral("main_ui"), { QStringLiteral("basecamp.settings.open") },
+                                   {}, QStringLiteral("Basecamp"), QString());
+    registry.rebuild({ { QStringLiteral("chat_ui"), plugin(app) } }, nullptr, nullptr);
+    registry.setModuleDeclarations({ { QStringLiteral("echo_module"), echo },
+                                     { QStringLiteral("liar"), liar } });
+
+    QHash<QString, IntentRegistry::DirectoryEntry> byIntent;
+    for (const auto& entry : registry.directory()) byIntent.insert(entry.intent, entry);
+
+    const auto send = byIntent.value(QStringLiteral("wallet.send"));
+    QCOMPARE(send.providers.size(), 1);
+    QCOMPARE(send.providers.first().name, QStringLiteral("echo_module"));
+    QCOMPARE(send.providers.first().kind, IntentRegistry::PartyKind::Module);
+    QCOMPARE(send.users.size(), 1);
+    QCOMPARE(send.users.first().name, QStringLiteral("chat_ui"));
+    QCOMPARE(send.users.first().kind, IntentRegistry::PartyKind::App);
+
+    const auto settings = byIntent.value(QStringLiteral("basecamp.settings.open"));
+    QCOMPARE(settings.providers.size(), 1);
+    QCOMPARE(settings.providers.first().kind, IntentRegistry::PartyKind::Shell);
+    QCOMPARE(settings.users.size(), 1);
+    QCOMPARE(settings.users.first().kind, IntentRegistry::PartyKind::Module);
+
+    // Replaced, not added to.
+    registry.setModuleDeclarations({});
+    for (const auto& entry : registry.directory())
+        for (const auto& party : entry.providers + entry.users)
+            QVERIFY(party.kind != IntentRegistry::PartyKind::Module);
+}
+
+// Shown only: the QML path neither dispatches to a core module nor takes a
+// request from one, and a module may not claim a reserved intent.
+void TestIntentRegistry::testModuleDeclarationsNeverResolve()
+{
+    QTemporaryDir root;
+    const QString echo = makeApp(root, QStringLiteral("echo"),
+        R"({"name":"echo_module","type":"core","provides":[{"intent":"test.echo"},{"intent":"basecamp.apps.open"}],
+            "uses":[{"intent":"test.other"}]})");
+
+    IntentRegistry registry;
+    registry.rebuild({}, nullptr, nullptr);
+    registry.setModuleDeclarations({ { QStringLiteral("echo_module"), echo } });
+
+    QCOMPARE(registry.resolve(QStringLiteral("test.echo")).status, IntentRegistry::None);
+    QVERIFY(!registry.declaresProvide(QStringLiteral("echo_module"), QStringLiteral("test.echo")));
+    QVERIFY(!registry.declaresUse(QStringLiteral("echo_module"), QStringLiteral("test.other")));
+    for (const auto& entry : registry.directory())
+        QVERIFY2(entry.intent != QStringLiteral("basecamp.apps.open"), "a reserved intent is refused");
+
+    // A rebuild leaves them; only setModuleDeclarations() replaces them.
+    registry.rebuild({}, nullptr, nullptr);
+    QCOMPARE(registry.directory().size(), 2);
 }
 
 #include "intent_registry_test.moc"

@@ -8,7 +8,7 @@ import Logos.Theme
 import "../../src/Basecamp/Settings"
 
 // Settings > Intents (#612): three tabs, Revoke all behind a warning,
-// History copied as plain text, and blocked rules.
+// History copied as plain text, blocked rules, and the Directory's filter.
 TestCase {
     id: testCase
     name: "IntentsView"
@@ -46,8 +46,47 @@ TestCase {
     readonly property var directory: [
         {
             intent: "wallet.send",
-            providers: ["Wallet"],
-            users: ["Chat"]
+            providers: [
+                {
+                    label: "Wallet",
+                    kind: "app"
+                },
+                {
+                    label: "Signer",
+                    kind: "module"
+                }
+            ],
+            users: [
+                {
+                    label: "Chat",
+                    kind: "app"
+                }
+            ]
+        },
+        {
+            intent: "chain.watch",
+            providers: [
+                {
+                    label: "Watcher",
+                    kind: "module"
+                }
+            ],
+            users: []
+        },
+        {
+            intent: "basecamp.settings.open",
+            providers: [
+                {
+                    label: "main_ui",
+                    kind: ""
+                }
+            ],
+            users: [
+                {
+                    label: "Chat",
+                    kind: "app"
+                }
+            ]
         }
     ]
     readonly property var history: [
@@ -116,7 +155,7 @@ TestCase {
             history: []
         });
         verify(!findChild(view, "intents.revokeAll").visible, "no Revoke all when there is nothing to revoke");
-        compare(findChild(view, "intents.directory.hint").text, "No installed app provides or uses an intent.");
+        compare(findChild(view, "intents.directory.hint").text, "Nothing installed provides or uses an intent.");
         compare(findChild(view, "intents.history.hint").text, "Nothing asked yet.");
     }
 
@@ -197,7 +236,64 @@ TestCase {
 
     function test_directory_card_copies_its_line() {
         const view = makeView();
-        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet · Used by Chat");
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet (App), Signer (Background module) · Used by Chat (App)");
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Provided by main_ui · Used by Chat (App)");
+    }
+
+    // The intents with a card on the Directory page now.
+    function directoryCards(view) {
+        return ["basecamp.settings.open", "chain.watch", "wallet.send"].filter(intent => {
+            const card = findChild(view, "intents.directory.copy." + intent);
+            return card !== null && card.visible;
+        });
+    }
+
+    // All / Apps / Background modules: the parties of that kind, and the
+    // intents that have one. Basecamp itself shows under All only.
+    function test_directory_filter_shows_the_right_subset() {
+        const view = makeView();
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        compare(directoryCards(view), ["basecamp.settings.open", "chain.watch", "wallet.send"]);
+
+        mouseClick(findChild(view, "intents.directory.filter.app"));
+        waitForRendering(view);
+        compare(directoryCards(view), ["basecamp.settings.open", "wallet.send"]);
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Wallet (App) · Used by Chat (App)");
+        compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Used by Chat (App)", "Basecamp is not an app");
+        verify(!findChild(view, "intents.directory.providers.basecamp.settings.open").visible, "no provider line where the filter hid them all");
+
+        mouseClick(findChild(view, "intents.directory.filter.module"));
+        waitForRendering(view);
+        compare(directoryCards(view), ["chain.watch", "wallet.send"]);
+        compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Provided by Signer (Background module)");
+        verify(!findChild(view, "intents.directory.users.wallet.send").visible, "no app among the users");
+
+        mouseClick(findChild(view, "intents.directory.filter.all"));
+        waitForRendering(view);
+        compare(directoryCards(view).length, 3);
+    }
+
+    function test_directory_filter_with_nothing_of_that_kind_says_so() {
+        const view = makeView({
+            directory: [testCase.directory[0]]
+        });
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        verify(!findChild(view, "intents.directory.hint").visible);
+        mouseClick(findChild(view, "intents.directory.filter.module"));
+        mouseClick(findChild(view, "intents.directory.filter.app"));
+        verify(!findChild(view, "intents.directory.hint").visible);
+        const view2 = makeView({
+            directory: [testCase.directory[2]]
+        });
+        findChild(view2, "intents.tabs").currentIndex = 1;
+        waitForRendering(view2);
+        mouseClick(findChild(view2, "intents.directory.filter.module"));
+        waitForRendering(view2);
+        const hint = findChild(view2, "intents.directory.hint");
+        verify(hint.visible);
+        compare(hint.text, "No background module provides or uses an intent.");
     }
 
     // A Never rule reads as one, with a Blocked badge, and revokes like any

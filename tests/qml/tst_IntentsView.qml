@@ -8,7 +8,8 @@ import Logos.Theme
 import "../../src/Basecamp/Settings"
 
 // Settings > Intents (#612): three tabs, Revoke all behind a warning,
-// History copied as plain text, blocked rules, and the Directory's filter.
+// History copied as plain text, blocked rules, and the Directory's rows and
+// its filter dropdown.
 TestCase {
     id: testCase
     name: "IntentsView"
@@ -334,6 +335,40 @@ TestCase {
         verify(mark.mapToItem(view, 0, 0).y > pieces[0].mapToItem(view, 0, 0).y, "the mark wrapped to its own line");
     }
 
+    // Picks a filter from the Directory's dropdown, as a click does.
+    function pickFilter(view, index, text) {
+        const combo = findChild(view, "intents.directory.filter");
+        mouseClick(combo);
+        tryVerify(() => combo.popup.opened, 3000, "the dropdown opens");
+        let entry = null;
+        tryVerify(() => (entry = combo.popupListView.itemAtIndex(index)) !== null, 3000);
+        mouseClick(entry);
+        tryVerify(() => !combo.popup.visible, 3000, "the dropdown closes");
+        compare(combo.currentText, text);
+        waitForRendering(view);
+    }
+
+    // The filter is a dropdown at the right of the top row, not a radio group.
+    function test_directory_filter_is_a_dropdown_at_the_right() {
+        const view = makeView();
+        findChild(view, "intents.tabs").currentIndex = 1;
+        waitForRendering(view);
+        const combo = findChild(view, "intents.directory.filter");
+        verify(combo && combo.visible);
+        compare(combo.count, 3);
+        compare(combo.currentText, "All");
+        const card = findChild(view, "intents.directory.wallet.send");
+        const right = combo.mapToItem(view, combo.width, 0).x;
+        const cardRight = card.mapToItem(view, card.width, 0).x;
+        verify(Math.abs(right - cardRight) <= 1, "its right edge is the cards' right edge: " + right + " vs " + cardRight);
+        compare(findChild(view, "intents.directory.filter.app"), null, "no radio buttons");
+        const before = combo.width;
+        verify(combo.contentLabel.implicitWidth <= before, "the entry fits");
+        pickFilter(view, 2, "Background modules");
+        verify(combo.contentLabel.implicitWidth <= combo.width, "the widest entry fits");
+        compare(combo.width, before, "one width whatever is picked");
+    }
+
     // All / Apps / Background modules: the parties of that kind, and the
     // intents that have one. Basecamp itself shows under All only.
     function test_directory_filter_shows_the_right_subset() {
@@ -342,20 +377,20 @@ TestCase {
         waitForRendering(view);
         compare(directoryCards(view), ["basecamp.settings.open", "chain.watch", "wallet.send"]);
 
-        mouseClick(findChild(view, "intents.directory.filter.app"));
+        pickFilter(view, 1, "Apps");
         waitForRendering(view);
         compare(directoryCards(view), ["basecamp.settings.open", "wallet.send"]);
         compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Wallet · Asked by Chat");
         compare(findChild(view, "intents.directory.copy.basecamp.settings.open").value, "basecamp.settings.open · Asked by Chat", "Basecamp is not an app");
         verify(!findChild(view, "intents.directory.answered.basecamp.settings.open").visible, "no Answered by line where the filter hid them all");
 
-        mouseClick(findChild(view, "intents.directory.filter.module"));
+        pickFilter(view, 2, "Background modules");
         waitForRendering(view);
         compare(directoryCards(view), ["chain.watch", "wallet.send"]);
         compare(findChild(view, "intents.directory.copy.wallet.send").value, "wallet.send · Answered by Signer (background module)");
         verify(!findChild(view, "intents.directory.asked.wallet.send").visible, "no app among the users");
 
-        mouseClick(findChild(view, "intents.directory.filter.all"));
+        pickFilter(view, 0, "All");
         waitForRendering(view);
         compare(directoryCards(view).length, 3);
     }
@@ -367,15 +402,15 @@ TestCase {
         findChild(view, "intents.tabs").currentIndex = 1;
         waitForRendering(view);
         verify(!findChild(view, "intents.directory.hint").visible);
-        mouseClick(findChild(view, "intents.directory.filter.module"));
-        mouseClick(findChild(view, "intents.directory.filter.app"));
+        pickFilter(view, 2, "Background modules");
+        pickFilter(view, 1, "Apps");
         verify(!findChild(view, "intents.directory.hint").visible);
         const view2 = makeView({
             directory: [testCase.directory[2]]
         });
         findChild(view2, "intents.tabs").currentIndex = 1;
         waitForRendering(view2);
-        mouseClick(findChild(view2, "intents.directory.filter.module"));
+        pickFilter(view2, 2, "Background modules");
         waitForRendering(view2);
         const hint = findChild(view2, "intents.directory.hint");
         verify(hint.visible);

@@ -363,13 +363,29 @@ Item {
                     spacing: Theme.spacing.small
 
                     // Apps have a window; background modules (core modules)
-                    // don't. A DS radio group: 3f21d34 has no segmented control.
-                    Flow {
-                        objectName: "intents.directory.filter"
+                    // don't. At the right of the page's top row.
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: Theme.spacing.medium
+                        spacing: Theme.spacing.small
 
-                        Repeater {
+                        Item {
+                            Layout.fillWidth: true
+                        }
+                        LogosText {
+                            text: qsTr("Show")
+                            color: Theme.palette.textSecondary
+                        }
+                        LogosComboBox {
+                            id: directoryFilter
+                            objectName: "intents.directory.filter"
+                            // As wide as its widest entry, so it keeps its
+                            // width, and "Show" its place, whatever is picked;
+                            // narrower, and elided, only where that doesn't fit.
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: implicitWidth - (contentLabel.implicitWidth - contentLabel.leftPadding - contentLabel.rightPadding) + Math.ceil(Math.max(...model.map(entry => filterMetrics.advanceWidth(entry.text))))
+                            Layout.preferredWidth: Layout.maximumWidth
+                            textRole: "text"
+                            valueRole: "key"
                             model: [
                                 {
                                     key: "all",
@@ -384,13 +400,11 @@ Item {
                                     text: qsTr("Background modules")
                                 }
                             ]
+                            onActivated: d.directoryFilter = currentValue
 
-                            delegate: LogosRadioButton {
-                                required property var modelData
-                                objectName: "intents.directory.filter." + modelData.key
-                                text: modelData.text
-                                checked: d.directoryFilter === modelData.key
-                                onClicked: d.directoryFilter = modelData.key
+                            FontMetrics {
+                                id: filterMetrics
+                                font: directoryFilter.contentLabel.font
                             }
                         }
                     }

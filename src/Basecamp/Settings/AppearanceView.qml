@@ -278,8 +278,8 @@ Item {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: root.homeCandidates.length === 0
-                          ? qsTr("What a New tab opens. Apps that can be your home appear here when you install them.")
-                          : qsTr("What a New tab opens.")
+                          ? qsTr("What the + in the tab bar opens. Apps that can be your home appear here when you install them.")
+                          : qsTr("What the + in the tab bar opens.")
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.textSecondary
                 }

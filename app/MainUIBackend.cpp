@@ -975,6 +975,25 @@ void MainUIBackend::cancelIntentChooser(const QString& dispatchId)
         m_intentChoices->record(ask.requester, ask.intent, QString(), QStringLiteral("cancelled"));
         emit intentChoicesChanged();
     }
+    refuseIntentChoice(dispatchId);
+}
+
+void MainUIBackend::blockIntentChooser(const QString& dispatchId)
+{
+    const ChooserAsk ask = m_chooserAsks.take(dispatchId);
+    if (!ask.intent.isEmpty()) {
+        const bool blocked = canRememberIntentChoice(ask.requester)
+            && m_intentChoices->block(ask.intent, ask.requester);
+        m_intentChoices->record(ask.requester, ask.intent, QString(),
+                                blocked ? QStringLiteral("blocked") : QStringLiteral("cancelled"));
+        emit intentChoicesChanged();
+    }
+    refuseIntentChoice(dispatchId);
+}
+
+// The answer a dismissed chooser gives: the requester gets `cancelled`.
+void MainUIBackend::refuseIntentChoice(const QString& dispatchId)
+{
     if (m_intentsHost && m_intentsHost->ownsChoice(dispatchId))
         m_intentsHost->cancelChoice(dispatchId);
     else if (m_intentBroker)
@@ -1161,8 +1180,16 @@ void MainUIBackend::requestIntentChooser(const QString& id, const QString& inten
     QStringList offered;
     for (const QVariant& provider : providers)
         offered.append(provider.toMap().value(QStringLiteral("moduleName")).toString());
-    const QString remembered = canRememberIntentChoice(requester)
-        ? m_intentChoices->providerFor(intent, requester, offered) : QString();
+    const bool rules = canRememberIntentChoice(requester);
+    if (rules && m_intentChoices->blocks(intent, requester)) {
+        // "Never" for this app: no chooser and no switch. Answered as a
+        // dismissed chooser, so the app learns only that the answer is no.
+        m_intentChoices->record(requester, intent, QString(), QStringLiteral("blocked"));
+        emit intentChoicesChanged();
+        QMetaObject::invokeMethod(this, [this, id]() { refuseIntentChoice(id); }, Qt::QueuedConnection);
+        return;
+    }
+    const QString remembered = rules ? m_intentChoices->providerFor(intent, requester, offered) : QString();
     if (remembered.isEmpty()) {
         m_chooserAsks.insert(id, {intent, requester});
         m_chooserQueue->request({id, intent, requester, providers});
@@ -1238,7 +1265,8 @@ QVariantList MainUIBackend::intentRules() const
             {QStringLiteral("requester"), rule.requester},
             {QStringLiteral("requesterLabel"), anyApp ? tr("Any app") : displayNameFor(rule.requester)},
             {QStringLiteral("provider"), rule.provider},
-            {QStringLiteral("providerLabel"), displayNameFor(rule.provider)},
+            {QStringLiteral("providerLabel"), rule.blocked ? QString() : displayNameFor(rule.provider)},
+            {QStringLiteral("blocked"), rule.blocked},
             {QStringLiteral("createdAt"), rule.createdAt.toLocalTime()}});
     }
     return out;

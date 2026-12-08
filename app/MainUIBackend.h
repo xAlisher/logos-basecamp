@@ -253,6 +253,9 @@ public slots:
     // Whether the chooser offers to remember: never for a link, whose request
     // a web page causes.
     Q_INVOKABLE bool canRememberIntentChoice(const QString& requesterName) const;
+    // "Never allow this app to ask for this": kept as a rule, and this request
+    // ends as a dismissed chooser does (`cancelled`).
+    Q_INVOKABLE void blockIntentChooser(const QString& dispatchId);
     Q_INVOKABLE void revokeIntentChoice(const QString& intent, const QString& requester);
     Q_INVOKABLE void revokeAllIntentChoices();
     Q_INVOKABLE void clearIntentHistory();
@@ -602,6 +605,7 @@ private:
                               const QString& requester, const QVariantList& providers);
     void withdrawIntentChooser(const QString& id);
     void routeIntentChoice(const QString& id, const QString& provider);
+    void refuseIntentChoice(const QString& id);
     void pruneIntentChoices();
     ConfirmationQueue*   m_confirmations   = nullptr;
     std::unique_ptr<ShellIntentEndpoint> m_shellEndpoint;

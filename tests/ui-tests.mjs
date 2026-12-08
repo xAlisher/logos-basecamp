@@ -3135,6 +3135,60 @@ test("intents: the chooser opens once per request, and closes once", async (app)
   assertEq(counts.closed, 1, "times the chooser closed for one request");
 });
 
+// "Never allow this app to ask for this" (#612): that app's next request for
+// the intent gets the host's `cancelled` with no chooser, shows in History as
+// blocked, and revoking the rule brings the chooser back.
+test("intents: a blocked requester is refused without a chooser until revoked", async (app) => {
+  const anchor = await openIntentRequester(app);
+  const overlay = await findByObjectName(app.inspector, "overlayDialogs");
+  if (!overlay) throw new Error("shell overlay not found");
+  const ask = () => app.inspector.send("evaluate", { objectId: anchor, expression: 'root.request("test.solo")' });
+  const answered = (description) => app.waitFor(async () => {
+    const r = await lastResult(app, anchor);
+    if (r !== "cancelled") throw new Error(`got "${r}", expected cancelled`);
+  }, { timeout: 8000, interval: 200, description });
+
+  try {
+    await ask();
+    await waitForIntentChooser(app, "chooser", "the request raised no chooser");
+    const never = await findByObjectName(app.inspector, "intentChooserRemember_never");
+    if (!never) throw new Error("the chooser offers no Never option");
+    await app.inspector.send("click", { objectId: never.id });
+    const confirm = await findByObjectName(app.inspector, "intentChooserConfirm");
+    assertEq(await evalOn(app, confirm.id, "text"), "Block", "confirm button with Never");
+    await app.inspector.send("click", { objectId: confirm.id });
+    await answered("the blocking request ends cancelled");
+    await app.waitFor(async () => {
+      if (await findByObjectName(app.inspector, "intentChooserDialog")
+          && await evalOn(app, overlay.id, "intentChooserDialog.visible"))
+        throw new Error("chooser still up");
+    }, { timeout: 5000, interval: 200, description: "chooser closed" });
+    assertEq(await evalOn(app, overlay.id, "backend.intentRules[0].blocked"), true, "the rule kept");
+
+    // Again: no chooser at any point, and `cancelled`.
+    let sawChooser = false;
+    await ask();
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      if (await evalOn(app, overlay.id, "intentChooserDialog.visible")) sawChooser = true;
+      await sleep(100);
+    }
+    if (sawChooser) throw new Error("a blocked requester raised the chooser");
+    await answered("the blocked request ends cancelled");
+    assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].outcome"), "blocked", "history entry");
+
+    // Revoked: the chooser is back.
+    await evalOn(app, overlay.id, 'backend.revokeIntentChoice("test.solo", "intent_requester_demo")');
+    await ask();
+    await waitForIntentChooser(app, "chooser after revoke", "revoking the block did not bring the chooser back");
+    const cancel = await findByObjectName(app.inspector, "intentChooserCancel");
+    await app.inspector.send("click", { objectId: cancel.id });
+    await answered("the revoked request is the person's to answer");
+  } finally {
+    await evalOn(app, overlay.id, 'backend.revokeIntentChoice("test.solo", "intent_requester_demo")');
+  }
+});
+
 test("intents: answering a request returns the user to the caller", async (app) => {
   // The round trip. Dispatch already moves the user to the provider; this is
   // about the move BACK, which nothing did before — you approved something in

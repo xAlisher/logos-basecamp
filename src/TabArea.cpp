@@ -3,6 +3,11 @@
 #include <QApplication>
 #include <QTimer>
 #include <QLabel>
+#include <QLineEdit>
+#include <QContextMenuEvent>
+#include <QAbstractButton>
+#include <QWidgetAction>
+#include <QPainterPath>
 #include <QStyle>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -149,7 +154,8 @@ QString barStyleSheet()
         "#basecampium\\.bottomBar { background: %1; border-top: 1px solid %6; }"
         "#basecampium\\.bottomBar QToolButton { font-size: 24px; border-radius: 10px; }"
         "#basecampium\\.bottomBar QToolButton:checked { background: %3; color: %5; }"
-        "QLabel#basecampium\\.title { color: %5; background: transparent; font-size: 14px; font-weight: 600; }"
+        "QLineEdit#basecampium\\.barSearch { background: transparent; border: none; color: %5; font-size: 15px;"
+        "  selection-background-color: %6; }"
         "QLabel#basecampium\\.switcherHeader { color: %4; background: transparent; font-size: 13px; }")
         .arg(css(bar), css(page), css(hover), css(muted), css(text), css(border), css(danger));
 }
@@ -463,15 +469,53 @@ void TabStrip::mouseReleaseEvent(QMouseEvent* event)
 
 // ── Compact (phone-width) layout ────────────────────────────────────────────
 
-// The bottom bar's Tabs button: the number of open tabs in a rounded square, as
-// on a phone browser.
-class TabsButton : public QToolButton
+namespace {
+
+// The one bar's apps button: the number of open apps in a rounded square, as on
+// a phone browser's tab counter. Long-press (or right-click): the apps menu.
+class AppsButton : public QToolButton
 {
 public:
-    using QToolButton::QToolButton;
+    explicit AppsButton(QWidget* parent) : QToolButton(parent)
+    {
+        m_hold.setSingleShot(true);
+        m_hold.setInterval(500);
+        QObject::connect(&m_hold, &QTimer::timeout, this, [this]() {
+            m_held = true;
+            setDown(false);
+            if (onLongPress)
+                onLongPress();
+        });
+    }
     void setCount(int n) { if (n != m_count) { m_count = n; update(); } }
+    std::function<void()> onLongPress;
 
 protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        m_held = false;
+        if (e->button() == Qt::LeftButton)
+            m_hold.start();
+        QToolButton::mousePressEvent(e);
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        m_hold.stop();
+        if (m_held) {
+            // The press that opened the menu doesn't also open the switcher.
+            m_held = false;
+            setDown(false);
+            e->accept();
+            return;
+        }
+        QToolButton::mouseReleaseEvent(e);
+    }
+    void contextMenuEvent(QContextMenuEvent* e) override
+    {
+        e->accept();
+        if (onLongPress)
+            onLongPress();
+    }
     void paintEvent(QPaintEvent* e) override
     {
         QToolButton::paintEvent(e);
@@ -491,7 +535,124 @@ protected:
 
 private:
     int m_count = 0;
+    QTimer m_hold;
+    bool m_held = false;
 };
+
+// The one bar's pill, like a phone browser's address bar: the current app's
+// icon and title. Tap: home. Swipe sideways: the previous or next app. Swipe
+// up: the app switcher. On home it holds the search field instead.
+class OneBarPill : public QWidget
+{
+public:
+    explicit OneBarPill(QWidget* parent) : QWidget(parent)
+    {
+        setMinimumHeight(44);   // touch target
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setFocusPolicy(Qt::NoFocus);
+    }
+    void set(const QIcon& icon, const QString& text, bool searching)
+    {
+        m_icon = icon;
+        m_text = text;
+        m_searching = searching;
+        setAccessibleName(searching ? QObject::tr("Search apps") : text);
+        update();
+    }
+    std::function<void()> onTap;
+    std::function<void(int)> onSwipe;   // +1 next, -1 previous
+    std::function<void()> onSwipeUp;
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(m_searching ? QPen(tok("primary"), 1.5) : Qt::NoPen);
+        p.setBrush(underMouse() && !m_searching ? tok("border") : tok("backgroundTertiary"));
+        const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+        const int s = 20;
+        const QRect ir(14, (height() - s) / 2, s, s);
+        if (m_searching) {
+            // A drawn magnifier; the search field draws the rest.
+            p.setPen(QPen(tok("textSecondary"), 2, Qt::SolidLine, Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(QRectF(ir.left() + 2, ir.top() + 2, 12, 12));
+            p.drawLine(QPointF(ir.left() + 12.5, ir.top() + 12.5), QPointF(ir.right() - 1, ir.bottom() - 1));
+            return;
+        }
+        int x = 18;
+        if (!m_icon.isNull()) {
+            p.drawPixmap(ir, m_icon.pixmap(QSize(s, s), devicePixelRatioF()));
+            x = ir.right() + 11;
+        }
+        QFont f = font();
+        f.setPixelSize(15);
+        p.setFont(f);
+        p.setPen(tok("text"));
+        const QRect tr(x, 0, width() - x - 16, height());
+        p.drawText(tr, Qt::AlignVCenter | Qt::AlignLeft,
+                   QFontMetrics(f).elidedText(m_text, Qt::ElideRight, tr.width()));
+    }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton)
+            return;
+        m_down = true;
+        m_swiping = false;
+        m_swipingUp = false;
+        m_press = e->position().toPoint();
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!m_down || m_swiping || m_swipingUp)
+            return;
+        const QPoint d = e->position().toPoint() - m_press;
+        if (qAbs(d.x()) > 16 && qAbs(d.x()) > 2 * qAbs(d.y()))
+            m_swiping = true;
+        else if (d.y() < -16 && qAbs(d.y()) > 2 * qAbs(d.x()))
+            m_swipingUp = true;
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (!m_down)
+            return;
+        m_down = false;
+        const int dx = e->position().toPoint().x() - m_press.x();
+        const int dy = e->position().toPoint().y() - m_press.y();
+        // Deferred: each changes the tab, which updates this pill.
+        if (m_swipingUp) {
+            m_swipingUp = false;
+            if (dy <= -40 && onSwipeUp)
+                QTimer::singleShot(0, this, [this]() { if (onSwipeUp) onSwipeUp(); });
+            return;
+        }
+        if (m_swiping) {
+            m_swiping = false;
+            if (qAbs(dx) >= 48 && onSwipe) {
+                const int dir = dx < 0 ? 1 : -1;   // swipe left: the next app
+                QTimer::singleShot(0, this, [this, dir]() { if (onSwipe) onSwipe(dir); });
+            }
+            return;
+        }
+        if (rect().contains(e->position().toPoint()) && onTap)
+            QTimer::singleShot(0, this, [this]() { if (onTap) onTap(); });
+    }
+
+private:
+    QIcon m_icon;
+    QString m_text;
+    bool m_searching = false;
+    bool m_down = false;
+    bool m_swiping = false;
+    bool m_swipingUp = false;
+    QPoint m_press;
+};
+
+} // namespace
 
 // One open tab in the tab switcher: its app's icon large, its title, a close
 // corner. The whole card is the touch target; the close corner is 44 px.
@@ -553,17 +714,106 @@ private:
     bool m_current;
 };
 
-QToolButton* bottomButton(QWidget* parent, const QString& name, const QString& tip)
+namespace {
+
+// Menu icons: drawn in the theme's colours (the shell's icon set has no plus or
+// trash).
+QIcon drawnIcon(const std::function<void(QPainter&)>& draw, const QColor& tint)
 {
-    auto* b = new QToolButton(parent);
-    b->setObjectName(name);
-    b->setToolTip(tip);
-    b->setAccessibleName(tip);
-    b->setMinimumSize(64, 48);   // touch target: 44 minimum
-    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    b->setFocusPolicy(Qt::NoFocus);
-    return b;
+    constexpr int s = 24;
+    const qreal dpr = qApp->devicePixelRatio();
+    QPixmap pm(QSize(s, s) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(tint, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    draw(p);
+    return QIcon(pm);
 }
+
+QIcon plusIcon()
+{
+    return drawnIcon([](QPainter& p) {
+        p.drawLine(QPointF(12, 5), QPointF(12, 19));
+        p.drawLine(QPointF(5, 12), QPointF(19, 12));
+    }, tok("textSecondary"));
+}
+
+QIcon crossIcon()
+{
+    return drawnIcon([](QPainter& p) {
+        p.drawLine(QPointF(7, 7), QPointF(17, 17));
+        p.drawLine(QPointF(17, 7), QPointF(7, 17));
+    }, tok("textSecondary"));
+}
+
+QIcon trashIcon(const QColor& tint)
+{
+    return drawnIcon([](QPainter& p) {
+        p.drawLine(QPointF(4.5, 7), QPointF(19.5, 7));          // lid
+        p.drawLine(QPointF(10, 4), QPointF(14, 4));              // handle
+        QPainterPath body;
+        body.moveTo(6.5, 7);
+        body.lineTo(7.5, 19);
+        body.quadTo(7.7, 20.5, 9.2, 20.5);
+        body.lineTo(14.8, 20.5);
+        body.quadTo(16.3, 20.5, 16.5, 19);
+        body.lineTo(17.5, 7);
+        p.drawPath(body);
+        p.drawLine(QPointF(10.5, 10.5), QPointF(10.5, 17));
+        p.drawLine(QPointF(13.5, 10.5), QPointF(13.5, 17));
+    }, tint);
+}
+
+// A menu row drawn as a widget, for what a QMenu item can't do: a destructive
+// action in the theme's error colour.
+class DangerRow : public QAbstractButton
+{
+public:
+    DangerRow(const QString& text, QWidget* parent) : QAbstractButton(parent)
+    {
+        setText(text);
+        setAccessibleName(text);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setFocusPolicy(Qt::NoFocus);
+        setFixedHeight(52);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    QSize sizeHint() const override { return QSize(240, height()); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (isDown() || underMouse()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(tok("backgroundTertiary"));
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
+        }
+        trashIcon(tok("error")).paint(&p, QRect(14, (height() - 22) / 2, 22, 22));
+        QFont f = font();
+        f.setPixelSize(15);
+        p.setFont(f);
+        p.setPen(tok("error"));
+        const QRect tr(50, 0, width() - 62, height());
+        p.drawText(tr, Qt::AlignVCenter | Qt::AlignLeft,
+                   QFontMetrics(f).elidedText(text(), Qt::ElideRight, tr.width()));
+    }
+};
+
+// Test hook: a headless compositor doesn't map popups; save what was shown.
+void saveMenuForTests(QWidget* w)
+{
+    const QString shot = qEnvironmentVariable("BASECAMP_SHELL_MENU_SHOT");
+    if (!shot.isEmpty())
+        w->grab().save(shot);
+}
+
+} // namespace
 
 // ── TabArea ─────────────────────────────────────────────────────────────────
 
@@ -606,15 +856,6 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_drag = new DragArea(m_bar);
     m_drag->setObjectName(QStringLiteral("basecampium.dragArea"));
     row->addWidget(m_drag, 1);
-    // Compact layout: the current tab's title in place of the tabs.
-    auto* dragRow = new QHBoxLayout(m_drag);
-    dragRow->setContentsMargins(8, 0, 8, 6);
-    m_title = new QLabel(m_drag);
-    m_title->setObjectName(QStringLiteral("basecampium.title"));
-    m_title->setAlignment(Qt::AlignCenter);
-    m_title->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_title->setVisible(false);
-    dragRow->addWidget(m_title, 1);
 
     // Activity: right of the tabs, before the window buttons.
     m_activity = new ActivityButton(m_bar);
@@ -663,44 +904,107 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_stack->addWidget(m_newTabPage);
     column->addWidget(m_stack, 1);
 
-    // Compact layout (narrower than kCompactWidth): a bottom bar within thumb
-    // reach, New tab · Tabs, and a tab switcher in place of the strip.
-    m_bottom = new QWidget(this);
+    // Phone width (narrower than kCompactWidth): one bar at the bottom, within
+    // thumb reach, holding everything: [ current app · search ] [ open apps ].
+    // No title bar. Activity is on home (the pill opens it), and Applications,
+    // Package Manager and Settings are on home like any app, so there is no
+    // menu. The bar's gaps move the window, like the tab bar's empty part.
+    m_bottom = new DragArea(this);
     m_bottom->setObjectName(QStringLiteral("basecampium.bottomBar"));
     m_bottom->setAttribute(Qt::WA_StyledBackground);
     m_bottom->setFixedHeight(kBottomBarHeight);
     auto* bottomRow = new QHBoxLayout(m_bottom);
-    bottomRow->setContentsMargins(12, 6, 12, 6);
-    bottomRow->setSpacing(8);
-    m_newButton = bottomButton(m_bottom, QStringLiteral("basecampium.bottomNewTab"), tr("New tab"));
-    m_newButton->setIconSize(QSize(26, 26));
-    connect(m_newButton, &QToolButton::clicked, this, [this]() { showSwitcher(false); addNewTab(); });
-    auto* tabsButton = new TabsButton(m_bottom);
-    tabsButton->setObjectName(QStringLiteral("basecampium.tabSwitcher"));
-    tabsButton->setToolTip(tr("Tabs"));
-    tabsButton->setAccessibleName(tr("Tabs"));
-    tabsButton->setMinimumSize(64, 48);
-    tabsButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    tabsButton->setFocusPolicy(Qt::NoFocus);
-    tabsButton->setCheckable(true);
-    m_tabsButton = tabsButton;
-    connect(tabsButton, &QToolButton::clicked, this, [this]() { showSwitcher(!m_switcherOpen); });
-    // New tab in the middle-left, where the thumb rests; the tab switcher on
-    // the right, where phone browsers keep it.
-    bottomRow->addWidget(m_newButton);
-    bottomRow->addWidget(tabsButton);
+    bottomRow->setContentsMargins(10, 6, 6, 6);
+    bottomRow->setSpacing(4);
+
+    auto* pill = new OneBarPill(m_bottom);
+    pill->setObjectName(QStringLiteral("basecampium.pill"));
+    pill->onTap = [this]() { openHome(); };
+    pill->onSwipe = [this](int dir) { showSwitcher(false); nextTab(dir); };
+    pill->onSwipeUp = [this]() { showSwitcher(true); };
+    m_pill = pill;
+    // On home the pill is the search: the page above shows what matches.
+    m_pillSearch = new QLineEdit(pill);
+    m_pillSearch->setObjectName(QStringLiteral("basecampium.barSearch"));
+    m_pillSearch->setPlaceholderText(tr("Search apps…"));
+    m_pillSearch->setAccessibleName(tr("Search apps"));
+    m_pillSearch->setFrame(false);
+    m_pillSearch->setVisible(false);
+    auto* pillRow = new QHBoxLayout(pill);
+    pillRow->setContentsMargins(44, 0, 16, 0);
+    pillRow->addWidget(m_pillSearch);
+    connect(m_pillSearch, &QLineEdit::textChanged, this, &TabArea::homeQueryChanged);
+    connect(m_pillSearch, &QLineEdit::returnPressed, this, &TabArea::homeQueryAccepted);
+
+    auto* apps = new AppsButton(m_bottom);
+    apps->setObjectName(QStringLiteral("basecampium.tabSwitcher"));
+    apps->setToolTip(tr("Apps"));
+    apps->setAccessibleName(tr("Apps"));
+    apps->setFixedSize(48, 48);   // touch target: 44 minimum
+    apps->setFocusPolicy(Qt::NoFocus);
+    apps->setCheckable(true);
+    apps->onLongPress = [this, apps]() { showAppsMenu(apps); };
+    m_appsButton = apps;
+    connect(apps, &QToolButton::clicked, this, [this]() { showSwitcher(!m_switcherOpen); });
+
+    bottomRow->addWidget(pill, 1);
+    bottomRow->addWidget(apps);
     m_bottom->setVisible(false);
     column->addWidget(m_bottom);
 
-    auto* scroll = new QScrollArea(this);
-    scroll->setObjectName(QStringLiteral("basecampium.switcher"));
+    // The app switcher: a header (the count, or a search with many apps) over
+    // the cards, and "Close all apps" pinned under them, always in reach.
+    auto* switcher = new QWidget(this);
+    switcher->setObjectName(QStringLiteral("basecampium.switcher"));
+    switcher->setAttribute(Qt::WA_StyledBackground);
+    auto* switcherColumn = new QVBoxLayout(switcher);
+    switcherColumn->setContentsMargins(0, 0, 0, 0);
+    switcherColumn->setSpacing(0);
+    auto* head = new QWidget(switcher);
+    head->setMinimumHeight(50);
+    auto* headRow = new QHBoxLayout(head);
+    headRow->setContentsMargins(16, 6, 16, 0);
+    m_switcherCount = new QLabel(head);
+    m_switcherCount->setObjectName(QStringLiteral("basecampium.switcherHeader"));
+    m_switcherSearch = new QLineEdit(head);
+    m_switcherSearch->setObjectName(QStringLiteral("basecampium.switcherSearch"));
+    m_switcherSearch->setPlaceholderText(tr("Search your apps"));
+    m_switcherSearch->setAccessibleName(tr("Search your apps"));
+    m_switcherSearch->setClearButtonEnabled(true);
+    // The clear button in the shell's own ✕, not the platform's.
+    if (auto* clear = m_switcherSearch->findChild<QAction*>(QStringLiteral("_q_qlineeditclearaction")))
+        clear->setIcon(QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/close.svg")));
+    m_switcherSearch->setVisible(false);
+    connect(m_switcherSearch, &QLineEdit::textChanged, this, [this]() { rebuildSwitcher(); });
+    headRow->addWidget(m_switcherCount);
+    headRow->addWidget(m_switcherSearch, 1);
+    switcherColumn->addWidget(head);
+    auto* scroll = new QScrollArea(switcher);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_switcherGrid = new QWidget(scroll);
     m_switcherGrid->setAutoFillBackground(false);
     scroll->setWidget(m_switcherGrid);
-    m_switcher = scroll;
+    switcherColumn->addWidget(scroll, 1);
+    auto* foot = new QWidget(switcher);
+    auto* footRow = new QHBoxLayout(foot);
+    footRow->setContentsMargins(16, 8, 16, 12);
+    m_switcherCloseAll = new QToolButton(foot);
+    m_switcherCloseAll->setObjectName(QStringLiteral("basecampium.switcherCloseAll"));
+    m_switcherCloseAll->setText(tr("Close all apps"));
+    m_switcherCloseAll->setAccessibleName(tr("Close all apps"));
+    m_switcherCloseAll->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_switcherCloseAll->setIconSize(QSize(22, 22));
+    m_switcherCloseAll->setFixedHeight(48);
+    m_switcherCloseAll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_switcherCloseAll->setFocusPolicy(Qt::NoFocus);
+    m_switcherCloseAll->setCursor(Qt::PointingHandCursor);
+    connect(m_switcherCloseAll, &QToolButton::clicked, this, [this]() { closeAllTabs(); });
+    footRow->addWidget(m_switcherCloseAll);
+    m_switcherFoot = foot;
+    switcherColumn->addWidget(foot);
+    m_switcher = switcher;
     m_stack->addWidget(m_switcher);
 
     connect(m_tabs, &QTabBar::currentChanged, this, &TabArea::onCurrentChanged);
@@ -751,22 +1055,20 @@ void TabArea::applyTheme()
 
     m_bar->setStyleSheet(barStyleSheet());
     m_bottom->setStyleSheet(barStyleSheet());
-    {
-        // A drawn plus: a font's "+" is too light at this size.
-        const qreal dpr = devicePixelRatioF();
-        QPixmap pm(QSize(26, 26) * dpr);
-        pm.setDevicePixelRatio(dpr);
-        pm.fill(Qt::transparent);
-        QPainter pp(&pm);
-        pp.setRenderHint(QPainter::Antialiasing);
-        pp.setPen(QPen(muted, 2.4, Qt::SolidLine, Qt::RoundCap));
-        pp.drawLine(QPointF(13, 3), QPointF(13, 23));
-        pp.drawLine(QPointF(3, 13), QPointF(23, 13));
-        pp.end();
-        m_newButton->setIcon(QIcon(pm));
-    }
+    m_switcherCloseAll->setIcon(trashIcon(danger));
     m_switcher->setStyleSheet(barStyleSheet()
-        + QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: %1; }").arg(css(page)));
+        + QStringLiteral("#basecampium\\.switcher, QScrollArea, QScrollArea > QWidget > QWidget { background: %1; }"
+                         "QToolButton#basecampium\\.switcherCloseAll { color: %5; border: 1px solid %5; border-radius: 24px;"
+                         "  font-size: 15px; padding: 0 16px; }"
+                         "QToolButton#basecampium\\.switcherCloseAll:hover { background: %2; color: %5; }"
+                         "QLineEdit#basecampium\\.switcherSearch { background: %2; border: 1px solid %3; border-radius: 18px;"
+                         "  padding: 0 14px; min-height: 36px; color: %4; font-size: 14px; }"
+                         // A phone-like thin scroll bar, not the desktop one with arrows.
+                         "QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 2px 4px 0; }"
+                         "QScrollBar::handle:vertical { background: %3; border-radius: 2px; min-height: 32px; }"
+                         "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                         "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }")
+              .arg(css(page), css(hover), css(border), css(text), css(danger)));
     for (QWidget* w : std::as_const(m_detached))
         static_cast<DetachedWindow*>(w)->applyStyle();
     QPalette p = m_stack->palette();
@@ -788,15 +1090,23 @@ void TabArea::setCompact(bool on)
     if (on == m_compact)
         return;
     m_compact = on;
-    m_tabs->setVisible(!on);
-    m_plus->setVisible(!on);
-    m_title->setVisible(on);
+    // Phone width: the one bar at the bottom holds everything; the tab bar,
+    // with the window buttons, goes.
+    m_bar->setVisible(!on);
     m_bottom->setVisible(on);
-    // The window buttons stay: on a desktop a narrow window still needs Close.
     if (!on)
         showSwitcher(false);
     updateCompactBar();
     emit compactChanged(on);
+}
+
+int TabArea::contentTabCount() const
+{
+    int n = 0;
+    for (int i = 0; i < m_tabs->count(); ++i)
+        if (!isNewTabKey(m_tabs->tabData(i).toString()))
+            ++n;
+    return n;
 }
 
 void TabArea::updateCompactBar()
@@ -805,13 +1115,18 @@ void TabArea::updateCompactBar()
         return;
     const int i = m_tabs->currentIndex();
     const QString key = i >= 0 ? m_tabs->tabData(i).toString() : QString();
-    m_title->setText(m_switcherOpen ? tr("Tabs")
-                                    : m_title->fontMetrics().elidedText(
-                                          isNewTabKey(key) ? tr("New tab") : m_titles.value(key, key),
-                                          Qt::ElideRight, qMax(40, m_drag->width() - 16)));
-    auto* tabs = static_cast<TabsButton*>(m_tabsButton);
-    tabs->setCount(m_tabs->count());
-    tabs->setChecked(m_switcherOpen);
+    const bool home = isNewTabKey(key) && !m_switcherOpen;
+    static_cast<OneBarPill*>(m_pill)->set(m_switcherOpen ? QIcon() : iconFor(m_icons.value(key)),
+                                          m_switcherOpen ? tr("Apps") : m_titles.value(key, key), home);
+    if (m_pillSearch->isVisible() != home) {
+        m_pillSearch->setVisible(home);
+        if (!home && m_pillSearch->hasFocus())
+            m_pillSearch->clearFocus();
+    }
+    auto* apps = static_cast<AppsButton*>(m_appsButton);
+    // Home is not a tab: it isn't counted.
+    apps->setCount(contentTabCount());
+    apps->setChecked(m_switcherOpen);
 }
 
 void TabArea::showSwitcher(bool on)
@@ -824,11 +1139,15 @@ void TabArea::showSwitcher(bool on)
         return;
     }
     m_switcherOpen = on;
+    if (!on && !m_switcherSearch->text().isEmpty()) {
+        const QSignalBlocker block(m_switcherSearch);
+        m_switcherSearch->clear();
+    }
     if (on) {
         rebuildSwitcher();
         m_stack->setCurrentWidget(m_switcher);
         m_switcher->show();
-        // Out-of-process app views draw over siblings unless hidden.
+        // App views can draw over their siblings unless hidden.
         for (int i = 0; i < m_stack->count(); ++i)
             if (QWidget* other = m_stack->widget(i); other != m_switcher && other->isVisible())
                 other->hide();
@@ -845,47 +1164,46 @@ void TabArea::rebuildSwitcher()
         w->deleteLater();
 
     auto* grid = new QGridLayout(m_switcherGrid);
-    grid->setContentsMargins(16, 12, 16, 16);
+    grid->setContentsMargins(16, 8, 16, 16);
     grid->setHorizontalSpacing(12);
     grid->setVerticalSpacing(12);
-    auto* header = new QLabel(m_tabs->count() == 1 ? tr("1 open tab")
-                                                   : tr("%1 open tabs").arg(m_tabs->count()),
-                               m_switcherGrid);
-    header->setObjectName(QStringLiteral("basecampium.switcherHeader"));
-    grid->addWidget(header, 0, 0, 1, 2);
+    const int open = contentTabCount();
+    m_switcherCount->setText(open == 0 ? tr("No open apps")
+                             : open == 1 ? tr("1 open app") : tr("%1 open apps").arg(open));
+    // With many apps, a search (IronFox's "Search your tabs"); it takes the
+    // count's place.
+    const QString query = m_switcherSearch->text().trimmed();
+    const bool searching = open > 8 || !query.isEmpty();
+    m_switcherSearch->setVisible(searching);
+    m_switcherCount->setVisible(!searching);
+    m_switcherFoot->setVisible(open > 0);
 
+    // Home is reached from the bar: not listed.
     const int current = m_tabs->currentIndex();
+    int slot = 0;
     for (int i = 0; i < m_tabs->count(); ++i) {
         const QString key = m_tabs->tabData(i).toString();
-        const bool newTab = isNewTabKey(key);
-        auto* card = new TabCard(iconFor(newTab ? QString() : m_icons.value(key)),
-                                 newTab ? tr("New tab") : m_titles.value(key, key),
-                                 i == current, m_switcherGrid);
+        if (isNewTabKey(key))
+            continue;
+        const QString title = m_titles.value(key, key);
+        if (!query.isEmpty() && !title.contains(query, Qt::CaseInsensitive))
+            continue;
+        auto* card = new TabCard(iconFor(m_icons.value(key)), title, i == current, m_switcherGrid);
         card->setObjectName(QStringLiteral("basecampium.tabCard.") + key);
-        card->setAccessibleName(newTab ? tr("New tab") : m_titles.value(key, key));
+        card->setAccessibleName(title);
         card->onOpen = [this, key]() {
             const int idx = indexOf(key);
             if (idx >= 0)
                 m_tabs->setCurrentIndex(idx);
             showSwitcher(false);
         };
-        card->onClose = [this, key]() {
-            if (isNewTabKey(key))
-                takeTab(key);
-            else
-                emit closeRequested(key);
-            // Closing happens through the shell; refresh once it has.
-            QTimer::singleShot(0, this, [this]() {
-                if (m_switcherOpen)
-                    rebuildSwitcher();
-                updateCompactBar();
-            });
-        };
-        grid->addWidget(card, 1 + i / 2, i % 2);
+        card->onClose = [this, key]() { emit closeRequested(key); };
+        grid->addWidget(card, slot / 2, slot % 2);
+        ++slot;
     }
     grid->setColumnStretch(0, 1);
     grid->setColumnStretch(1, 1);
-    grid->setRowStretch(1 + (m_tabs->count() + 1) / 2, 1);
+    grid->setRowStretch((slot + 1) / 2, 1);
 }
 
 void TabArea::updateStripWidth()
@@ -1082,12 +1400,37 @@ QWidget* TabArea::takeTab(const QString& key)
         m_stack->removeWidget(content);
         content->setProperty(kKeyProp, QVariant());
     }
+    // Closed from the switcher (a card's × or Close all apps): the switcher
+    // stays and only loses that card, until the last app goes; then home.
+    const bool keepSwitcher = m_switcherOpen;
+    m_holdSwitcher = keepSwitcher;
     m_tabs->removeTab(i);
+    m_holdSwitcher = false;
     updateStripWidth();
-    if (m_tabs->count() == 0)
+    if (keepSwitcher && contentTabCount() > 0) {
+        rebuildSwitcher();
+        updateCompactBar();
+    } else if (keepSwitcher) {
+        m_switcherOpen = false;
+        if (!m_switcherSearch->text().isEmpty()) {
+            const QSignalBlocker block(m_switcherSearch);
+            m_switcherSearch->clear();
+        }
+        int home = -1;
+        for (int t = 0; t < m_tabs->count() && home < 0; ++t)
+            if (isNewTabKey(m_tabs->tabData(t).toString()))
+                home = t;
+        if (home < 0)
+            addNewTab();
+        else if (home == m_tabs->currentIndex())
+            onCurrentChanged(home);
+        else
+            m_tabs->setCurrentIndex(home);
+    } else if (m_tabs->count() == 0) {
         addNewTab();
-    else
+    } else {
         onCurrentChanged(m_tabs->currentIndex());
+    }
     return content;
 }
 
@@ -1137,12 +1480,29 @@ void TabArea::onCurrentChanged(int index)
     for (int i = 0; i < m_tabs->count(); ++i)
         if (TabLabel* l = labelAt(m_tabs, i))
             l->setActive(i == index);
+    if (m_switcherOpen && m_holdSwitcher) {
+        // An app closed from the switcher: the current tab moved under it,
+        // but the person is still picking. takeTab decides what shows next.
+        updateCompactBar();
+        return;
+    }
     // A tab picked while the switcher is up (a shortcut) wins.
     m_switcherOpen = false;
     updateCompactBar();
     if (index < 0)
         return;
     const QString key = m_tabs->tabData(index).toString();
+    // Phone width: home is not a tab, like a phone browser's home page.
+    // Leaving it for another tab closes it.
+    if (m_compact && isNewTabKey(m_prevKey) && m_prevKey != key) {
+        QTimer::singleShot(0, this, [this, left = m_prevKey]() {
+            if (m_compact && indexOf(left) >= 0 && currentKey() != left)
+                takeTab(left);
+        });
+    }
+    m_prevKey = key;
+    if (!isNewTabKey(key))
+        m_returnKey = key;
     if (QWidget* w = contentFor(key)) {
         if (m_stack->indexOf(w) < 0)
             m_stack->addWidget(w);
@@ -1153,8 +1513,13 @@ void TabArea::onCurrentChanged(int index)
         for (int i = 0; i < m_stack->count(); ++i)
             if (QWidget* other = m_stack->widget(i); other != w && other->isVisible())
                 other->hide();
-        if (w == m_newTabPage)
+        if (w == m_newTabPage) {
             emit newTabShown();
+            if (m_compact) {
+                m_pillSearch->clear();
+                m_pillSearch->setFocus();
+            }
+        }
     }
     emit currentKeyChanged(key);
 }
@@ -1188,6 +1553,94 @@ void TabArea::setActivityOpen(bool on)
 QWidget* TabArea::activityButton() const
 {
     return m_activity;
+}
+
+void TabArea::openHome()
+{
+    if (m_switcherOpen)
+        showSwitcher(false);
+    if (isNewTabKey(currentKey())) {
+        m_pillSearch->setFocus();
+        return;
+    }
+    for (const QString& k : keys())
+        if (isNewTabKey(k)) {
+            activate(k);
+            return;
+        }
+    addNewTab();
+}
+
+bool TabArea::handleBack()
+{
+    if (!m_compact)
+        return false;
+    if (m_switcherOpen) {
+        showSwitcher(false);
+        return true;
+    }
+    if (isNewTabKey(currentKey()) && indexOf(m_returnKey) >= 0) {
+        activate(m_returnKey);
+        return true;
+    }
+    return false;
+}
+
+void TabArea::closeAllTabs()
+{
+    for (const QString& k : keys())
+        if (!isNewTabKey(k))
+            emit closeRequested(k);
+}
+
+void TabArea::showAppsMenu(QWidget* anchor)
+{
+    // The app count's long-press menu, upward from its button, right-aligned.
+    // What doesn't apply is left out, not greyed.
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setAttribute(Qt::WA_TranslucentBackground);
+    menu->setWindowFlags(menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    menu->setObjectName(QStringLiteral("basecampium.appsMenu"));
+    menu->setStyleSheet(QStringLiteral(
+        "QMenu { background: %1; border: 1px solid %2; border-radius: 14px; padding: 6px; icon-size: 22px; }"
+        "QMenu::item { color: %3; font-size: 15px; padding: 14px 20px 14px 14px; border-radius: 10px; }"
+        "QMenu::item:selected { background: %4; }"
+        "QMenu::icon { padding-left: 12px; }")
+        .arg(css(tok("backgroundSecondary")), css(tok("border")),
+             css(tok("text")), css(tok("backgroundTertiary"))));
+    menu->setMinimumWidth(240);
+    auto add = [menu](const char* name, const QIcon& icon, const QString& text, std::function<void()> fn) {
+        QAction* a = menu->addAction(icon, text);
+        a->setObjectName(QString::fromLatin1(name));
+        connect(a, &QAction::triggered, menu, [fn]() { QTimer::singleShot(0, fn); });
+    };
+    const QString current = currentKey();
+    const bool onApp = !current.isEmpty() && !isNewTabKey(current);
+    add("appsMenu.home", plusIcon(), tr("Open Basecamp"), [this]() { openHome(); });
+    if (onApp)
+        add("appsMenu.close", crossIcon(), tr("Close app"), [this, current]() {
+            if (indexOf(current) >= 0)
+                emit closeRequested(current);
+        });
+    const int open = contentTabCount();
+    if (open > 1 || (open == 1 && !onApp)) {
+        // A destructive item: a QMenu can't colour one action, so a row widget.
+        auto* row = new DangerRow(tr("Close all apps"), menu);
+        row->setObjectName(QStringLiteral("appsMenu.closeAll"));
+        auto* wa = new QWidgetAction(menu);
+        wa->setDefaultWidget(row);
+        menu->addAction(wa);
+        connect(row, &QAbstractButton::clicked, menu, [this, menu]() {
+            menu->close();
+            QTimer::singleShot(0, this, [this]() { closeAllTabs(); });
+        });
+    }
+    menu->ensurePolished();
+    const QSize hint = menu->sizeHint();
+    const QPoint corner = anchor->mapToGlobal(QPoint(anchor->width(), 0));
+    menu->popup(QPoint(corner.x() - hint.width(), corner.y() - hint.height() - 6));
+    saveMenuForTests(menu);
 }
 
 void TabArea::showMenu(int index, const QPoint& globalPos)

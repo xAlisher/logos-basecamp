@@ -340,6 +340,8 @@ void MainContainer::setupUi()
             [this](QObject* root) {
                 connect(root, SIGNAL(openSystemApp(QString)), this, SLOT(tabOpenSystem(QString)));
                 connect(root, SIGNAL(launchApp(QString)), this, SLOT(tabLaunchApp(QString)));
+                // A hot reload keeps the phone layout (set again in setupTabsUi).
+                root->setProperty("searchInBar", m_tabArea && m_tabArea->isCompact());
             });
         m_tabArea = new TabArea(m_newTabWidget, this);
         m_mainLayout->addWidget(m_tabArea, 1);
@@ -912,13 +914,29 @@ void MainContainer::setupTabsUi()
         if (m_shortcutBridge)
             m_shortcutBridge->rebindDeferred();
         saveTabs();
+        noteActivitySeen();
     });
     connect(m_tabArea, &TabArea::activityClicked, this, [this]() {
         setActivityOpen(!m_activityWidget->isVisible());
     });
-    connect(m_tabArea, &TabArea::compactChanged, this, [this](bool compact) {
+    // Phone width: the one bar's field is home's search, and home shows
+    // Activity (docs/experiments/MOBILE.md).
+    auto searchInBar = [this](bool compact) {
         if (compact)
             setActivityOpen(false);
+        if (m_newTabWidget && m_newTabWidget->rootObject())
+            m_newTabWidget->rootObject()->setProperty("searchInBar", compact);
+        noteActivitySeen();
+    };
+    searchInBar(m_tabArea->isCompact());
+    connect(m_tabArea, &TabArea::compactChanged, this, searchInBar);
+    connect(m_tabArea, &TabArea::homeQueryChanged, this, [this](const QString& text) {
+        if (m_newTabWidget && m_newTabWidget->rootObject())
+            m_newTabWidget->rootObject()->setProperty("barQuery", text);
+    });
+    connect(m_tabArea, &TabArea::homeQueryAccepted, this, [this]() {
+        if (m_newTabWidget && m_newTabWidget->rootObject())
+            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "openFirst");
     });
     connect(m_activityLog, &ActivityLog::unseenChanged, this, &MainContainer::noteActivitySeen);
     noteActivitySeen();
@@ -941,6 +959,9 @@ void MainContainer::setupTabsUi()
         }
         if (m_newTabWidget && m_newTabWidget->rootObject()) {
             QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "clearSearch");
+            // Phone width: the search is the one bar's field (TabArea focuses it).
+            if (m_tabArea->isCompact())
+                return;
             m_newTabWidget->setFocus();
             QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
         }
@@ -1217,6 +1238,11 @@ bool MainContainer::tabsKey(QKeyEvent* e)
         setActivityOpen(false);
         return true;
     }
+    // Esc / phone Back at phone width: out of the app switcher, or from home
+    // back to the last app. Otherwise the key goes on.
+    if ((key == Qt::Key_Escape || key == Qt::Key_Back) && mods == Qt::NoModifier
+        && !e->isAutoRepeat() && m_tabArea->handleBack())
+        return true;
     if (key == Qt::Key_F11 && mods == Qt::NoModifier) {
         QWidget* top = window();
         if (top->isFullScreen()) top->showNormal(); else top->showFullScreen();
@@ -1289,7 +1315,9 @@ void MainContainer::noteActivitySeen()
 {
     if (!m_activityLog || !m_tabArea)
         return;
-    if (m_activityWidget && m_activityWidget->isVisible())
+    // On screen: the panel, or home at phone width, which shows Activity.
+    const bool onHome = m_tabArea->isCompact() && TabArea::isNewTabKey(m_tabArea->currentKey());
+    if ((m_activityWidget && m_activityWidget->isVisible()) || onHome)
         m_activityLog->markSeen();
     m_tabArea->setActivityUnread(m_activityLog->unseen() > 0);
 }

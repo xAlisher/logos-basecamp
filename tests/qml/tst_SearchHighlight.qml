@@ -18,7 +18,7 @@ TestCase {
 
     function test_app_text_is_escaped() {
         compare(Highlight.mark("<b>Bold</b> & co", "bo", "#00ff00"),
-                "&lt;b&gt;<font color=\"#00ff00\">Bold</font>&lt;/b&gt; &amp; co")
+                "&lt;b&gt;<font color=\"#00ff00\">Bo</font>ld&lt;/b&gt; &amp; co")
         compare(Highlight.mark("<i>x</i>", "", "#00ff00"), "&lt;i&gt;x&lt;/i&gt;")
     }
 

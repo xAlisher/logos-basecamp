@@ -73,6 +73,7 @@ private slots:
     // Basecampium: from the New tab page.
     void tabOpenSystem(const QString& key);
     void tabLaunchApp(const QString& name);
+    void tabInstallApp(const QString& name, const QString& repositoryUrl);
     void closeActivity();
     // Notifications (docs/experiments/NOTIFICATIONS.md).
     void closeNotifications();

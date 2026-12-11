@@ -7,6 +7,7 @@
 #include <ThemeManager.h>
 #include "ShellPrefs.h"
 #include "ActivityLog.h"
+#include "HomeSearch.h"
 #include "WorkspaceArea.h"
 #include "TabArea.h"
 
@@ -335,11 +336,15 @@ void MainContainer::setupUi()
         // it for Recent apps; the Activity panel shows it.
         m_activityLog = new ActivityLog(m_host->backendObject(), this);
         m_newTabWidget->rootContext()->setContextProperty("activityLog", m_activityLog);
+        // Apps in home's search results (src/HomeSearch).
+        m_newTabWidget->rootContext()->setContextProperty("homeSearch",
+                                                          new HomeSearch(m_host->backendObject(), this));
         ShellDevQml::load(m_newTabWidget,
             QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NewTabPage.qml")),
             [this](QObject* root) {
                 connect(root, SIGNAL(openSystemApp(QString)), this, SLOT(tabOpenSystem(QString)));
                 connect(root, SIGNAL(launchApp(QString)), this, SLOT(tabLaunchApp(QString)));
+                connect(root, SIGNAL(installApp(QString,QString)), this, SLOT(tabInstallApp(QString,QString)));
                 // The design system's phone sizes (Theme.touch) follow home's width.
                 Logos::ThemeManager::followViewWidth(qobject_cast<QQuickItem*>(root));
                 // A hot reload keeps the phone layout (set again in setupTabsUi).
@@ -1003,6 +1008,13 @@ void MainContainer::setupTabsUi()
                 return;
             m_newTabWidget->setFocus();
             QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
+            // Again once the page is up: typing goes straight into the search.
+            QTimer::singleShot(0, this, [this]() {
+                if (!m_newTabWidget || !m_newTabWidget->isVisible() || m_tabArea->isCompact()) return;
+                m_newTabWidget->setFocus(Qt::OtherFocusReason);
+                if (m_newTabWidget->rootObject())
+                    QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
+            });
         }
     });
 
@@ -1340,6 +1352,13 @@ void MainContainer::setActivityOpen(bool on)
     }
     m_tabArea->setActivityOpen(on);
     noteActivitySeen();
+}
+
+void MainContainer::tabInstallApp(const QString& name, const QString& repositoryUrl)
+{
+    // Not installed: the host shows its install dialog (installRequested).
+    QMetaObject::invokeMethod(m_host->backendObject(), "openApp",
+                              Q_ARG(QString, name), Q_ARG(QString, repositoryUrl), Q_ARG(bool, false));
 }
 
 void MainContainer::closeActivity()

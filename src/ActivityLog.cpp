@@ -5,7 +5,6 @@
 
 namespace {
 const char* kKey = "BasecampHome/activity";
-const char* kSeenKey = "BasecampHome/activitySeenAt";
 
 QStringList namesOf(const QVariantList& rows, QHash<QString, QString>* display = nullptr)
 {
@@ -29,7 +28,6 @@ ActivityLog::ActivityLog(QObject* backend, QObject* parent)
     : QObject(parent), m_backend(backend)
 {
     m_entries = QSettings().value(QLatin1String(kKey)).toList();
-    m_seenAt = QSettings().value(QLatin1String(kSeenKey)).toLongLong();
     if (m_backend) {
         m_apps = namesOf(m_backend->property("launcherApps").toList(), &m_names);
         m_stopped = m_backend->property("stoppedApps").toStringList();
@@ -80,30 +78,6 @@ void ActivityLog::add(const QString& kind, const QString& app, const QString& ti
         m_entries.removeLast();
     save();
     emit entriesChanged();
-    emit unseenChanged();
-}
-
-int ActivityLog::unseen() const
-{
-    int n = 0;
-    for (const QVariant& v : m_entries) {
-        if (v.toMap().value(QStringLiteral("time")).toLongLong() <= m_seenAt)
-            break;   // newest first
-        ++n;
-    }
-    return n;
-}
-
-void ActivityLog::markSeen()
-{
-    if (m_entries.isEmpty())
-        return;
-    const qint64 newest = m_entries.first().toMap().value(QStringLiteral("time")).toLongLong();
-    if (newest <= m_seenAt)
-        return;
-    m_seenAt = newest;
-    QSettings().setValue(QLatin1String(kSeenKey), m_seenAt);
-    emit unseenChanged();
 }
 
 void ActivityLog::save() const
@@ -118,7 +92,6 @@ void ActivityLog::clear()
     m_entries.clear();
     save();
     emit entriesChanged();
-    emit unseenChanged();
 }
 
 void ActivityLog::onAppsChanged()

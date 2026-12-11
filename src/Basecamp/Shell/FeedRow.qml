@@ -15,6 +15,8 @@ import Basecamp.Icons
 //   typeText  what the row is ("Transaction", "Notification")
 //   isNew     a dot on the tile: new since the person last looked
 //   timeText  "5 min ago"
+//   dismissText  what ✕ on a notification says: "Dismiss" in "needs you" (it
+//             moves down into the feed), "Remove" on a feed row (it goes)
 Rectangle {
     id: root
 
@@ -23,10 +25,11 @@ Rectangle {
     property string typeText: ""
     property bool isNew: false
     property string timeText: ""
+    property string dismissText: qsTr("Remove")
 
     // A click: open the app (the view decides). Not for Basecamp's rows.
     signal activated()
-    // ✕ on an app's notification: dismiss it, as in the bell.
+    // ✕ on an app's notification (dismissText says what it does).
     signal dismissed()
 
     readonly property bool fromBasecamp: row.source === "basecamp"
@@ -43,7 +46,7 @@ Rectangle {
 
     border.width: root.activeFocus ? Theme.size.focusWidth : 0
     border.color: Theme.palette.focus
-    // A keyboard stop: Tab reaches it, Enter opens it, Delete dismisses a notification.
+    // A keyboard stop: Tab reaches it, Enter opens it, Delete is ✕ on a notification.
     activeFocusOnTab: !root.fromBasecamp
     Keys.onReturnPressed: root.activated()
     Keys.onEnterPressed: root.activated()
@@ -152,15 +155,6 @@ Rectangle {
                 maximumLineCount: 3
                 elide: Text.ElideRight
             }
-            LogosProgressBar {
-                objectName: root.objectName + ".progress"
-                visible: typeof root.row.progress === "number" && root.row.progress >= 0
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.spacing.tiny
-                from: 0
-                to: 100
-                value: Math.max(0, Math.min(100, root.row.progress || 0))
-            }
         }
 
         LogosIconButton {
@@ -169,7 +163,7 @@ Rectangle {
             Layout.alignment: Qt.AlignTop
             iconSource: LogosIcons.close
             flat: true
-            Accessible.name: qsTr("Dismiss")
+            Accessible.name: root.dismissText
             onClicked: root.dismissed()
         }
     }

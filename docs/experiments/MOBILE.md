@@ -30,15 +30,15 @@ are gone there, so they are not ported.
 **Desktop and tablet (600 px and wider)**
 - **Activity button in the tab bar**, right of the tabs, before the window buttons. It opens
   Activity in a panel on the window's right edge under the tab bar (400 px). The panel closes on
-  the button, its ✕, Esc or a press anywhere else. A dot on the button while Activity holds
-  something not seen yet. (basecamp-default #44, #31.)
+  the button, its ✕, Esc or a press anywhere else. (basecamp-default #44, #31.)
 - **Activity** lists what the host already tells the shell: installs, updates, removals, apps
   that stopped or couldn't open, a failed install, offline and back. Kept on this device, the
-  last 100. No app can write to it. On `exp-0.4/polish` the panel also shows the feed (what apps
-  published and posted), each row marked with who it came from; see Feed below.
+  last 100. No app can write to it. On `exp-0.4/polish` the panel also holds what apps posted
+  and published, in two tiers (see Notifications below), each row marked with who it came from.
 
 **Phone width (below 600 px)**
-- **One bar at the bottom**, no title bar: `[ current app · search ] [ open apps ]`.
+- **One bar at the bottom**, no title bar: `[ current app · search ] [ Activity ] [ open apps ]`.
+  Activity (with its badge) opens the Activity panel as the page above the bar.
   On home the bar is the search field (browser-like): typing shows the matching apps, Enter
   opens the first. On an app the bar shows its icon and name; tap: home; swipe sideways: the
   previous / next app; swipe up: the app switcher. (mobile-onebar, mobile-ironfox P3,
@@ -60,22 +60,25 @@ are gone there, so they are not ported.
   gone. (basecamp-default #29, #30.)
 
 **Added on `exp-0.4/polish`**
-- **Notifications (bell).** Apps post through `basecamp.notifications.post`; a bell with the
-  unread count in the tab bar and the phone bar, its list in a panel, toasts, a dot on an app's
-  tab, desktop notifications while Basecamp is in the background (with a switch), Settings ›
-  Notifications with a switch per app. **This reverses October #31 ("no bell")**: #31 dropped the
-  bell because Basecamp's own events went there; now the bell holds only what apps post and
-  Basecamp's own events stay in Activity. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
+- **Notifications, merged into Activity (2026-12-11).** Apps post through
+  `basecamp.notifications.post`. There is no bell: the Activity button (tab bar; the phone bar,
+  where the bell was) has a badge counting the unread notifications, and its panel shows them on
+  top as **Needs you** (✕ or Dismiss all reads them and they move down into the feed), over the
+  feed of what apps published, read notifications and Basecamp's own events. Toasts and desktop
+  notifications only for the needs-you tier, a dot on an app's tab, Settings › Notifications with
+  a switch per app. Why: one place for "what happened", and tiers keep urgency meaningful (the
+  badge never counts feed rows). This finishes October #31 ("no bell") without losing what the
+  bell was for. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
 - **Search.** A new tab opens with the search focused. Results are rows with Running, Open or
   Install (#32); Down / Up move through them, Enter opens, Esc goes back (#48); the matched words
   are marked (#46).
-- **Home widget grid (#49 to #54).** Recent apps, Notifications, Activity and All apps as cards
-  on a grid: columns by width (one below 600 px), Edit home to move (drag or arrows), resize
-  (corner or Shift+arrows) and hide them, one layout saved per column count. The Activity panel
-  in the tab bar stays. The Feed widget joined them later (below).
-- **Feed.** What apps published and posted, newest first: a Feed widget on home and, in the
-  Activity panel, October's sidebar in feed mode (#44) with Basecamp's own events merged in and
-  marked as Basecamp's. Spec: [OBJECTS.md](OBJECTS.md#feed).
+- **Home widget grid (#49 to #54).** Recent apps, Activity and All apps as cards on a grid:
+  columns by width (one below 600 px), Edit home to move (drag or arrows), resize (corner or
+  Shift+arrows) and hide them, one layout saved per column count. The Feed, Notifications and
+  Activity cards of earlier builds are one Activity card now; saved layouts migrate to it.
+- **Feed.** What apps published, notifications already read and Basecamp's own events, newest
+  first: Activity's lower tier on home and in the panel (October's sidebar in feed mode, #44).
+  Spec: [OBJECTS.md](OBJECTS.md#feed).
 - **Typed search (shell objects).** Apps publish objects (`basecamp.objects.publish` /
   `retract`); home's search shows them first with type pills and counts, and a pill lists the
   apps with that type (#36). Rate caps (#63). Spec and what is left: [OBJECTS.md](OBJECTS.md).
@@ -85,7 +88,7 @@ are gone there, so they are not ported.
 | What | Why |
 |---|---|
 | The ⋮ bottom sheet, "Reopen closed tab" in menus | Replaced in the later line (#33). Ctrl+Shift+T still reopens. |
-| Basecamp's own notices in the bell (the crash notice with Reopen) | Activity's now: the bell is only what apps post. |
+| Basecamp's own notices as notifications (the crash notice with Reopen) | Feed rows marked as Basecamp's: "needs you" is only what apps post. |
 | Do not disturb, actions on notifications | Not in the brief; one more contract each (G7). Clicking a notification opens its app. |
 | The `search` role, ObjectSearch's live results, kept results (#27), saved-search modules, Settings › Search, the 15 typed cards | Need app roles or a host hook 0.4.1 doesn't have, or are follow-ups; see [OBJECTS.md](OBJECTS.md). |
 | Opening an object inside its app | Needs a host hook (an intent to the publisher); a click opens the app. |

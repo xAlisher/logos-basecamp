@@ -13,14 +13,13 @@
 //   an app stopped, or couldn't open          (stoppedAppsChanged, loadFailureNoticeRequested)
 //   an install failed                         (installFailureNoticeRequested)
 //   Basecamp went offline or back online       (onlineChanged)
-// Kept on this device (QSettings), the last kMax entries. Shown in the tab
-// bar's Activity panel and, at phone width, on Basecamp's home.
+// Kept on this device (QSettings), the last kMax entries. Rows of Activity's
+// feed (the panel and home's Activity card), marked as Basecamp's. Never on
+// the Activity badge: that counts only what needs the person.
 class ActivityLog : public QObject {
     Q_OBJECT
     // [{ kind, time (ms since epoch), app, title, detail }], newest first.
     Q_PROPERTY(QVariantList entries READ entries NOTIFY entriesChanged)
-    // Entries newer than the last time Activity was on screen (markSeen).
-    Q_PROPERTY(int unseen READ unseen NOTIFY unseenChanged)
 
 public:
     static constexpr int kMax = 100;
@@ -32,11 +31,8 @@ public:
     explicit ActivityLog(QObject* backend, QObject* parent = nullptr);
 
     QVariantList entries() const { return m_entries; }
-    int unseen() const;
 
     Q_INVOKABLE void clear();
-    // Activity is on screen: everything in it now counts as seen.
-    Q_INVOKABLE void markSeen();
 
     // Pure parts, for tests.
     static QStringList added(const QStringList& before, const QStringList& after);
@@ -44,7 +40,6 @@ public:
 
 signals:
     void entriesChanged();
-    void unseenChanged();
 
 private slots:
     void onAppsChanged();
@@ -68,5 +63,4 @@ private:
     QTimer m_removalTimer;
     bool m_online = true;
     bool m_settled = false;
-    qint64 m_seenAt = 0;                 // newest entry's time when last seen
 };

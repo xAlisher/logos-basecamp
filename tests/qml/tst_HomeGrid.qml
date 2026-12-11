@@ -35,7 +35,7 @@ TestCase {
         // One column: one card under the other, in order.
         const one = HomeGrid.layoutFor({}, 1, HomeGrid.widgetIds())
         compare(block(one, "recent").y, 0)
-        verify(block(one, "notifications").y >= 2)
+        verify(block(one, "activity").y >= 2)
     }
 
     function test_moving_a_card_pushes_the_others_and_keeps_order() {
@@ -48,20 +48,19 @@ TestCase {
 
     function test_keys_move_and_resize_within_limits() {
         const l = HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds())
-        const b = block(l, "notifications")
-        // The Feed starts in the right column; left moves it, right does not.
-        const f = block(l, "feed")
+        // Activity starts in the right column; left moves it, right does not.
+        const f = block(l, "activity")
         compare(f.x + f.w, 3)
-        const left = HomeGrid.keyMove(l, "feed", -1, 0)
-        verify(block(left, "feed").x !== f.x || block(left, "feed").y !== f.y)
-        compare(HomeGrid.keyMove(l, "feed", 1, 0), l)
-        const limits = HomeGrid.sizeLimits(b, 3, 380, 12)
-        const taller = HomeGrid.keyResize(l, "notifications", 0, 1, limits)
-        compare(block(taller, "notifications").h, b.h + 1)
+        const left = HomeGrid.keyMove(l, "activity", -1, 0)
+        verify(block(left, "activity").x !== f.x || block(left, "activity").y !== f.y)
+        compare(HomeGrid.keyMove(l, "activity", 1, 0), l)
+        const limits = HomeGrid.sizeLimits(f, 3, 380, 12)
+        const taller = HomeGrid.keyResize(l, "activity", 0, 1, limits)
+        compare(block(taller, "activity").h, f.h + 1)
         // Never shorter than kMinRows.
         let shrunk = l
-        for (let i = 0; i < 10; ++i) shrunk = HomeGrid.keyResize(shrunk, "notifications", 0, -1, limits)
-        compare(block(shrunk, "notifications").h, HomeGrid.kMinRows)
+        for (let i = 0; i < 10; ++i) shrunk = HomeGrid.keyResize(shrunk, "activity", 0, -1, limits)
+        compare(block(shrunk, "activity").h, HomeGrid.kMinRows)
         verify(noOverlaps(taller))
     }
 
@@ -74,37 +73,37 @@ TestCase {
         compare(HomeGrid.snapSize(10, 10, 392, 132, 12, lim), { w: 1, h: 2 })
     }
 
-    function test_feed_is_second_and_new_to_a_saved_layout_goes_near_the_top() {
-        // A first layout: the Feed right after Recent apps, every width.
+    function test_activity_is_second_and_new_to_a_saved_layout_goes_near_the_top() {
+        // A first layout: Activity right after Recent apps, every width.
         for (let c = 1; c <= 4; ++c)
             compare(ids({ blocks: HomeGrid.readingOrder(HomeGrid.layoutFor({}, c, HomeGrid.widgetIds()).blocks) })[1],
-                    "feed", c + " columns")
-        // A layout saved before the Feed existed gets it at the top right, or
+                    "activity", c + " columns")
+        // A layout saved before Activity existed gets it at the top right, or
         // under the first card at one column; nothing overlaps.
-        const before = HomeGrid.widgetIds().filter(id => id !== "feed")
+        const before = HomeGrid.widgetIds().filter(id => id !== "activity")
         for (let c = 1; c <= 3; ++c) {
             const saved = {}
             saved[String(c)] = HomeGrid.layoutFor({}, c, before)
             const now = HomeGrid.layoutFor(saved, c, HomeGrid.widgetIds())
-            const f = block(now, "feed")
-            verify(f !== null, "feed added at " + c)
+            const f = block(now, "activity")
+            verify(f !== null, "activity added at " + c)
             verify(noOverlaps(now), "no overlaps at " + c)
             if (c > 1) { compare(f.y, 0); compare(f.x + f.w, c) }
-            else compare(ids({ blocks: HomeGrid.readingOrder(now.blocks) })[1], "feed")
+            else compare(ids({ blocks: HomeGrid.readingOrder(now.blocks) })[1], "activity")
         }
         // Hidden, it stays hidden: a widget the person hid is not a new one.
         const hidden = HomeGrid.layoutFor({ "2": HomeGrid.layoutFor({}, 2, before) }, 2, before)
-        verify(ids(hidden).indexOf("feed") < 0)
+        verify(ids(hidden).indexOf("activity") < 0)
     }
 
     function test_hidden_widgets_drop_out_and_come_back_at_the_end() {
-        const shown = HomeGrid.widgetIds().filter(id => id !== "activity")
+        const shown = HomeGrid.widgetIds().filter(id => id !== "recent")
         const l = HomeGrid.layoutFor({}, 2, shown)
-        verify(ids(l).indexOf("activity") < 0)
+        verify(ids(l).indexOf("recent") < 0)
         const saved = { "2": l }
         const back = HomeGrid.layoutFor(saved, 2, HomeGrid.widgetIds())
-        verify(ids(back).indexOf("activity") >= 0)
-        const a = block(back, "activity")
+        verify(ids(back).indexOf("recent") >= 0)
+        const a = block(back, "recent")
         compare(a.w, HomeGrid.kNewBlock.w)
         verify(noOverlaps(back))
     }
@@ -119,7 +118,8 @@ TestCase {
 
     function test_saved_settings_are_made_safe() {
         compare(HomeGrid.fromSettings(null), { hidden: [], layouts: {} })
-        compare(HomeGrid.fromSettings({ version: 2, hidden: ["apps"] }), { hidden: [], layouts: {} })
+        compare(HomeGrid.fromSettings({ version: 3, hidden: ["apps"] }), { hidden: [], layouts: {} })
+        compare(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf([], {}))).version, 2)
         const s = HomeGrid.fromSettings({ version: 1, hidden: ["apps", "apps", "evil", 3],
                                           layouts: { "2": { columns: 2, blocks: [] }, "9": {}, "x": 1 } })
         compare(s.hidden, ["apps"])
@@ -136,5 +136,65 @@ TestCase {
         verify(apps.h <= HomeGrid.kMaxRows)
         verify(ids(l).indexOf("nope") < 0)
         verify(noOverlaps(l))
+    }
+
+    // ── Settings version 1: Feed, Notifications and Activity were three cards ──
+
+    function v1(hidden, blocks) {
+        return { version: 1, hidden: hidden, layouts: { "2": { columns: 2, blocks: blocks } } }
+    }
+
+    function test_v1_feed_block_becomes_activity_once() {
+        const s = HomeGrid.fromSettings(v1([], [
+            { id: "recent", x: 0, y: 0, w: 1, h: 2 },
+            { id: "feed", x: 1, y: 0, w: 1, h: 4 },
+            { id: "notifications", x: 0, y: 2, w: 1, h: 2 },
+            { id: "activity", x: 0, y: 4, w: 1, h: 3 },
+            { id: "apps", x: 0, y: 7, w: 2, h: 3 } ]))
+        compare(s.hidden, [])
+        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        compare(ids(l).sort(), ["activity", "apps", "recent"])
+        compare(block(l, "activity"), { id: "activity", x: 1, y: 0, w: 1, h: 4 }, "keeps the Feed's place")
+        verify(noOverlaps(l))
+        // The others close up: no hole where Notifications and Activity were.
+        compare(block(l, "apps").y, 4)
+    }
+
+    function test_v1_without_a_feed_keeps_the_old_activity_place() {
+        // Saved before the Feed existed.
+        const s = HomeGrid.fromSettings(v1([], [
+            { id: "recent", x: 0, y: 0, w: 2, h: 2 },
+            { id: "notifications", x: 0, y: 2, w: 1, h: 2 },
+            { id: "activity", x: 1, y: 2, w: 1, h: 3 },
+            { id: "apps", x: 0, y: 5, w: 2, h: 3 } ]))
+        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        compare(ids(l).filter(id => id === "activity").length, 1, "never twice")
+        compare(block(l, "activity").x, 1)
+        compare(block(l, "activity").h, 3)
+        verify(noOverlaps(l))
+        // Only Notifications: its place.
+        const n = HomeGrid.fromSettings(v1([], [{ id: "notifications", x: 1, y: 3, w: 1, h: 2 }]))
+        compare(n.layouts["2"].blocks, [{ id: "activity", x: 1, y: 3, w: 1, h: 2 }])
+    }
+
+    function test_v1_hidden_only_if_all_three_were() {
+        compare(HomeGrid.fromSettings(v1(["feed", "notifications", "activity", "apps"], [])).hidden,
+                ["apps", "activity"])
+        compare(HomeGrid.fromSettings(v1(["notifications", "activity"], [])).hidden, [],
+                "the Feed was shown: so is Activity")
+        compare(HomeGrid.fromSettings(v1(["notifications"], [])).hidden, [])
+    }
+
+    function test_v1_broken_saves_do_not_crash() {
+        compare(HomeGrid.fromSettings({ version: 1 }), { hidden: [], layouts: {} })
+        const s = HomeGrid.fromSettings({ version: 1, hidden: "feed",
+                                          layouts: { "2": { blocks: [null, 3, { id: "feed" }] }, "3": null } })
+        compare(s.hidden, [])
+        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        compare(ids(l).filter(id => id === "activity").length, 1)
+        verify(noOverlaps(l))
+        // Saved again, it is version 2 and reads back the same.
+        const again = HomeGrid.fromSettings(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf(s.hidden, s.layouts))))
+        compare(again, s)
     }
 }

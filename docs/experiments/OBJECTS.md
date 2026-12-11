@@ -40,35 +40,50 @@ anything).
 October's home feed (SHELL-OBJECTS-SPEC §7, `BasecampHomeFeed.qml`) and the desktop Activity
 sidebar in feed mode (basecamp-experiments#44), on 0.4.1.
 
-**What it shows.** What apps told Basecamp, newest by `time`, one row each:
+**What it shows.** The feed is Activity's lower tier (the bell was merged into Activity on
+2026-12-11, [NOTIFICATIONS.md](NOTIFICATIONS.md)). What apps told Basecamp, newest by `time`, one
+row each:
 
 - every object apps published (`basecamp.objects.publish`), and
-- every notification apps posted (`basecamp.notifications.post`), as a `notification` row.
+- every notification apps posted (`basecamp.notifications.post`) **once it is read**, as a
+  `notification` row, and
+- Basecamp's own events (`src/ActivityLog`), marked as Basecamp's.
 
-The second is October's own rule (#31: "every notification the shell receives also appears in
-the home feed as a `notification` object from the app that sent it"). #31 also took the bell
-away; here the bell stays (NOTIFICATIONS.md), so **the bell is still only what apps post**, and
-the feed reads the same list rather than copying it: dismissing a notification in the bell or
-with ✕ on its feed row removes it from both, and reading it in the bell takes its dot off.
-Basecamp's own events are never feed rows from an app; they are Activity's (`src/ActivityLog`).
+An unread notification is not a feed row: it is the "needs you" tier above the feed, the only
+thing the Activity badge counts. Dismissing it there (✕, Dismiss all), clicking it, or looking at
+its app's tab reads it and it comes down into the feed; ✕ on its feed row removes it. This is
+October's #31 ("every notification the shell receives also appears in the home feed") with #31's
+removal of the bell done too, but tiered, so urgency stays meaningful. The feed reads the host's
+list rather than copying it. Published objects never toast and never count on the badge.
 
 **Where.**
 
-- **Home: a Feed widget**, second card on the grid (after Recent apps; the top right corner from
-  two columns up), one column at phone width. A layout saved before the Feed existed gets it near
-  the top too (the right column, or under the first card at one column); Edit home moves, resizes
-  and hides it like any widget.
-- **Activity panel** (tab bar, desktop and tablet): October's sidebar in feed mode, a search and
+- **Home: one Activity card**, second on the grid (after Recent apps; the top right corner from
+  two columns up), one column at phone width: needs you, then the feed with Basecamp's events
+  merged in, compact (no search or pills). It replaces home's Feed, Notifications and Activity
+  cards. Edit home moves, resizes and hides it like any widget.
+- **Saved home layouts** (settings version 1, with the three old cards) migrate on reading
+  (`HomeGrid.migrateV1`, saved back as version 2): in each layout the Feed's block becomes the
+  Activity card's (else the old Activity's, else Notifications'), the other two are dropped and
+  the cards below close up, so the card keeps a place the person chose and is never there twice.
+  It is hidden only if all three were. A layout saved before the Feed existed keeps the old
+  Activity card's place. Broken saves are cleaned as before, never trusted (`tst_HomeGrid`).
+- **Activity panel** (the Activity button: tab bar on desktop and tablet, the one bar at phone
+  width where the bell was): needs you on top, then October's sidebar in feed mode, a search and
   pills over the feed, with **Basecamp's own events merged in** (installs, updates, apps that
   stopped, offline), newest first. Pills: All, Basecamp, then each type apps used, with counts.
-  *Clear Basecamp events* clears only those (apps' rows are theirs to retract). At phone width
-  home has both widgets (Feed, Activity); there is no panel.
+  *Clear Basecamp events* clears only those (apps' rows are theirs to retract).
 
 **A row** (`FeedRow.qml`): the app's tile and name, the type, how long ago, the title and
-subtitle as plain text, a progress bar when the object has one, a dot when it is new on this
-visit, ✕ on a notification. A click opens the app (on home in the same tab, as a search result
-does); a notification is dismissed by it, as in the bell. Basecamp's rows carry Basecamp's mark
-and name and open nothing.
+subtitle as plain text, a dot when it is new on this visit, ✕ on a notification (Dismiss in needs
+you, Remove in the feed). A click opens the app (on home in the same tab, as a search result
+does); a notification is read by it. Basecamp's rows carry Basecamp's mark and name and open
+nothing.
+
+**No progress bar** (Alisher, 2026-12-11: the orange lines add noise, a done transfer showed a
+full bar under "Done"; the status text is enough). A row draws only its status line ("Sending,
+2 of 5 confirmations"). An object's `progress` (0..100) stays in the contract and the store
+(validated as before, G7), but the feed row no longer carries it and nothing draws it.
 
 **Provenance (🛡️ G1).** A row's app is the host's `app` field (the requester the broker
 attested; a backend's objects show as its app's), its icon the host's, its name the installed
@@ -77,11 +92,11 @@ app's display name from Basecamp's list, never the app's text. An app whose disp
 installed app's is shown with its module name after it ("Basecamp (fake_host)"). Basecamp's own
 rows use a mark no app tile can take.
 
-**New and seen.** A row is new while its object is unseen (`seen`) or its notification unread.
-Home and the panel mark the objects they show as seen (`backend.markObjectsSeen`) and keep the dot
-for the rest of the visit (October's `newIds`); the visit ends when home is left or the panel
-closes. Notifications are read by the bell, not by the feed. The Activity button's dot stays
-Basecamp-only: an app publishing does not light it.
+**New and seen.** An object's row is new while it is unseen (`seen`). Home and the panel mark the
+objects they show as seen (`backend.markObjectsSeen`) and keep the dot for the rest of the visit
+(October's `newIds`); the visit ends when home is left or the panel closes. Every needs-you row
+carries the dot. The Activity badge counts only needs you: an app publishing, or a Basecamp
+event, never lights it (Basecamp's events no longer have a dot of their own).
 
 **Limits.** The host gives at most 200 rows (`HomeFeed::kMaxRows`) and how many there were; the
 view draws 30 and adds 30 per *Show more*; past 200 it says "Showing the newest 200 of N. Search
@@ -94,10 +109,10 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 
 | Part | On 0.4.1 |
 |---|---|
-| Feed model (`app/HomeFeed`, both stores, newest first, 200 cap with total) | ported, `home_feed_test` (ordering, cap, retract, rate caps, provenance, notifications follow the bell, switch off, seen) |
-| Home Feed widget, Show more, "Showing N of M", new dots kept per visit | ported, `tst_Feed`, `tst_HomeGrid` |
-| Activity sidebar in feed mode (#44): search, pills, feed | ported into the tab bar's Activity panel, with Basecamp's events merged in and marked |
-| Notifications in the feed (#31) | ported as a read of the bell's list (not a copy into the store): not in typed search |
+| Feed model (`app/HomeFeed`, both stores, newest first, 200 cap with total) | ported, `home_feed_test` (ordering, cap, retract, rate caps, provenance, read notifications come down, switch off, seen, no progress) |
+| Home Activity card (two tiers), Show more, "Showing N of M", new dots kept per visit | ported, `tst_Feed`, `tst_HomeGrid` (incl. the version 1 layout migration) |
+| Activity sidebar in feed mode (#44): search, pills, feed | ported into the Activity panel under "needs you", with Basecamp's events merged in and marked |
+| Notifications in the feed (#31) | ported, tiered: unread on top ("needs you"), read in the feed, a read of the host's list (not a copy into the store): not in typed search |
 | "N new since 14:48" header | **not ported**: the dots say it per row; a header needs a "last looked" time kept per profile |
 | Typed cards per type (transaction amount, status chip, View / Join / Reply buttons) | **not ported**: one row for every type; actions need the host hook below |
 | Card actions (`raiseRequested` → the publisher) | **not ported**: needs the same host hook as opening an object; a click opens the app |
@@ -115,6 +130,6 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 | Opening the object itself (its `open` action) in the app | **needs a host hook**: an intent the shell sends the publisher (`basecamp.objects.open` or the app's own action intent). Today a click opens the app. |
 | The `search` role (an app ranks for the shell) and `ObjectSearch`'s live results | **not ported**: 0.4.1 has no app roles. The host ranks. |
 | Kept results (#27: marking seen keeps the order) | **not ported**: the feed marks objects seen now (`markObjectsSeen`), but search does not keep its order across that yet. |
-| Home modules made of saved object filters (Transactions, Messages…) | **not ported**: home's widgets are Recent apps, Feed, Notifications, Activity, All apps. A "saved search" widget is the next step. |
+| Home modules made of saved object filters (Transactions, Messages…) | **not ported**: home's widgets are Recent apps, Activity, All apps. A "saved search" widget is the next step. |
 | Settings › Search, a switch per app | **not ported**: the store keeps the switch (`setEnabled`); the page is not built. |
 | The 15 typed cards (`Basecamp/Objects`) | **not ported**: one result row (title, subtitle, type) for every type. |

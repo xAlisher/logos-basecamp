@@ -11,6 +11,9 @@
 #include <functional>
 
 // Notifications: what APPS tell the person (docs/experiments/NOTIFICATIONS.md).
+// The "needs you" tier of Activity: an unread one sits at the top of the
+// Activity panel and counts on its badge; read, it is a row of the feed
+// (app/HomeFeed) until dismissed.
 //
 // Host-side and shell-agnostic: a shell renders `items` and reacts to `posted`
 // for toasts; it never stores anything. Apps reach it only through the shell
@@ -59,14 +62,16 @@ public:
     // Tests: a fixed clock for the rate limit.
     void setClock(std::function<qint64()> now) { m_now = std::move(now); }
 
+    // Gone from Basecamp (✕ on its feed row).
     Q_INVOKABLE void dismiss(const QString& id);
-    Q_INVOKABLE void clearAll();
+    // Read: out of "needs you", into the feed (✕ there, Dismiss all).
+    Q_INVOKABLE void markRead(const QString& id);
     Q_INVOKABLE void markAllRead();
     // The person is looking at `app` (its tab is current): its notifications are read.
     Q_INVOKABLE void markAppRead(const QString& app);
     Q_INVOKABLE void setMuted(const QString& app, bool muted);
-    // The person clicked a notification: open its sender and dismiss it; it has
-    // done its job.
+    // The person clicked a notification: open its sender and mark it read; it
+    // has done its job and stays in the feed as what happened.
     Q_INVOKABLE void activate(const QString& id);
 
 signals:

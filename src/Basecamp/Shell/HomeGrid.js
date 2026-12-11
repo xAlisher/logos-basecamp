@@ -5,8 +5,10 @@
 // layout, so they are tested outside the page (tests/qml/tst_HomeGrid.qml).
 // NewTabPage.qml holds the state and saves it; nothing here touches QML.
 //
-// A widget is one of home's cards (widgets()): Recent apps, Feed, All apps,
-// Activity, Notifications. Each is an id; what it draws is the page's.
+// A widget is one of home's cards (widgets()): Recent apps, Activity, All
+// apps. Each is an id; what it draws is the page's. Activity took the place
+// of three cards (Feed, Notifications and the old Activity) in settings
+// version 2; fromSettings migrates a version 1 save (migrateV1).
 
 function str(v) { return typeof v === "string" ? v : "" }
 
@@ -21,13 +23,11 @@ function arr(v) {
 
 // Home's widgets in their first order, with the block each starts as.
 // `lead`: a widget that, new to a saved layout, goes near the top rather
-// than at the end (the Feed, home's main content).
+// than at the end (Activity, home's main content).
 var kWidgets = [
-    { id: "recent",        w: 2, h: 2 },
-    { id: "feed",          w: 1, h: 4, lead: true },
-    { id: "notifications", w: 1, h: 2 },
-    { id: "activity",      w: 1, h: 3 },
-    { id: "apps",          w: 2, h: 3 }
+    { id: "recent",   w: 2, h: 2 },
+    { id: "activity", w: 1, h: 4, lead: true },
+    { id: "apps",     w: 2, h: 3 }
 ]
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
 function isWidget(id) { return widgetIds().indexOf(id) >= 0 }
@@ -405,15 +405,53 @@ function keyResize(layout, id, dw, dh, limits) {
 
 // What home saves: the widgets it hides and its layouts, one per column
 // count.
+var kVersion = 2
 function settingsOf(hidden, layouts) {
-    return { version: 1, hidden: hidden, layouts: layouts }
+    return { version: kVersion, hidden: hidden, layouts: layouts }
+}
+
+// Version 1 had Feed, Notifications and Activity as three cards; version 2
+// has one Activity card for all three. A version 1 save becomes version 2:
+// in each layout the first of the three's blocks, by the order below (the
+// Feed's, the largest and the one people placed last, else the old
+// Activity's, else Notifications'), becomes Activity's and the other two go,
+// so the card keeps a place the person chose and is never there twice. It
+// is hidden only if all three were (one still shown means the person wanted
+// some of it). Anything else in the save passes through for fromSettings.
+var kMergedV1 = ["feed", "activity", "notifications"]
+function migrateV1(settings) {
+    var hidden = arr(settings.hidden)
+    var allHidden = kMergedV1.every(function (id) { return hidden.indexOf(id) >= 0 })
+    var outHidden = hidden.filter(function (id) { return kMergedV1.indexOf(id) < 0 })
+    if (allHidden) outHidden.push("activity")
+    var layouts = {}
+    var inLayouts = settings.layouts && typeof settings.layouts === "object" ? settings.layouts : {}
+    for (var k in inLayouts) {
+        if (!inLayouts.hasOwnProperty(k)) continue
+        var l = inLayouts[k]
+        if (!l || typeof l !== "object") continue
+        var blocks = arr(l.blocks).filter(function (b) { return b && typeof b === "object" })
+        var keep = null
+        for (var m = 0; m < kMergedV1.length && !keep; ++m)
+            for (var i = 0; i < blocks.length && !keep; ++i)
+                if (blocks[i].id === kMergedV1[m]) keep = blocks[i]
+        var out = []
+        for (var j = 0; j < blocks.length; ++j) {
+            var b = blocks[j]
+            if (kMergedV1.indexOf(b.id) < 0) out.push(b)
+            else if (b === keep) out.push(Object.assign({}, b, { id: "activity" }))
+        }
+        layouts[k] = Object.assign({}, l, { blocks: out })
+    }
+    return { version: kVersion, hidden: outHidden, layouts: layouts }
 }
 
 // What was saved, made safe: { hidden, layouts }; nothing hidden and no
 // layouts when nothing usable was.
 function fromSettings(settings) {
     var out = { hidden: [], layouts: {} }
-    if (!settings || typeof settings !== "object" || settings.version !== 1) return out
+    if (settings && typeof settings === "object" && settings.version === 1) settings = migrateV1(settings)
+    if (!settings || typeof settings !== "object" || settings.version !== kVersion) return out
     var hidden = arr(settings.hidden)
     for (var i = 0; i < hidden.length; ++i)
         if (isWidget(hidden[i]) && out.hidden.indexOf(hidden[i]) < 0) out.hidden.push(hidden[i])

@@ -86,13 +86,42 @@ private slots:
         QVERIFY(!f.switcherOpen());
     }
 
+    void oneActivityButtonItsBadgeCountsWhatNeedsYou()
+    {
+        // The bell is merged into Activity (docs/experiments/NOTIFICATIONS.md).
+        Fixture f(1280);
+        QVERIFY(!f.area.findChild<QWidget*>(QStringLiteral("basecampium.notifications")));
+        QWidget* activity = f.area.activityButton();
+        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity"));
+        f.area.setActivityCount(1);
+        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 1 needs you"));
+        f.area.setActivityCount(3);
+        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 3 need you"));
+        // The phone bar's button, where the bell was, says the same.
+        f.area.resize(390, 700);
+        settle();
+        QWidget* phone = f.area.activityButton();
+        QVERIFY(phone != activity);
+        QVERIFY(phone->isVisible());
+        QCOMPARE(phone->objectName(), QStringLiteral("basecampium.compactActivity"));
+        QCOMPARE(phone->accessibleName(), QStringLiteral("Activity, 3 need you"));
+        QSignalSpy clicked(&f.area, &TabArea::activityClicked);
+        static_cast<QToolButton*>(phone)->click();
+        QCOMPARE(clicked.count(), 1);
+        f.area.setActivityOpen(true);
+        QVERIFY(static_cast<QToolButton*>(phone)->isChecked());
+        f.area.setActivityCount(0);
+        QCOMPARE(phone->accessibleName(), QStringLiteral("Activity"));
+    }
+
     void phoneWidthIsOneBarAtTheBottom()
     {
         Fixture f(390);
         QVERIFY(f.area.isCompact());
         QVERIFY(f.area.findChild<QWidget*>(QStringLiteral("basecampium.bottomBar"))->isVisible());
         QVERIFY(!f.area.findChild<QWidget*>(QStringLiteral("basecampium.bar"))->isVisible());
-        QVERIFY(!f.area.activityButton()->isVisible());
+        QVERIFY(!f.area.findChild<QWidget*>(QStringLiteral("basecampium.activity"))->isVisible());
+        QVERIFY(f.area.activityButton()->isVisible());   // in the one bar
         QVERIFY(f.area.findChild<QWidget*>(QStringLiteral("basecampium.pill"))->isVisible());
     }
 

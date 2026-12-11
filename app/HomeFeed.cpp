@@ -11,7 +11,6 @@ QString s(const QVariantMap& m, const char* key) { return m.value(QLatin1String(
 
 QVariantMap rowForObject(const QVariantMap& o, const QString& app)
 {
-    const QVariant progress = o.value(QStringLiteral("progress"));
     return {
         { QStringLiteral("id"), QStringLiteral("o:") + s(o, "id") },
         { QStringLiteral("source"), QStringLiteral("object") },
@@ -25,7 +24,6 @@ QVariantMap rowForObject(const QVariantMap& o, const QString& app)
         { QStringLiteral("time"), o.value(QStringLiteral("time")).toLongLong() },
         { QStringLiteral("unseen"), !o.value(QStringLiteral("seen")).toBool() },
         { QStringLiteral("level"), QString() },
-        { QStringLiteral("progress"), progress.isValid() ? progress.toDouble() : -1.0 },
     };
 }
 
@@ -44,7 +42,6 @@ QVariantMap rowForNotification(const QVariantMap& n)
         { QStringLiteral("time"), n.value(QStringLiteral("time")).toLongLong() },
         { QStringLiteral("unseen"), !n.value(QStringLiteral("read")).toBool() },
         { QStringLiteral("level"), s(n, "level") },
-        { QStringLiteral("progress"), -1.0 },
     };
 }
 
@@ -61,7 +58,8 @@ QVariantMap build(const QVariantList& objects, const QVariantList& notifications
     }
     for (const QVariant& v : notifications) {
         const QVariantMap n = v.toMap();
-        if (s(n, "id").isEmpty() || s(n, "app").isEmpty())
+        // Unread: "needs you", above the feed, not in it.
+        if (s(n, "id").isEmpty() || s(n, "app").isEmpty() || !n.value(QStringLiteral("read")).toBool())
             continue;
         rows << rowForNotification(n);
     }

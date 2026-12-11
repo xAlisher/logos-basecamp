@@ -45,7 +45,7 @@ Item {
                 }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("What apps tell you, under the bell. Basecamp's own events are in Activity.")
+                    text: qsTr("What apps tell you: it waits at the top of Activity until you have seen it. Turning an app off removes what it posted and drops what comes next.")
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.textSecondary
                     wrapMode: Text.Wrap

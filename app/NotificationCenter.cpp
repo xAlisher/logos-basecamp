@@ -155,12 +155,19 @@ void NotificationCenter::dismiss(const QString& id)
     }
 }
 
-void NotificationCenter::clearAll()
+void NotificationCenter::markRead(const QString& id)
 {
-    if (m_items.isEmpty())
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id)
+            continue;
+        if (m.value(QStringLiteral("read")).toBool())
+            return;
+        m[QStringLiteral("read")] = true;
+        v = m;
+        emit itemsChanged();
         return;
-    m_items.clear();
-    emit itemsChanged();
+    }
 }
 
 void NotificationCenter::markAllRead()
@@ -223,7 +230,7 @@ void NotificationCenter::activate(const QString& id)
         if (n.value(QStringLiteral("id")).toString() != id)
             continue;
         const QString app = n.value(QStringLiteral("app")).toString();
-        dismiss(id);
+        markRead(id);
         emit activated(app);
         return;
     }

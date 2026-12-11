@@ -4,7 +4,8 @@ import QtQuick
 
 import Logos.Theme
 
-// Toasts for what apps post, over the page: top right under the tab bar (up to
+// Toasts for what apps post (Activity's "needs you" tier; published objects
+// never toast: only NotificationCenter.posted makes one), over the page: top right under the tab bar (up to
 // three, newest on top), or one at a time above the one bar at phone width.
 // Its own translucent view, sized to this item (MainContainer::placeToasts);
 // never zero tall, or the view stops laying out the next toast.
@@ -21,8 +22,8 @@ Item {
     property int availableWidth: 1000
     // The current tab's app: its calm toasts are not shown (it is in front).
     property string currentApp: ""
-    // The list is open: it shows everything, no toasts on top of it.
-    property bool listOpen: false
+    // The Activity panel is open: it shows what needs you, no toasts on top of it.
+    property bool panelOpen: false
 
     readonly property int cardWidth: compact ? Math.max(200, availableWidth - Theme.spacing.large * 2) : 360
     readonly property int maxToasts: compact ? 1 : 3
@@ -31,7 +32,7 @@ Item {
     width: cardWidth
     height: Math.max(1, column.implicitHeight)
 
-    onListOpenChanged: if (listOpen) toasts.clear()
+    onPanelOpenChanged: if (panelOpen) toasts.clear()
     onMaxToastsChanged: {
         while (toasts.count > maxToasts) toasts.remove(toasts.count - 1)
     }
@@ -50,7 +51,7 @@ Item {
     Connections {
         target: root.center
         function onPosted(n) {
-            if (root.listOpen) return
+            if (root.panelOpen) return
             const calm = n.level === "info" || n.level === "success"
             if (calm && n.app === root.currentApp) return
             for (let i = 0; i < toasts.count; ++i) {
@@ -67,9 +68,9 @@ Item {
             while (toasts.count > root.maxToasts) toasts.remove(toasts.count - 1)
         }
         function onItemsChanged() {
-            // Dismissed or cleared: its toast goes with it.
+            // Read or dismissed: it no longer needs you, its toast goes with it.
             const live = {}
-            for (const n of root.center.items) live[n.id] = true
+            for (const n of root.center.items) if (!n.read) live[n.id] = true
             for (let i = toasts.count - 1; i >= 0; --i)
                 if (!live[toasts.get(i).nid]) toasts.remove(i)
         }
@@ -96,7 +97,7 @@ Item {
                 raised: true
                 notification: ({ id: nid, app: toast.app, level: level, title: title, body: body, icon: icon, read: false })
                 sender: root.appOf(toast.app)
-                // A toast leaves; the notification stays in the list.
+                // A toast leaves; the notification still needs you in Activity.
                 onDismissed: root.removeId(nid)
                 onActivated: root.center.activate(nid)
 

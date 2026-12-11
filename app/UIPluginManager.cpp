@@ -685,10 +685,14 @@ bool UIPluginManager::isUiAppLoaded(const QString& moduleName) const
 
 void UIPluginManager::setCurrentVisibleApp(const QString& pluginName)
 {
+    // Only currentVisibleAppChanged: no launcherApps row depends on which app
+    // is in front (buildAppRow), and every launcherAppsChanged rebuilds the
+    // list in each of its readers (home's tiles, Settings, search, Activity).
+    // On every tab switch that work ran before the new tab could paint
+    // (docs/experiments/TAB-SWITCH.md).
     if (m_currentVisibleApp != pluginName) {
         m_currentVisibleApp = pluginName;
         emit currentVisibleAppChanged();
-        emit launcherAppsChanged();
     }
 }
 

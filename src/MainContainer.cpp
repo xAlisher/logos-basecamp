@@ -1512,7 +1512,11 @@ void MainContainer::placeToasts()
         return;
     QObject* root = m_toastWidget->rootObject();
     root->setProperty("availableWidth", width());
-    const int w = qRound(root->property("width").toReal());
+    // Set here rather than left to the root's own binding: the view sizes
+    // itself to the root, and at the switch to phone width the binding was
+    // seen keeping the tablet width (toasts wider than the window).
+    const int w = qRound(root->property("cardWidth").toReal());
+    root->setProperty("width", w);
     const int h = qMax(1, qRound(root->property("height").toReal()));
     const int gap = ThemeColours::metric("spacing.large");
     if (m_tabArea->isCompact()) {

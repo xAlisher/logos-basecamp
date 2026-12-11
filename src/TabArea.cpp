@@ -294,17 +294,23 @@ private:
         const qreal dpr = devicePixelRatioF();
         QPixmap pm = m_base.pixmap(QSize(16, 16), dpr);
         if (m_dot) {
-            if (pm.isNull()) {
-                pm = QPixmap(QSize(16, 16) * dpr);
-                pm.setDevicePixelRatio(dpr);
-                pm.fill(Qt::transparent);
+            // On a full 16x16 canvas: an icon narrower than that (a glyph)
+            // would cut the dot off at its own edge.
+            QPixmap canvas(QSize(16, 16) * dpr);
+            canvas.setDevicePixelRatio(dpr);
+            canvas.fill(Qt::transparent);
+            QPainter p(&canvas);
+            if (!pm.isNull()) {
+                const QSizeF s = pm.deviceIndependentSize();
+                p.drawPixmap(QPointF((16 - s.width()) / 2, (16 - s.height()) / 2), pm);
             }
-            QPainter p(&pm);
             p.setRenderHint(QPainter::Antialiasing);
             // A ring in the bar's colour keeps the dot readable on any icon.
             p.setPen(QPen(tok("backgroundSecondary"), 1.5));
             p.setBrush(tok("primary"));
-            p.drawEllipse(QRectF(9.5, 0.75, 6, 6));
+            p.drawEllipse(QRectF(8.5, 0.75, 7, 7));
+            p.end();
+            pm = canvas;
         }
         m_icon->setPixmap(pm);
     }

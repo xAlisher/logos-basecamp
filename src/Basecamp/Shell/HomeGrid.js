@@ -22,7 +22,7 @@ function arr(v) {
 // Home's widgets in their first order, with the block each starts as.
 var kWidgets = [
     { id: "recent",        w: 2, h: 2 },
-    { id: "notifications", w: 1, h: 3 },
+    { id: "notifications", w: 1, h: 2 },
     { id: "activity",      w: 1, h: 3 },
     { id: "apps",          w: 2, h: 3 }
 ]

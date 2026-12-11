@@ -124,6 +124,12 @@ Rectangle {
         const parts = String(type).split(".")
         return parts[parts.length - 1]
     }
+    // The name an app shows, for the tile of what it published.
+    function appTitle(name) {
+        for (const a of root.apps)
+            if (a.name === name) return a.displayName || a.name
+        return name
+    }
     function appRow(name, section) {
         for (const a of root.apps)
             if (a.name === name)
@@ -147,7 +153,7 @@ Rectangle {
         const out = objects.map(o => ({ key: o.id, title: o.title || "", subtitle: o.subtitle || "",
                                         icon: o.icon || "", fullBleed: o.iconFullBleed === true, glyph: "",
                                         state: "object", repositoryUrl: "", section: "objects",
-                                        app: o.app, type: o.type }))
+                                        app: o.app, type: o.type, appTitle: root.appTitle(o.app) }))
         if (root.pill) {
             for (const r of (backend.appsWithType ? backend.appsWithType(root.pill) : [])) {
                 const row = root.appRow(r.app, "related")
@@ -396,7 +402,7 @@ Rectangle {
                             objectName: "newTab.pill." + modelData.type
                             text: root.typeLabel(modelData.type) + "  " + modelData.count
                             checked: root.pill === modelData.type
-                            onClicked: root.pill = checked ? "" : modelData.type
+                            onClicked: root.pill = root.pill === modelData.type ? "" : modelData.type
                         }
                     }
                 }
@@ -561,7 +567,8 @@ Rectangle {
                 LogosTile {
                     anchors.centerIn: parent
                     visible: row.result.glyph === ""
-                    label: row.result.title
+                    // What an app published carries its app's tile.
+                    label: row.result.appTitle || row.result.title
                     source: row.result.icon || ""
                     fallbackColor: Theme.palette.surfaceRaised
                     insetArtwork: !row.result.fullBleed
@@ -856,12 +863,13 @@ Rectangle {
     // A type pill: checkable, one touch target tall.
     component Pill: AbstractButton {
         id: pillButton
-        checkable: true
         hoverEnabled: true
-        implicitHeight: Theme.touch ? Theme.size.touchTarget : Theme.size.controlLarge - Theme.spacing.small
+        implicitHeight: Theme.size.touchTarget
         leftPadding: Theme.spacing.medium
         rightPadding: Theme.spacing.medium
         Accessible.name: pillButton.text
+        Accessible.checkable: true
+        Accessible.checked: pillButton.checked
         background: Rectangle {
             radius: Theme.spacing.radiusPill
             color: pillButton.checked ? Theme.palette.primary

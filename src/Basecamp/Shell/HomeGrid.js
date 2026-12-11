@@ -44,7 +44,7 @@ var kNewBlock = { w: 1, h: 3 }
 
 // Welcome's rows for a grid of `columns`: its steps sit side by side from
 // two columns on and stack (full-width buttons) on one.
-var kWelcomeRows = { 1: 5, 2: 3, 3: 2, 4: 2 }
+var kWelcomeRows = { 1: 4, 2: 3, 3: 2, 4: 2 }
 
 // The block a widget always has on `columns` ({ x, w, h }), or null when it
 // is free to move and resize: Welcome spans the grid at its own height.

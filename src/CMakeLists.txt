@@ -57,6 +57,8 @@ set(SOURCES
     ActivityLog.cpp
     HomeSearch.h
     HomeSearch.cpp
+    HomeLayoutStore.h
+    HomeLayoutStore.cpp
     ${BASECAMP_INTERFACES}/ShellChoice.h
     ${BASECAMP_INTERFACES}/IShellHost.h
     ${BASECAMP_INTERFACES}/IShellView.h
@@ -203,6 +205,7 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/NotificationsPanel.qml
         Basecamp/Shell/NotificationToasts.qml
         Basecamp/Shell/SearchHighlight.js
+        Basecamp/Shell/HomeGrid.js
 )
 
 qt_add_qml_module(basecamp_icons_qml

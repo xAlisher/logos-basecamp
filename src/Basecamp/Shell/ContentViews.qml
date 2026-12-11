@@ -20,6 +20,10 @@ Item {
         function onRepositoryOperationCompleted(operation, url, success, error) {
             settingsView.reportRepositoryResult(operation, url, success, error)
         }
+        // The blocked toast's link: Settings is up, show the rule there.
+        function onIntentRuleShowRequested(intent, requester) {
+            settingsView.showIntentRule(intent, requester)
+        }
         function onTrustedPublisherChangeFailed(keyName, message) {
             settingsView.reportPublisherFailure(message)
         }
@@ -87,6 +91,13 @@ Item {
         portableBuild:       backend.isPortableBuild
         buildCommits:        backend.buildCommits
         userDirectory:       backend.userDirectory || ""
+        intentRules:         backend.intentRules || []
+        intentDirectory:     backend.intentDirectory || []
+        intentHistory:       backend.intentHistory || []
+
+        onIntentRevokeRequested: (intent, requester) => backend.revokeIntentChoice(intent, requester)
+        onIntentRevokeAllRequested: backend.revokeAllIntentChoices()
+        onIntentHistoryClearRequested: backend.clearIntentHistory()
 
         onOpenUserDirectoryRequested: if (!backend.openUserDirectory())
                                           settingsView.reportOpenUserDirectoryFailed()

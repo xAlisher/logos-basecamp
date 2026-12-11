@@ -59,6 +59,22 @@ TestCase {
                   resolveError: "Could not resolve host: example.org" },
                 { url: "https://mirror.example.net/logos-repo.json", displayName: "Logos", enabled: true }
             ],
+            intentRules: [
+                { intent: "wallet.send.with.a.long.intent.name", requester: "chat_ui",
+                  requesterLabel: "Chat", provider: "wallet_ui", providerLabel: "Wallet",
+                  createdAt: "2026-12-07T10:00:00Z" },
+                { intent: "addressbook.pick", requester: "*", requesterLabel: "Any app",
+                  provider: "addressbook_ui", providerLabel: "Address book",
+                  createdAt: "2026-12-07T11:00:00Z" }
+            ],
+            intentDirectory: [
+                { intent: "wallet.send.with.a.long.intent.name", providers: ["Wallet", "Other wallet"],
+                  users: ["Chat", "Blockchain"] }
+            ],
+            intentHistory: [
+                { at: "2026-12-07T11:05:00Z", intent: "addressbook.pick", requesterLabel: "Blockchain",
+                  providerLabel: "Address book", outcome: "remembered" }
+            ],
             trustedPublishers: [
                 { name: "logos", did: "did:jwk:logos", displayName: "Logos", url: "https://logos.co",
                   fingerprint: "4BBC C11D CB35 F9FD", builtIn: true, addedAt: "2026-10-01T10:00:00Z" },
@@ -111,7 +127,7 @@ TestCase {
         compare(s.titleItem.text, "Settings")
         compare(s.subtitleItem.text, "Manage modules, apps and dashboards.")
         compare(s.listItem.headerItem.text, "Sections")
-        compare(s.listItem.count, 6)
+        compare(s.listItem.count, 7)
         verify(!shown(search(view)), "the Dashboard has nothing to search")
     }
 
@@ -260,12 +276,12 @@ TestCase {
     function test_show_repositories_opens_its_section() {
         const view = makeView(1200)
         view.showRepositories()
-        compare(sections(view).currentIndex, 4)
+        compare(sections(view).currentIndex, 5)
     }
 
     function test_without_repositories_their_sections_go() {
         const view = makeView(1200, { repositoriesAvailable: false })
-        compare(sections(view).listItem.count, 4)
+        compare(sections(view).listItem.count, 5)
         view.showRepositories()
         compare(sections(view).currentIndex, 0)
     }
@@ -288,12 +304,14 @@ TestCase {
     // ── Every section fits ──
 
     readonly property var sectionNames: ["Dashboard", "Apps Inspector", "Module Inspector", "Appearance",
-                                         "Package Repositories", "Trusted Publishers"]
+                                         "Intents", "Package Repositories", "Trusted Publishers"]
 
     // What each section must still show, inside its card.
     readonly property var mustShow: [
         ["dashboard.userDirectory", "dashboard.openUserDirectory"], [], [],
         ["appearance.addButton"],
+        ["intents.tabs", "intents.revokeAll",
+         "intents.revoke.wallet.send.with.a.long.intent.name.chat_ui", "intents.revoke.addressbook.pick.*"],
         ["repositories.refreshButton", "repositories.addButton",
          "repositories.enableSwitch.https://example.org/community/logos-repo.json",
          "repositories.remove.https://example.org/community/logos-repo.json"],
@@ -323,6 +341,39 @@ TestCase {
         verify(found.length === 0, "past the sides: "
                + found.map(item => FitChecks.describe(item, card)).join("; "))
         for (const name of mustShow[data.section]) {
+            const item = findChild(view, name)
+            verify(item && item.visible, name + " is shown")
+            const left = item.mapToItem(card, 0, 0).x
+            verify(left >= 0 && left + item.width <= card.width, name + " is inside the card")
+        }
+    }
+
+    // Each Intents tab fits too, with its copy buttons and actions inside the card.
+    readonly property var intentTabsMustShow: [
+        ["intents.revokeAll", "intents.revoke.wallet.send.with.a.long.intent.name.chat_ui"],
+        ["intents.directory.copy.wallet.send.with.a.long.intent.name"],
+        ["intents.copyAll", "intents.clearHistory", "intents.history.copy.0"]
+    ]
+
+    function test_intent_tabs_fit_data() {
+        const rows = []
+        for (const width of [260, 700, 1300])
+            for (let tab = 0; tab < 3; ++tab)
+                rows.push({ tag: width + " tab " + tab, width: width, tab: tab })
+        return rows
+    }
+
+    function test_intent_tabs_fit(data) {
+        const view = makeView(data.width, filled())
+        const s = sections(view)
+        open(s, sectionNames.indexOf("Intents"))
+        findChild(view, "intents.tabs").currentIndex = data.tab
+        waitForRendering(view)
+        const card = s.sectionItem
+        const found = FitChecks.overflow(card).concat(FitChecks.overflow(view))
+        verify(found.length === 0, "past the sides: "
+               + found.map(item => FitChecks.describe(item, card)).join("; "))
+        for (const name of intentTabsMustShow[data.tab]) {
             const item = findChild(view, name)
             verify(item && item.visible, name + " is shown")
             const left = item.mapToItem(card, 0, 0).x

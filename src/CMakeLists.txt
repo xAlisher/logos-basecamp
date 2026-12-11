@@ -163,6 +163,7 @@ qt_add_qml_module(basecamp_settings_qml
         Basecamp/Settings/AppearanceView.qml
         Basecamp/Settings/ThemeListDelegate.qml
         Basecamp/Settings/TrustedPublishersView.qml
+        Basecamp/Settings/IntentsView.qml
 )
 
 qt_add_qml_module(basecamp_shell_qml

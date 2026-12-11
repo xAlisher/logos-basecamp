@@ -174,6 +174,39 @@ public:
     bool declaresUse(const QString& moduleName, const QString& intent) const;
     bool declaresProvide(const QString& moduleName, const QString& intent) const;
 
+    // Core modules' own declarations, for directory() alone. `installDirs`
+    // maps each module to its directory; only one whose metadata.json says
+    // "type": "core" counts. Nothing here resolves or is checked by a gate:
+    // the QML path never dispatches to a core module or takes a request from
+    // one (see ingestRecord), intents_module does, from the same file.
+    // Replaces what the previous call set; rebuild() leaves it.
+    void setModuleDeclarations(const QMap<QString, QString>& installDirs);
+
+    // Who is on one side of an intent: an app (ui_qml, a window), a core
+    // module (no window), or Basecamp itself (the shell, links).
+    enum class PartyKind { App, Module, Shell };
+    struct Party {
+        QString name;
+        PartyKind kind;
+    };
+
+    // Every intent the installed apps, core modules and the shell provide or
+    // use, with who is on each side, sorted: Settings > Intents' directory.
+    // Shell-only.
+    struct DirectoryEntry {
+        QString intent;
+        QList<Party> providers;
+        QList<Party> users;
+    };
+    QList<DirectoryEntry> directory() const;
+
+    // What Settings > Intents calls Basecamp's own parties, by the names this
+    // host registered them under: the shell is "Basecamp", and the requester
+    // a basecamp:// link asks under is "Web links". Empty for any other name.
+    // Never from a manifest's display_name: an app that calls itself
+    // "Basecamp" is still that app, shown by its own name and kind.
+    QString hostLabel(const QString& moduleName) const;
+
     // Everything skipped or refused during the last rebuild. Never fatal, never
     // surfaced to an app — but a capability that silently fails to register is
     // otherwise very hard to diagnose from outside.
@@ -192,6 +225,10 @@ private:
 
     QMap<QString, QStringList> m_provides;   // moduleName -> intents
     QMap<QString, QStringList> m_uses;       // moduleName -> intents
+    // Core modules' declarations, shown and never resolved. Not cleared by
+    // reset(): setModuleDeclarations() replaces them.
+    QMap<QString, QStringList> m_moduleProvides;
+    QMap<QString, QStringList> m_moduleUses;
     QMap<QString, ProviderEntry> m_entries;  // moduleName -> label/icon
     QString m_shellModuleName;
 

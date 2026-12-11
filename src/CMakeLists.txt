@@ -164,6 +164,7 @@ qt_add_qml_module(basecamp_settings_qml
         Basecamp/Settings/ThemeListDelegate.qml
         Basecamp/Settings/TrustedPublishersView.qml
         Basecamp/Settings/IntentsView.qml
+        Basecamp/Settings/NotificationsView.qml
 )
 
 qt_add_qml_module(basecamp_shell_qml
@@ -195,6 +196,10 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/NewTabPage.qml
         Basecamp/Shell/ActivityFeed.qml
         Basecamp/Shell/ActivityPanel.qml
+        Basecamp/Shell/NotificationCard.qml
+        Basecamp/Shell/NotificationsFeed.qml
+        Basecamp/Shell/NotificationsPanel.qml
+        Basecamp/Shell/NotificationToasts.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml
@@ -216,6 +221,7 @@ qt_add_qml_module(basecamp_icons_qml
         Basecamp/Icons/close.svg
         Basecamp/Icons/to-tab.svg
         Basecamp/Icons/activity.svg
+        Basecamp/Icons/bell.svg
 )
 
 

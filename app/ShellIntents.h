@@ -31,6 +31,18 @@ inline const QString kPackagesOpenIntent =
     QStringLiteral("basecamp.packages.open");
 inline const QString kAppLaunchParam  = QStringLiteral("app");
 
+// An app tells the person something happened: `{ title, body?, level?, tag? }`,
+// answered `{ id }` (docs/experiments/NOTIFICATIONS.md). Provided by the shell,
+// serviced in C++ (NotificationCenter). NOT navigation (it takes nobody
+// anywhere) and NOT web-reachable: a link must never be able to post one.
+inline const QString kNotificationsPostIntent = QStringLiteral("basecamp.notifications.post");
+
+// Everything the shell provides that is serviced without a dialog or a move:
+// in its provides, in neither list above.
+inline const QStringList kServiceIntents = {
+    kNotificationsPostIntent,
+};
+
 // Which of the shell's own capabilities a URL clicked outside Basecamp may
 // reach. A SUBSET of what the shell provides, and deliberately not all of it:
 // every entry here is something a web page can cause, so the confirm intents —

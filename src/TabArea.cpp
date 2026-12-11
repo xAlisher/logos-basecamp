@@ -24,6 +24,7 @@
 #include <QWindow>
 #include <QGridLayout>
 #include <QPainter>
+#include <QFontMetrics>
 #include <QScrollArea>
 
 #include "ThemeColours.h"
@@ -93,6 +94,58 @@ private:
     bool m_unread = false;
 };
 
+// The bell: what apps posted (NotificationCenter). The unread count as a
+// badge; Activity, beside it, is Basecamp's own events.
+class BellButton : public QToolButton
+{
+public:
+    explicit BellButton(int glyph, QWidget* parent) : QToolButton(parent), m_glyph(glyph) {}
+    void setCount(int n)
+    {
+        if (n == m_count) return;
+        m_count = n;
+        setAccessibleName(n > 0 ? QObject::tr("Notifications, %1 unread").arg(n)
+                                : QObject::tr("Notifications"));
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* e) override
+    {
+        QToolButton::paintEvent(e);   // hover and checked background from the style sheet
+        const int g = m_glyph > 0 ? m_glyph : ThemeColours::metric("size.iconSmall");
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPixmap glyph = QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/bell.svg"))
+                            .pixmap(QSize(g, g), devicePixelRatioF());
+        if (!glyph.isNull()) {
+            QPainter tp(&glyph);
+            tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            tp.fillRect(glyph.rect(), tok(underMouse() || isChecked() ? "text" : "textSecondary"));
+        }
+        const QRect r((width() - g) / 2, (height() - g) / 2, g, g);
+        p.drawPixmap(r, glyph);
+        if (m_count > 0) {
+            const QString t = m_count > 9 ? QStringLiteral("9+") : QString::number(m_count);
+            QFont f = font();
+            f.setPixelSize(10);
+            f.setBold(true);
+            p.setFont(f);
+            const int w = qMax(16, QFontMetrics(f).horizontalAdvance(t) + 8);
+            const QRect badge(r.center().x() + 1, r.top() - 6, w, 16);
+            p.setPen(QPen(tok("backgroundSecondary"), 1.5));
+            p.setBrush(tok("primary"));
+            p.drawRoundedRect(QRectF(badge), 8, 8);
+            p.setPen(tok("background"));
+            p.drawText(badge, Qt::AlignCenter, t);
+        }
+    }
+
+private:
+    int m_glyph = 0;
+    int m_count = 0;
+};
+
 // The empty part of the bar: drag to move the window, double-click to maximise.
 class DragArea : public QWidget
 {
@@ -133,7 +186,7 @@ QString barStyleSheet()
         "#basecampium\\.bar { background: %1; border-bottom: 1px solid %6; }"
         "QToolButton { background: transparent; border: none; color: %4; font-size: 16px; border-radius: 6px; }"
         "QToolButton:hover { background: %3; color: %5; }"
-        "QToolButton#basecampium\\.activity:checked { background: %3; }"
+        "QToolButton#basecampium\\.activity:checked, QToolButton#basecampium\\.notifications:checked { background: %3; }"
         "QToolButton#basecampium\\.newTab { font-size: 22px; border-radius: 8px; }"
         "QToolButton#basecampium\\.close { border-radius: 0; }"
         "QToolButton#basecampium\\.close:hover { background: %7; color: white; }"
@@ -220,7 +273,10 @@ public:
         row->addWidget(m_label, 1);
         setIcon(icon);
     }
-    void setIcon(const QIcon& icon) { m_icon->setPixmap(icon.pixmap(16, 16)); }
+    void setIcon(const QIcon& icon) { m_base = icon; render(); }
+    // A dot on the icon: the tab's app posted notifications not seen yet.
+    void setDot(bool on) { if (on != m_dot) { m_dot = on; render(); } }
+    void refresh() { render(); }
     void setText(const QString& t) { m_text = t; elide(); }
     void setActive(bool on)
     {
@@ -233,6 +289,25 @@ protected:
     void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); elide(); }
 
 private:
+    void render()
+    {
+        const qreal dpr = devicePixelRatioF();
+        QPixmap pm = m_base.pixmap(QSize(16, 16), dpr);
+        if (m_dot) {
+            if (pm.isNull()) {
+                pm = QPixmap(QSize(16, 16) * dpr);
+                pm.setDevicePixelRatio(dpr);
+                pm.fill(Qt::transparent);
+            }
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::Antialiasing);
+            // A ring in the bar's colour keeps the dot readable on any icon.
+            p.setPen(QPen(tok("backgroundSecondary"), 1.5));
+            p.setBrush(tok("primary"));
+            p.drawEllipse(QRectF(9.5, 0.75, 6, 6));
+        }
+        m_icon->setPixmap(pm);
+    }
     void elide()
     {
         const int w = qMax(0, width() - 4 - 16 - 8);
@@ -241,6 +316,8 @@ private:
     QLabel* m_icon = nullptr;
     QLabel* m_label = nullptr;
     QString m_text;
+    QIcon m_base;
+    bool m_dot = false;
 };
 
 TabLabel* labelAt(QTabBar* bar, int i)
@@ -858,6 +935,20 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_drag->setObjectName(QStringLiteral("basecampium.dragArea"));
     row->addWidget(m_drag, 1);
 
+    // The bell (what apps posted), then Activity (Basecamp's own events).
+    m_bell = new BellButton(0, m_bar);
+    m_bell->setObjectName(QStringLiteral("basecampium.notifications"));
+    m_bell->setToolTip(tr("Notifications"));
+    m_bell->setAccessibleName(tr("Notifications"));
+    m_bell->setCheckable(true);
+    m_bell->setFixedSize(40, 32);
+    m_bell->setFocusPolicy(Qt::NoFocus);
+    connect(m_bell, &QToolButton::clicked, this, [this]() {
+        m_bell->setChecked(!m_bell->isChecked());
+        emit notificationsClicked();
+    });
+    row->addWidget(m_bell, 0, Qt::AlignTop);
+
     // Activity: right of the tabs, before the window buttons.
     m_activity = new ActivityButton(m_bar);
     m_activity->setObjectName(QStringLiteral("basecampium.activity"));
@@ -948,7 +1039,21 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_appsButton = apps;
     connect(apps, &QToolButton::clicked, this, [this]() { showSwitcher(!m_switcherOpen); });
 
+    // The bell, as on the tab bar: what apps posted.
+    m_compactBell = new BellButton(24, m_bottom);
+    m_compactBell->setObjectName(QStringLiteral("basecampium.compactNotifications"));
+    m_compactBell->setToolTip(tr("Notifications"));
+    m_compactBell->setAccessibleName(tr("Notifications"));
+    m_compactBell->setCheckable(true);
+    m_compactBell->setFixedSize(48, 48);   // touch target: 44 minimum
+    m_compactBell->setFocusPolicy(Qt::NoFocus);
+    connect(m_compactBell, &QToolButton::clicked, this, [this]() {
+        m_compactBell->setChecked(!m_compactBell->isChecked());
+        emit notificationsClicked();
+    });
+
     bottomRow->addWidget(pill, 1);
+    bottomRow->addWidget(m_compactBell);
     bottomRow->addWidget(apps);
     m_bottom->setVisible(false);
     column->addWidget(m_bottom);
@@ -1056,6 +1161,9 @@ void TabArea::applyTheme()
 
     m_bar->setStyleSheet(barStyleSheet());
     m_bottom->setStyleSheet(barStyleSheet());
+    for (int i = 0; i < m_tabs->count(); ++i)
+        if (TabLabel* l = labelAt(m_tabs, i))
+            l->refresh();
     m_switcherCloseAll->setIcon(trashIcon(danger));
     m_switcher->setStyleSheet(barStyleSheet()
         + QStringLiteral("#basecampium\\.switcher, QScrollArea, QScrollArea > QWidget > QWidget { background: %1; }"
@@ -1481,6 +1589,7 @@ void TabArea::onCurrentChanged(int index)
     for (int i = 0; i < m_tabs->count(); ++i)
         if (TabLabel* l = labelAt(m_tabs, i))
             l->setActive(i == index);
+    applyAttention();
     if (m_switcherOpen && m_holdSwitcher) {
         // An app closed from the switcher: the current tab moved under it,
         // but the person is still picking. takeTab decides what shows next.
@@ -1554,6 +1663,40 @@ void TabArea::setActivityOpen(bool on)
 QWidget* TabArea::activityButton() const
 {
     return m_activity;
+}
+
+void TabArea::setNotificationCount(int count)
+{
+    static_cast<BellButton*>(m_bell)->setCount(count);
+    static_cast<BellButton*>(m_compactBell)->setCount(count);
+}
+
+void TabArea::setNotificationsOpen(bool on)
+{
+    m_bell->setChecked(on);
+    m_compactBell->setChecked(on);
+}
+
+QWidget* TabArea::notificationsButton() const
+{
+    return m_compact ? m_compactBell : m_bell;
+}
+
+void TabArea::setAttention(const QStringList& keys)
+{
+    if (keys == m_attention)
+        return;
+    m_attention = keys;
+    applyAttention();
+}
+
+void TabArea::applyAttention()
+{
+    // The current tab never shows a dot: its app is what the person is looking at.
+    const int current = m_tabs->currentIndex();
+    for (int i = 0; i < m_tabs->count(); ++i)
+        if (TabLabel* l = labelAt(m_tabs, i))
+            l->setDot(i != current && m_attention.contains(m_tabs->tabData(i).toString()));
 }
 
 void TabArea::openHome()

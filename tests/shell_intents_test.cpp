@@ -36,6 +36,8 @@ private slots:
     void testAppsCannotClaimTheNewNavigationIntents();
     void testModuleDeclarationMatchesTheRegistration();
     void testModuleDeclarationRestrictsEveryConfirmIntent();
+    void testNotificationsArePostedNotNavigatedOrLinked();
+    void testAppsCannotClaimNotifications();
 
 private:
     static IntentRegistry* freshRegistry(QObject* parent)
@@ -249,7 +251,8 @@ void TestShellIntents::testModuleDeclarationMatchesTheRegistration()
     QCOMPARE(shell.value(QStringLiteral("name")).toString(), QStringLiteral("main_ui"));
     QCOMPARE(shell.value(QStringLiteral("reservedPrefix")).toString(), QStringLiteral("basecamp."));
     QCOMPARE(strings(shell.value(QStringLiteral("provides"))),
-             ShellIntents::kNavigationIntents + ShellIntents::kPackageConfirmIntents);
+             ShellIntents::kNavigationIntents + ShellIntents::kPackageConfirmIntents
+                 + ShellIntents::kServiceIntents);
     QCOMPARE(strings(shell.value(QStringLiteral("handoff"))), ShellIntents::kNavigationIntents);
     QCOMPARE(strings(shell.value(QStringLiteral("uses"))), ShellIntents::kShellUses);
     const QJsonObject link = shell.value(QStringLiteral("link")).toObject();
@@ -271,6 +274,64 @@ void TestShellIntents::testModuleDeclarationRestrictsEveryConfirmIntent()
                               QStringLiteral("package_manager_ui_backend")}));
     for (const QString& web : ShellIntents::kWebReachableIntents)
         QVERIFY2(!ShellIntents::kPackageConfirmIntents.contains(web), qPrintable(web));
+}
+
+
+// basecamp.notifications.post: the shell provides it, it moves nobody (not a
+// hand-off) and no web page can cause one (docs/experiments/NOTIFICATIONS.md).
+void TestShellIntents::testNotificationsArePostedNotNavigatedOrLinked()
+{
+    QObject owner;
+    IntentRegistry* registry = freshRegistry(&owner);
+    const QString post = ShellIntents::kNotificationsPostIntent;
+    QCOMPARE(post, QStringLiteral("basecamp.notifications.post"));
+    QVERIFY(registry->declaresProvide(QStringLiteral("main_ui"), post));
+    QVERIFY(!registry->isHandoff(QStringLiteral("main_ui"), post));
+    QVERIFY(!ShellIntents::kNavigationIntents.contains(post));
+    QVERIFY(!ShellIntents::kWebReachableIntents.contains(post));
+    QVERIFY(!ShellIntents::kPackageConfirmIntents.contains(post));
+    const QJsonObject shell = ShellIntents::moduleDeclaration(
+        QStringLiteral("main_ui"), QStringLiteral("Logos"), QString(), QStringLiteral("logos_link"));
+    QVERIFY(strings(shell.value(QStringLiteral("provides"))).contains(post));
+    QVERIFY(!strings(shell.value(QStringLiteral("handoff"))).contains(post));
+    QVERIFY(!strings(shell.value(QStringLiteral("link")).toObject()
+                         .value(QStringLiteral("webIntents"))).contains(post));
+}
+
+// An app may use it, never provide it: one that tried could read every other
+// app's notifications. And `modulesUsing` is what Settings lists.
+void TestShellIntents::testAppsCannotClaimNotifications()
+{
+    QTemporaryDir root;
+    const QString squat = root.filePath(QStringLiteral("squatter"));
+    const QString user = root.filePath(QStringLiteral("radio"));
+    QVERIFY(QDir().mkpath(squat));
+    QVERIFY(QDir().mkpath(user));
+    QFile a(QDir(squat).filePath(QStringLiteral("metadata.json")));
+    QVERIFY(a.open(QIODevice::WriteOnly));
+    a.write(R"({"provides":[{"intent":"basecamp.notifications.post"}]})");
+    a.close();
+    QFile b(QDir(user).filePath(QStringLiteral("metadata.json")));
+    QVERIFY(b.open(QIODevice::WriteOnly));
+    b.write(R"({"uses":[{"intent":"basecamp.notifications.post"}]})");
+    b.close();
+
+    QObject owner;
+    IntentRegistry* registry = freshRegistry(&owner);
+    registry->rebuild({ { QStringLiteral("squatter_ui"),
+                          QVariantMap{ { QStringLiteral("installDir"), squat },
+                                       { QStringLiteral("type"), QStringLiteral("ui_qml") } } },
+                        { QStringLiteral("radio_ui"),
+                          QVariantMap{ { QStringLiteral("installDir"), user },
+                                       { QStringLiteral("type"), QStringLiteral("ui_qml") } } } },
+                      nullptr, nullptr);
+    const QString post = ShellIntents::kNotificationsPostIntent;
+    QVERIFY(!registry->declaresProvide(QStringLiteral("squatter_ui"), post));
+    const auto resolution = registry->resolve(post);
+    QCOMPARE(resolution.found.size(), 1);
+    QCOMPARE(resolution.found.first().moduleName, QStringLiteral("main_ui"));
+    QVERIFY(registry->declaresUse(QStringLiteral("radio_ui"), post));
+    QCOMPARE(registry->modulesUsing(post), QStringList{ QStringLiteral("radio_ui") });
 }
 
 QTEST_MAIN(TestShellIntents)

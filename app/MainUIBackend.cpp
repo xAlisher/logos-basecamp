@@ -11,6 +11,8 @@
 #include "ShellIntentInstaller.h"
 #include "ShellIntentEndpoint.h"
 #include "ShellIntents.h"
+#include "NotificationCenter.h"
+#include "DesktopNotifier.h"
 #include "DefaultApps.h"
 #include "IntentChooserQueue.h"
 #include "IntentChoices.h"
@@ -156,6 +158,7 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     connect(m_packageCoordinator, &PackageCoordinator::installedPackagesRead, this, [this]() {
         emit intentChoicesChanged();
         emit intentDirectoryChanged();
+        emit notificationAppsChanged();
     });
     connect(m_packageCoordinator, &PackageCoordinator::packageOnItsWay,
             m_confirmations, &ConfirmationQueue::progressed);
@@ -194,6 +197,21 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     // ui_qml app's bridge as it loads, before its QML runs.
     m_uiPluginManager->setIntentAdapter(m_intentAdapter);
 
+    // What apps post (docs/experiments/NOTIFICATIONS.md). Clicking one opens
+    // its sender through the launcher path, like a click on its icon.
+    m_notifications = new NotificationCenter(this);
+    m_notifications->setIconResolver([this](const QString& app) {
+        return m_uiPluginManager->pluginIconUrl(app);
+    });
+    // While Basecamp is in the background, the desktop shows them too.
+    auto* desktop = new DesktopNotifier(m_notifications, this);
+    desktop->setNameResolver([this](const QString& app) { return displayNameFor(app); });
+    connect(m_notifications, &NotificationCenter::mutedAppsChanged,
+            this, &MainUIBackend::notificationAppsChanged);
+    connect(m_notifications, &NotificationCenter::activated, this, [this](const QString& app) {
+        if (!app.isEmpty())
+            m_uiPluginManager->onAppLauncherClicked(app);
+    });
     m_intentPresenter = new UIPluginPresenter(
         m_uiPluginManager,
         [this]() { return m_currentActiveSectionIndex; },
@@ -677,6 +695,10 @@ int MainUIBackend::deliverShellIntent(const QString& dispatchId, const QString& 
     if (intent == kAppLaunchIntent)
         return beginAppLaunch(dispatchId, params);
 
+    // Notifications: answered here, never through a dialog or the QML relay.
+    if (intent == kNotificationsPostIntent)
+        return postNotification(dispatchId, params, requesterName);
+
     // One approved change at a time, whichever app asks (ConfirmationQueue).
     if (kPackageConfirmIntents.contains(intent)) {
         if (!m_packageCoordinator) return 0;
@@ -871,6 +893,7 @@ void MainUIBackend::rebuildIntentRegistry()
     // Surface what was skipped or refused. Without this a malformed `uses`
     // block is invisible: the app's request comes back `not_declared` and the
     // only clue is on the requester's side, which cannot see why.
+    emit notificationAppsChanged();
     const QStringList problems = m_intentRegistry->diagnostics();
     for (const QString& problem : problems)
         qWarning().noquote() << "IntentRegistry:" << problem;
@@ -1616,4 +1639,64 @@ void MainUIBackend::setLinkRaiseHandler(std::function<void()> raise)
 {
     if (m_linkRequests)
         m_linkRequests->setRaiseHandler(std::move(raise));
+}
+
+// ── Notifications ───────────────────────────────────────────────────────────
+
+int MainUIBackend::postNotification(const QString& dispatchId, const QVariantMap& params,
+                                    const QString& requesterName)
+{
+    // The sender is the requester the broker attests (an app's backend is
+    // already shown as its app), never a field of the request. A link is not a
+    // sender: the intent is not web-reachable, and this holds even if it were.
+    QString error;
+    QString id;
+    if (requesterName.isEmpty()
+        || (m_intentRegistry && m_intentRegistry->isLinkRequester(requesterName))) {
+        error = QStringLiteral("bad_request");
+    } else {
+        id = m_notifications->post(requesterName, params, &error);
+    }
+    // Deferred a turn so the broker has finished dispatching before it hears back.
+    QTimer::singleShot(0, this, [this, dispatchId, id, error]() {
+        respondToShellIntent(dispatchId, !id.isEmpty(),
+                             id.isEmpty() ? QVariant() : QVariant(QVariantMap{{QStringLiteral("id"), id}}),
+                             error);
+    });
+    return 1;
+}
+
+QObject* MainUIBackend::notifications() const
+{
+    return m_notifications;
+}
+
+QVariantList MainUIBackend::notificationApps() const
+{
+    QVariantList out;
+    if (!m_intentRegistry || !m_notifications)
+        return out;
+    const QStringList muted = m_notifications->mutedApps();
+    for (const QString& name : m_intentRegistry->modulesUsing(kNotificationsPostIntent)) {
+        // An app's backend may declare it too; the person sees the app.
+        const QString app = m_uiPluginManager->appOfBackend(name).isEmpty()
+            ? name : m_uiPluginManager->appOfBackend(name);
+        bool seen = false;
+        for (const QVariant& v : std::as_const(out))
+            if (v.toMap().value(QStringLiteral("name")).toString() == app) seen = true;
+        if (seen) continue;
+        out << QVariantMap{
+            { QStringLiteral("name"), app },
+            { QStringLiteral("displayName"), displayNameFor(app) },
+            { QStringLiteral("icon"), m_uiPluginManager->pluginIconUrl(app) },
+            { QStringLiteral("enabled"), !muted.contains(app) },
+        };
+    }
+    return out;
+}
+
+void MainUIBackend::setNotificationsEnabled(const QString& app, bool enabled)
+{
+    if (m_notifications)
+        m_notifications->setMuted(app, !enabled);
 }

@@ -98,6 +98,11 @@ Item {
         onIntentRevokeRequested: (intent, requester) => backend.revokeIntentChoice(intent, requester)
         onIntentRevokeAllRequested: backend.revokeAllIntentChoices()
         onIntentHistoryClearRequested: backend.clearIntentHistory()
+        // A host without notifications (shell-preview, QML tests) lists none.
+        notificationApps:     backend.notificationApps || []
+        notificationsDesktop: backend.notifications ? backend.notifications.desktop : true
+        onNotificationAppEnabledRequested: (app, enabled) => backend.setNotificationsEnabled(app, enabled)
+        onNotificationsDesktopRequested: on => { if (backend.notifications) backend.notifications.desktop = on }
 
         onOpenUserDirectoryRequested: if (!backend.openUserDirectory())
                                           settingsView.reportOpenUserDirectoryFailed()

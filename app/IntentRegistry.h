@@ -172,6 +172,8 @@ public:
     bool isShellProvider(const QString& moduleName) const;
 
     bool declaresUse(const QString& moduleName, const QString& intent) const;
+    // Every module whose manifest declares `uses` of this intent, sorted.
+    QStringList modulesUsing(const QString& intent) const;
     bool declaresProvide(const QString& moduleName, const QString& intent) const;
 
     // Core modules' own declarations, for directory() alone. `installDirs`

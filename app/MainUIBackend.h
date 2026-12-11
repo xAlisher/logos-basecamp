@@ -94,6 +94,12 @@ class MainUIBackend : public QObject {
 
     // App Launcher
     Q_PROPERTY(QVariantList launcherApps READ launcherApps NOTIFY launcherAppsChanged)
+    // What apps posted (basecamp.notifications.post), for any shell to show:
+    // a NotificationCenter. Basecamp's own events are the shell's Activity.
+    Q_PROPERTY(QObject* notifications READ notifications CONSTANT)
+    // Apps whose manifest declares basecamp.notifications.post, for Settings:
+    // [{ name, displayName, icon, enabled }].
+    Q_PROPERTY(QVariantList notificationApps READ notificationApps NOTIFY notificationAppsChanged)
     // Most-recently-closed apps, persisted across restarts.
     Q_PROPERTY(QVariantList recentlyClosedApps READ recentlyClosedApps NOTIFY recentlyClosedAppsChanged)
     Q_PROPERTY(QString currentVisibleApp READ currentVisibleApp NOTIFY currentVisibleAppChanged)
@@ -175,6 +181,9 @@ public:
 
     // Delegations to UIPluginManager.
     QVariantList launcherApps() const;
+    QObject* notifications() const;
+    QVariantList notificationApps() const;
+    Q_INVOKABLE void setNotificationsEnabled(const QString& app, bool enabled);
     QVariantList recentlyClosedApps() const;
     QString      currentVisibleApp() const;
     QStringList  loadingModules() const;
@@ -381,6 +390,7 @@ public slots:
     Q_INVOKABLE void retryStorage();
 
 signals:
+    void notificationAppsChanged();
     void currentActiveSectionIndexChanged();
 
     void launcherAppsChanged();
@@ -612,6 +622,9 @@ private:
     IntentChooserQueue*  m_chooserQueue    = nullptr;
     // Remembered chooser answers and the request history (#612).
     std::unique_ptr<IntentChoices> m_intentChoices;
+    class NotificationCenter* m_notifications = nullptr;
+    int postNotification(const QString& dispatchId, const QVariantMap& params,
+                         const QString& requesterName);
     struct ChooserAsk { QString intent; QString requester; };
     QHash<QString, ChooserAsk> m_chooserAsks;   // on screen or queued, by dispatch
     void requestIntentChooser(const QString& id, const QString& intent,

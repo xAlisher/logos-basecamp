@@ -433,6 +433,9 @@ void MainContainer::resizeEvent(QResizeEvent* event)
     if (m_offlineToast && !m_offlineToast->isHidden()) placeOfflineToast();
     if (m_activityWidget && m_activityWidget->isVisible())
         placeActivity();
+    if (m_notifyPanel && m_notifyPanel->isVisible())
+        placeNotifications();
+    placeToasts();
     if (m_overlayWidget) {
         m_overlayWidget->setGeometry(0, 0, width(), height());
         // Qt re-stacks siblings on resize in some cases; keep the
@@ -552,6 +555,18 @@ bool MainContainer::eventFilter(QObject* watched, QEvent* event)
             const QRect onButton(button->mapToGlobal(QPoint(0, 0)), button->size());
             if (!panel.contains(at) && !onButton.contains(at))
                 setActivityOpen(false);
+        }
+    }
+    // The same for the notifications panel and its bell.
+    if (event->type() == QEvent::MouseButtonPress && m_notifyPanel && m_notifyPanel->isVisible()) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (w && w->window() == window()) {
+            const QPoint at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+            const QRect panel(m_notifyPanel->mapToGlobal(QPoint(0, 0)), m_notifyPanel->size());
+            QWidget* button = m_tabArea->notificationsButton();
+            const QRect onButton(button->mapToGlobal(QPoint(0, 0)), button->size());
+            if (!panel.contains(at) && !onButton.contains(at))
+                setNotificationsOpen(false);
         }
     }
     if (m_tabsLayout && tabsEdgeResize(watched, event))
@@ -922,8 +937,12 @@ int MainContainer::sectionForSystemTab(const QString& key) const
 
 void MainContainer::setupTabsUi()
 {
+    setupNotifications();
     connect(m_tabArea, &TabArea::closeRequested, this, &MainContainer::closeTab);
     connect(m_tabArea, &TabArea::currentKeyChanged, this, [this](const QString& key) {
+        if (m_toastWidget && m_toastWidget->rootObject())
+            m_toastWidget->rootObject()->setProperty("currentApp", key);
+        onNotificationsChanged();   // the tab now shown has been seen
         if (!key.isEmpty() && !key.startsWith(QStringLiteral("sys:")) && !TabArea::isNewTabKey(key))
             m_host->setCurrentVisibleApp(key);
         if (m_shortcutBridge)
@@ -939,6 +958,11 @@ void MainContainer::setupTabsUi()
     auto searchInBar = [this](bool compact) {
         if (compact)
             setActivityOpen(false);
+        if (m_notifyPanel && m_notifyPanel->isVisible())
+            placeNotifications();
+        if (m_toastWidget && m_toastWidget->rootObject())
+            m_toastWidget->rootObject()->setProperty("compact", compact);
+        placeToasts();
         if (m_newTabWidget && m_newTabWidget->rootObject())
             m_newTabWidget->rootObject()->setProperty("searchInBar", compact);
         noteActivitySeen();
@@ -1253,6 +1277,11 @@ bool MainContainer::tabsKey(QKeyEvent* e)
         setActivityOpen(false);
         return true;
     }
+    if ((key == Qt::Key_Escape || key == Qt::Key_Back) && mods == Qt::NoModifier
+        && m_notifyPanel && m_notifyPanel->isVisible()) {
+        setNotificationsOpen(false);
+        return true;
+    }
     // Esc / phone Back at phone width: out of the app switcher, or from home
     // back to the last app. Otherwise the key goes on.
     if ((key == Qt::Key_Escape || key == Qt::Key_Back) && mods == Qt::NoModifier
@@ -1299,6 +1328,7 @@ void MainContainer::setActivityOpen(bool on)
     if (on && m_tabArea->isCompact())
         on = false;
     if (on) {
+        setNotificationsOpen(false);   // one panel at a time
         placeActivity();
         m_activityWidget->show();
         m_activityWidget->raise();
@@ -1335,4 +1365,146 @@ void MainContainer::noteActivitySeen()
     if ((m_activityWidget && m_activityWidget->isVisible()) || onHome)
         m_activityLog->markSeen();
     m_tabArea->setActivityUnread(m_activityLog->unseen() > 0);
+}
+
+// ── Notifications ───────────────────────────────────────────────────────────
+// What apps posted (the bell), as distinct from Activity (Basecamp's own
+// events). The host keeps them (NotificationCenter); the shell only shows them.
+
+void MainContainer::setupNotifications()
+{
+    m_notifications = m_host->backendObject()
+        ? m_host->backendObject()->property("notifications").value<QObject*>()
+        : nullptr;
+    if (!m_notifications || !m_tabArea)
+        return;   // a host without notifications: no bell content, no toasts
+
+    m_notifyPanel = new QQuickWidget(this);
+    m_notifyPanel->setObjectName(QStringLiteral("basecampium.notificationsPanel"));
+    m_notifyPanel->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    m_notifyPanel->setAttribute(Qt::WA_AlwaysStackOnTop);
+    ThemeColours::clearToBackground(m_notifyPanel);
+    m_notifyPanel->rootContext()->setContextProperty("backend", m_host->backendObject());
+    m_notifyPanel->rootContext()->setContextProperty("notifications", m_notifications);
+    ShellDevQml::load(m_notifyPanel,
+        QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NotificationsPanel.qml")),
+        [this](QObject* root) {
+            Logos::ThemeManager::followViewWidth(qobject_cast<QQuickItem*>(root));
+            connect(root, SIGNAL(closeRequested()), this, SLOT(closeNotifications()));
+        });
+    m_notifyPanel->hide();
+
+    // Toasts: a translucent view sized to its content. Never hidden and never
+    // zero tall (a view that doesn't render does no layout, so the next toast
+    // would never get its size); input passes through while it is empty.
+    m_toastWidget = new QQuickWidget(this);
+    m_toastWidget->setObjectName(QStringLiteral("basecampium.toasts"));
+    m_toastWidget->setResizeMode(QQuickWidget::SizeViewToRootObject);
+    m_toastWidget->setAttribute(Qt::WA_AlwaysStackOnTop);
+    m_toastWidget->setAttribute(Qt::WA_TranslucentBackground);
+    m_toastWidget->setClearColor(Qt::transparent);
+    m_toastWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
+    m_toastWidget->rootContext()->setContextProperty("notifications", m_notifications);
+    ShellDevQml::load(m_toastWidget,
+        QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NotificationToasts.qml")),
+        [this](QObject* root) {
+            root->setProperty("compact", m_tabArea->isCompact());
+            root->setProperty("currentApp", m_tabArea->currentKey());
+            connect(root, SIGNAL(heightChanged()), this, SLOT(placeToasts()));
+            connect(root, SIGNAL(widthChanged()), this, SLOT(placeToasts()));
+        });
+    placeToasts();
+
+    connect(m_tabArea, &TabArea::notificationsClicked, this, [this]() {
+        setNotificationsOpen(!m_notifyPanel->isVisible());
+    });
+    connect(m_notifications, SIGNAL(itemsChanged()), this, SLOT(onNotificationsChanged()));
+    // Back in Basecamp: what the current tab's app posted meanwhile is seen now.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState) {
+        onNotificationsChanged();
+    });
+    onNotificationsChanged();
+}
+
+void MainContainer::onNotificationsChanged()
+{
+    if (!m_notifications || !m_tabArea)
+        return;
+    // The app in the current tab, while Basecamp is in front, is being looked
+    // at: its notifications count as read (no dot, no badge). In the
+    // background they stay unread until the person comes back.
+    const QString current = m_tabArea->currentKey();
+    const QStringList unread = m_notifications->property("unreadApps").toStringList();
+    if (QGuiApplication::applicationState() == Qt::ApplicationActive && unread.contains(current)) {
+        QMetaObject::invokeMethod(m_notifications, "markAppRead", Q_ARG(QString, current));
+        return;   // that changed the items: this runs again
+    }
+    m_tabArea->setNotificationCount(m_notifications->property("unreadCount").toInt());
+    m_tabArea->setAttention(unread);
+}
+
+void MainContainer::setNotificationsOpen(bool on)
+{
+    if (!m_notifyPanel)
+        return;
+    if (on) {
+        setActivityOpen(false);   // one panel at a time
+        placeNotifications();
+        m_notifyPanel->show();
+        m_notifyPanel->raise();
+        // Opening the list is looking at everything in it.
+        QMetaObject::invokeMethod(m_notifications, "markAllRead");
+        if (m_overlayWidget && m_overlayWidget->isVisible())
+            m_overlayWidget->raise();
+    } else {
+        m_notifyPanel->hide();
+    }
+    m_tabArea->setNotificationsOpen(on);
+    if (m_toastWidget && m_toastWidget->rootObject())
+        m_toastWidget->rootObject()->setProperty("listOpen", on);
+}
+
+void MainContainer::closeNotifications()
+{
+    setNotificationsOpen(false);
+}
+
+void MainContainer::placeNotifications()
+{
+    if (m_tabArea->isCompact()) {
+        // Phone width: the page above the one bar.
+        const int bottom = height() - TabArea::kBottomBarHeight;
+        m_notifyPanel->setGeometry(0, 0, width(), qMax(0, bottom));
+        return;
+    }
+    // Under the tab bar, on the window's right edge, like Activity.
+    const QWidget* bar = m_tabArea->activityButton()->parentWidget();
+    const int top = bar->mapTo(this, QPoint(0, bar->height())).y();
+    const int w = qMin(400, width());
+    m_notifyPanel->setGeometry(width() - w, top, w, height() - top);
+}
+
+void MainContainer::placeToasts()
+{
+    if (!m_toastWidget || !m_toastWidget->rootObject() || !m_tabArea)
+        return;
+    QObject* root = m_toastWidget->rootObject();
+    root->setProperty("availableWidth", width());
+    const int w = qRound(root->property("width").toReal());
+    const int h = qMax(1, qRound(root->property("height").toReal()));
+    const int gap = ThemeColours::metric("spacing.large");
+    if (m_tabArea->isCompact()) {
+        // Above the one bar, across the window.
+        m_toastWidget->setGeometry((width() - w) / 2, height() - TabArea::kBottomBarHeight - gap - h, w, h);
+    } else {
+        const QWidget* bar = m_tabArea->activityButton()->parentWidget();
+        const int top = bar->mapTo(this, QPoint(0, bar->height())).y() + gap / 2;
+        m_toastWidget->setGeometry(width() - w - gap, top, w, h);
+    }
+    m_toastWidget->setAttribute(Qt::WA_TransparentForMouseEvents,
+                                root->property("count").toInt() == 0);
+    m_toastWidget->show();
+    m_toastWidget->raise();
+    if (m_overlayWidget && m_overlayWidget->isVisible())
+        m_overlayWidget->raise();
 }

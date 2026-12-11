@@ -27,6 +27,12 @@ find_package(Qt6 COMPONENTS Widgets RemoteObjects Quick Qml QuickWidgets QuickCo
 # The session log sink and its YAML configuration (app/utils/LogSink.*,
 # app/utils/LoggingConfig.*). spdlog supplies the rotating file sink — the same
 # one liblogos already logs through, so this adds no second copy to the closure.
+# Desktop notifications (DesktopNotifier.cpp): org.freedesktop.Notifications
+# on Linux. Elsewhere the hand-off is not built yet.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Qt6 COMPONENTS DBus QUIET)
+endif()
+
 find_package(spdlog REQUIRED)
 # Who signed a package: basecamp-installer-common's judge (Trust.h), on which
 # utils/InstallTrust.cpp builds. Its lookalike skeletons are ICU's, the ICU Qt
@@ -333,6 +339,8 @@ set(PROJECT_SOURCES
     ShellHostAdapter.cpp
 
     MainUIBackend.cpp
+    NotificationCenter.cpp
+    DesktopNotifier.cpp
     ShellIntents.cpp
 
     # Deep links: basecamp:// from a browser. LinkUrl.cpp is the parser and is
@@ -434,6 +442,11 @@ endif()
 if(ENABLE_QML_INSPECTOR)
     target_compile_definitions(LogosBasecamp PRIVATE ENABLE_QML_INSPECTOR)
     message(STATUS "QML Inspector enabled")
+endif()
+
+if(TARGET Qt6::DBus)
+    target_link_libraries(LogosBasecamp PRIVATE Qt6::DBus)
+    target_compile_definitions(LogosBasecamp PRIVATE BASECAMP_DBUS_NOTIFY=1)
 endif()
 
 # Link with logos_core, the Qt host runtime, and all Qt modules the UI shell and

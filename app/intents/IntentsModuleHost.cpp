@@ -1,5 +1,7 @@
 #include "IntentsModuleHost.h"
 
+#include "ShellIntents.h"
+
 #include "utils/ManifestFile.h"
 
 #include <QCryptographicHash>
@@ -500,7 +502,12 @@ void IntentsModuleHost::handle(const QJsonObject& item)
         // At once for what ships with Basecamp; otherwise only when the person
         // just clicked in the asking app's screen, which a core module hasn't.
         const QString requester = item.value(QStringLiteral("requester")).toString();
-        const bool atOnce = m_attention == QLatin1String("immediate")
+        // A notification asks nobody anything: no dialog, no move, rate-limited
+        // and switched off per app in Settings. It goes through at once, or an
+        // app could only ever post right after a click in its own screen.
+        const bool serviceIntent = ShellIntents::kServiceIntents.contains(
+            item.value(QStringLiteral("intent")).toString());
+        const bool atOnce = serviceIntent || m_attention == QLatin1String("immediate")
             || (m_attention == QLatin1String("bundled") && m_requesterBundled
                 && m_requesterBundled(requester));
         if (atOnce || takeInput(appOf(requester))) {

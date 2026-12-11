@@ -59,6 +59,10 @@ TestCase {
                   resolveError: "Could not resolve host: example.org" },
                 { url: "https://mirror.example.net/logos-repo.json", displayName: "Logos", enabled: true }
             ],
+            notificationApps: [
+                { name: "radio_ui", displayName: "Radio with a rather long display name", icon: "", enabled: true },
+                { name: "chat_ui", displayName: "Chat", icon: "", enabled: false }
+            ],
             intentRules: [
                 { intent: "wallet.send.with.a.long.intent.name", requester: "chat_ui",
                   requesterLabel: "Chat", provider: "wallet_ui", providerLabel: "Wallet",
@@ -127,7 +131,7 @@ TestCase {
         compare(s.titleItem.text, "Settings")
         compare(s.subtitleItem.text, "Manage modules, apps and dashboards.")
         compare(s.listItem.headerItem.text, "Sections")
-        compare(s.listItem.count, 7)
+        compare(s.listItem.count, 8)
         verify(!shown(search(view)), "the Dashboard has nothing to search")
     }
 
@@ -276,12 +280,12 @@ TestCase {
     function test_show_repositories_opens_its_section() {
         const view = makeView(1200)
         view.showRepositories()
-        compare(sections(view).currentIndex, 5)
+        compare(sections(view).currentIndex, 6)
     }
 
     function test_without_repositories_their_sections_go() {
         const view = makeView(1200, { repositoriesAvailable: false })
-        compare(sections(view).listItem.count, 5)
+        compare(sections(view).listItem.count, 6)
         view.showRepositories()
         compare(sections(view).currentIndex, 0)
     }
@@ -304,12 +308,13 @@ TestCase {
     // ── Every section fits ──
 
     readonly property var sectionNames: ["Dashboard", "Apps Inspector", "Module Inspector", "Appearance",
-                                         "Intents", "Package Repositories", "Trusted Publishers"]
+                                         "Notifications", "Intents", "Package Repositories", "Trusted Publishers"]
 
     // What each section must still show, inside its card.
     readonly property var mustShow: [
         ["dashboard.userDirectory", "dashboard.openUserDirectory"], [], [],
         ["appearance.addButton"],
+        ["notifications.desktopSwitch", "notifications.switch.radio_ui", "notifications.switch.chat_ui"],
         ["intents.tabs", "intents.revokeAll",
          "intents.revoke.wallet.send.with.a.long.intent.name.chat_ui", "intents.revoke.addressbook.pick.*"],
         ["repositories.refreshButton", "repositories.addButton",

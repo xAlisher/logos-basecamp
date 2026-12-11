@@ -69,10 +69,30 @@ are gone there, so they are not ported.
   a switch per app. Why: one place for "what happened", and tiers keep urgency meaningful (the
   badge never counts feed rows). This finishes October #31 ("no bell") without losing what the
   bell was for. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
-- **Search.** A new tab opens with the search focused. Results are rows with Running, Open or
-  Install (#32); Down / Up move through them, Enter opens, Esc goes back (#48); the matched words
-  are marked (#46).
-- **Home widget grid (#49 to #54).** Recent apps, Activity and All apps as cards on a grid:
+- **Search, as an address bar (2026-12-11).** Wider than a phone (600 px and up) the search
+  sits in one row with icon buttons for Applications, Package Manager and Settings, then Edit
+  home (no row of its own any more). Placeholder: "Search apps and your items". Typing opens a
+  dropdown under it, over the page, which is not redrawn: the apps that match first (Running,
+  Open or Install, #32; matched words marked, #46), then a few things apps published (their
+  app's tile and name), at most 8 rows, then "Show all results for '…'", the full results page
+  with type pills and related apps. Up / Down move through the dropdown, Enter opens, Esc
+  closes it and keeps the text (again: clears it), a click outside closes it; on the full page
+  Down moves into its rows (#48). The dropdown never runs past the window's bottom (it scrolls).
+  Keys: **Ctrl+T** opens a New tab with the search focused (the search shortcut); **Ctrl+L**
+  focuses the search on a New tab. Ctrl+K is gone from the tab frame (one shortcut, not two);
+  the sidebar build's welcome page and Settings keep upstream's own Ctrl+K for their searches.
+  At phone width nothing changes: the search is the one bar's and results take the page; Edit
+  home stays on home.
+- **Welcome (2026-12-11).** A "Welcome to Basecamp" card at the top of home, the whole width,
+  in the words of logos.co/basecamp (no live numbers): Run a node (Blockchain), Chat privately
+  (Chat), Browse apps (Applications), each button saying Open for an installed app, Install
+  (the normal install dialog) for one in the catalog, and "Not available", disabled, for one
+  that is neither (G8, G2). It is a home card: its ✕ hides it for this profile, Edit home's
+  "Add Welcome" shows it again; no setting of its own. Saved layouts get it on top once; hidden,
+  it is never added back. It cannot be resized; it can be moved down. On a phone its steps stack
+  with full-width buttons. The search dropdown opens over it. Not built: hiding it on its own
+  once all three steps are done (an option for later).
+- **Home widget grid (#49 to #54).** Welcome, Recent apps, Activity and All apps as cards on a grid:
   columns by width (one below 600 px), Edit home to move (drag or arrows), resize (corner or
   Shift+arrows) and hide them, one layout saved per column count. The Feed, Notifications and
   Activity cards of earlier builds are one Activity card now; saved layouts migrate to it.

@@ -978,7 +978,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     // On home the pill is the search: the page above shows what matches.
     m_pillSearch = new QLineEdit(pill);
     m_pillSearch->setObjectName(QStringLiteral("basecampium.barSearch"));
-    m_pillSearch->setPlaceholderText(tr("Search apps…"));
+    m_pillSearch->setPlaceholderText(tr("Search apps and your items"));
     m_pillSearch->setAccessibleName(tr("Search apps"));
     m_pillSearch->setFrame(false);
     m_pillSearch->setVisible(false);
@@ -1330,6 +1330,15 @@ int TabArea::indexOf(const QString& key) const
         if (m_tabs->tabData(i).toString() == key)
             return i;
     return -1;
+}
+
+TabArea::SearchKey TabArea::searchKey(int key, Qt::KeyboardModifiers mods, bool onNewTab)
+{
+    mods &= Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier;
+    if (mods != Qt::ControlModifier) return SearchKey::None;
+    if (key == Qt::Key_T) return SearchKey::NewTab;
+    if (key == Qt::Key_L && onNewTab) return SearchKey::FocusSearch;
+    return SearchKey::None;
 }
 
 QString TabArea::addNewTab()

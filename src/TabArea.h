@@ -61,6 +61,12 @@ public:
 
     static bool isNewTabKey(const QString& key) { return key.startsWith(QStringLiteral("new:")); }
 
+    // The search keys (docs/experiments/OBJECTS.md "Search"): Ctrl+T opens a
+    // New tab, its search focused (THE search shortcut); Ctrl+L focuses the
+    // search of the New tab shown, and is nothing elsewhere.
+    enum class SearchKey { None, NewTab, FocusSearch };
+    static SearchKey searchKey(int key, Qt::KeyboardModifiers mods, bool onNewTab);
+
     // Moves a tab's content into its own window (drag out, or the tab menu).
     void detachTab(int index, const QPoint& globalPos);
     // Puts a torn-off window's app back as a tab ("Back to tabs").

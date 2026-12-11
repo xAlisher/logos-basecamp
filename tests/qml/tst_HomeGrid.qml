@@ -4,11 +4,13 @@ import QtTest
 import "../../src/Basecamp/Shell/HomeGrid.js" as HomeGrid
 
 // Home's widget grid (#49-#54): columns by width, the first layout, moving,
-// resizing and hiding cards, and what is saved, made safe on reading.
+// resizing and hiding cards, and what is saved, made safe on reading. Welcome
+// (a fixed card on top) has its own tests at the end; the others leave it out.
 TestCase {
     name: "HomeGrid"
 
     function ids(layout) { return layout.blocks.map(b => b.id) }
+    function others() { return HomeGrid.widgetIds().filter(id => id !== "welcome") }
     function block(layout, id) { return HomeGrid.blockFor(layout, id) }
     function noOverlaps(layout) {
         for (let i = 0; i < layout.blocks.length; ++i)
@@ -27,19 +29,19 @@ TestCase {
 
     function test_first_layout_has_every_widget_and_no_overlaps() {
         for (let c = 1; c <= 4; ++c) {
-            const l = HomeGrid.layoutFor({}, c, HomeGrid.widgetIds())
-            compare(ids(l).sort(), HomeGrid.widgetIds().sort())
+            const l = HomeGrid.layoutFor({}, c, others())
+            compare(ids(l).sort(), others().sort())
             verify(noOverlaps(l), "no overlaps at " + c)
             for (const b of l.blocks) verify(b.x + b.w <= c, b.id + " inside " + c + " columns")
         }
         // One column: one card under the other, in order.
-        const one = HomeGrid.layoutFor({}, 1, HomeGrid.widgetIds())
+        const one = HomeGrid.layoutFor({}, 1, others())
         compare(block(one, "recent").y, 0)
         verify(block(one, "activity").y >= 2)
     }
 
     function test_moving_a_card_pushes_the_others_and_keeps_order() {
-        const l = HomeGrid.layoutFor({}, 2, HomeGrid.widgetIds())
+        const l = HomeGrid.layoutFor({}, 2, others())
         const moved = HomeGrid.place(l, "apps", 0, 0)
         compare(block(moved, "apps").y, 0)
         verify(noOverlaps(moved))
@@ -47,7 +49,7 @@ TestCase {
     }
 
     function test_keys_move_and_resize_within_limits() {
-        const l = HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds())
+        const l = HomeGrid.layoutFor({}, 3, others())
         // Activity starts in the right column; left moves it, right does not.
         const f = block(l, "activity")
         compare(f.x + f.w, 3)
@@ -76,15 +78,15 @@ TestCase {
     function test_activity_is_second_and_new_to_a_saved_layout_goes_near_the_top() {
         // A first layout: Activity right after Recent apps, every width.
         for (let c = 1; c <= 4; ++c)
-            compare(ids({ blocks: HomeGrid.readingOrder(HomeGrid.layoutFor({}, c, HomeGrid.widgetIds()).blocks) })[1],
+            compare(ids({ blocks: HomeGrid.readingOrder(HomeGrid.layoutFor({}, c, others()).blocks) })[1],
                     "activity", c + " columns")
         // A layout saved before Activity existed gets it at the top right, or
         // under the first card at one column; nothing overlaps.
-        const before = HomeGrid.widgetIds().filter(id => id !== "activity")
+        const before = others().filter(id => id !== "activity")
         for (let c = 1; c <= 3; ++c) {
             const saved = {}
             saved[String(c)] = HomeGrid.layoutFor({}, c, before)
-            const now = HomeGrid.layoutFor(saved, c, HomeGrid.widgetIds())
+            const now = HomeGrid.layoutFor(saved, c, others())
             const f = block(now, "activity")
             verify(f !== null, "activity added at " + c)
             verify(noOverlaps(now), "no overlaps at " + c)
@@ -97,11 +99,11 @@ TestCase {
     }
 
     function test_hidden_widgets_drop_out_and_come_back_at_the_end() {
-        const shown = HomeGrid.widgetIds().filter(id => id !== "recent")
+        const shown = others().filter(id => id !== "recent")
         const l = HomeGrid.layoutFor({}, 2, shown)
         verify(ids(l).indexOf("recent") < 0)
         const saved = { "2": l }
-        const back = HomeGrid.layoutFor(saved, 2, HomeGrid.widgetIds())
+        const back = HomeGrid.layoutFor(saved, 2, others())
         verify(ids(back).indexOf("recent") >= 0)
         const a = block(back, "recent")
         compare(a.w, HomeGrid.kNewBlock.w)
@@ -109,8 +111,8 @@ TestCase {
     }
 
     function test_a_width_without_a_layout_derives_one_from_the_widest() {
-        const three = HomeGrid.place(HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds()), "apps", 0, 0)
-        const two = HomeGrid.layoutFor({ "3": three }, 2, HomeGrid.widgetIds())
+        const three = HomeGrid.place(HomeGrid.layoutFor({}, 3, others()), "apps", 0, 0)
+        const two = HomeGrid.layoutFor({ "3": three }, 2, others())
         compare(two.columns, 2)
         compare(ids({ blocks: HomeGrid.readingOrder(two.blocks) })[0], "apps")
         verify(noOverlaps(two))
@@ -130,7 +132,7 @@ TestCase {
         const l = HomeGrid.layoutFor({ "2": { columns: 2, blocks: [
             { id: "apps", x: 7, y: -3, w: 9, h: 99 }, { id: "apps", x: 0, y: 0, w: 1, h: 2 },
             { id: "recent", x: 0, y: 0, w: 1, h: 2 }, { id: "nope", x: 0, y: 0, w: 1, h: 2 } ] } },
-            2, HomeGrid.widgetIds())
+            2, others())
         const apps = block(l, "apps")
         verify(apps.x + apps.w <= 2)
         verify(apps.h <= HomeGrid.kMaxRows)
@@ -152,7 +154,7 @@ TestCase {
             { id: "activity", x: 0, y: 4, w: 1, h: 3 },
             { id: "apps", x: 0, y: 7, w: 2, h: 3 } ]))
         compare(s.hidden, [])
-        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).sort(), ["activity", "apps", "recent"])
         compare(block(l, "activity"), { id: "activity", x: 1, y: 0, w: 1, h: 4 }, "keeps the Feed's place")
         verify(noOverlaps(l))
@@ -167,7 +169,7 @@ TestCase {
             { id: "notifications", x: 0, y: 2, w: 1, h: 2 },
             { id: "activity", x: 1, y: 2, w: 1, h: 3 },
             { id: "apps", x: 0, y: 5, w: 2, h: 3 } ]))
-        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).filter(id => id === "activity").length, 1, "never twice")
         compare(block(l, "activity").x, 1)
         compare(block(l, "activity").h, 3)
@@ -190,11 +192,64 @@ TestCase {
         const s = HomeGrid.fromSettings({ version: 1, hidden: "feed",
                                           layouts: { "2": { blocks: [null, 3, { id: "feed" }] }, "3": null } })
         compare(s.hidden, [])
-        const l = HomeGrid.layoutFor(s.layouts, 2, HomeGrid.widgetIds())
+        const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).filter(id => id === "activity").length, 1)
         verify(noOverlaps(l))
         // Saved again, it is version 2 and reads back the same.
         const again = HomeGrid.fromSettings(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf(s.hidden, s.layouts))))
         compare(again, s)
+    }
+
+    // ── Welcome: on top, the whole width, its own height; once ──
+
+    function test_welcome_tops_a_fresh_home() {
+        for (let c = 1; c <= 4; ++c) {
+            const l = HomeGrid.layoutFor({}, c, HomeGrid.widgetIds())
+            compare(block(l, "welcome"), { id: "welcome", x: 0, y: 0, w: c, h: HomeGrid.kWelcomeRows[c] }, c + " columns")
+            compare(ids({ blocks: HomeGrid.readingOrder(l.blocks) }).slice(0, 3), ["welcome", "recent", "activity"])
+            verify(noOverlaps(l), "no overlaps at " + c)
+        }
+    }
+
+    function test_welcome_joins_a_saved_layout_on_top_once() {
+        for (let c = 1; c <= 4; ++c) {
+            const saved = {}
+            saved[String(c)] = HomeGrid.layoutFor({}, c, others())
+            const now = HomeGrid.layoutFor(saved, c, HomeGrid.widgetIds())
+            const w = block(now, "welcome")
+            compare(w, { id: "welcome", x: 0, y: 0, w: c, h: HomeGrid.kWelcomeRows[c] }, c + " columns")
+            verify(noOverlaps(now))
+            // The others keep their places, moved down by Welcome's height.
+            for (const b of saved[String(c)].blocks) {
+                compare(block(now, b.id).x, b.x)
+                compare(block(now, b.id).y, b.y + w.h, b.id + " at " + c)
+            }
+        }
+        // Hidden, it is not shown again: hiding is saved with the layout.
+        const s = HomeGrid.fromSettings(HomeGrid.parse(JSON.stringify(
+            HomeGrid.settingsOf(["welcome"], { "3": HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds()) }))))
+        compare(s.hidden, ["welcome"])
+        const shown = HomeGrid.widgetIds().filter(id => s.hidden.indexOf(id) < 0)
+        const l = HomeGrid.layoutFor(s.layouts, 3, shown)
+        verify(ids(l).indexOf("welcome") < 0)
+        compare(ids({ blocks: HomeGrid.readingOrder(l.blocks) })[0], "recent", "the others close up")
+    }
+
+    function test_welcome_keeps_its_shape() {
+        const saved = { "3": { columns: 3, blocks: [{ id: "recent", x: 0, y: 0, w: 2, h: 2 },
+                                                   { id: "welcome", x: 1, y: 2, w: 1, h: 8 }] } }
+        const l = HomeGrid.layoutFor(saved, 3, ["welcome", "recent"])
+        const w = block(l, "welcome")
+        compare([w.x, w.w, w.h], [0, 3, HomeGrid.kWelcomeRows[3]])
+        verify(noOverlaps(l))
+        const limits = HomeGrid.sizeLimits(w, 3, 380, 12)
+        compare(limits, { minW: 3, maxW: 3, minH: w.h, maxH: w.h })
+        compare(HomeGrid.keyResize(l, "welcome", 1, 1, limits), l)
+        compare(HomeGrid.keyResize(l, "welcome", -1, -1, limits), l)
+        compare(HomeGrid.keyMove(l, "welcome", 1, 0), l)
+        // Moved down, it may sit lower; never off the left edge.
+        const down = HomeGrid.place(l, "welcome", 2, 9)
+        compare(block(down, "welcome").x, 0)
+        verify(noOverlaps(down))
     }
 }

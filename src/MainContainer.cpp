@@ -1296,7 +1296,21 @@ bool MainContainer::tabsKey(QKeyEvent* e)
         return false;
     if (e->isAutoRepeat() && (key == Qt::Key_W || key == Qt::Key_T))
         return true;
-    if (ctrl && key == Qt::Key_T) { m_tabArea->addNewTab(); return true; }
+    switch (TabArea::searchKey(key, mods, TabArea::isNewTabKey(m_tabArea->currentKey()))) {
+    case TabArea::SearchKey::NewTab:
+        m_tabArea->addNewTab();   // newTabShown focuses its search
+        return true;
+    case TabArea::SearchKey::FocusSearch:
+        if (m_tabArea->isCompact()) {
+            m_tabArea->openHome();   // on home: the one bar's search
+        } else if (m_newTabWidget && m_newTabWidget->rootObject()) {
+            m_newTabWidget->setFocus(Qt::ShortcutFocusReason);
+            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
+        }
+        return true;
+    case TabArea::SearchKey::None:
+        break;
+    }
     if (ctrl && key == Qt::Key_W) { closeTab(m_tabArea->currentKey()); return true; }
     if (ctrl && (key == Qt::Key_Tab || key == Qt::Key_PageDown)) { m_tabArea->nextTab(1); return true; }
     if ((ctrlShift && (key == Qt::Key_Backtab || key == Qt::Key_Tab)) || (ctrl && key == Qt::Key_PageUp)) {
@@ -1304,13 +1318,6 @@ bool MainContainer::tabsKey(QKeyEvent* e)
     }
     if (ctrl && key >= Qt::Key_1 && key <= Qt::Key_8) { m_tabArea->goToTab(key - Qt::Key_1); return true; }
     if (ctrl && key == Qt::Key_9) { m_tabArea->goToTab(-1); return true; }
-    if (ctrl && key == Qt::Key_K) {
-        if (TabArea::isNewTabKey(m_tabArea->currentKey()) && m_newTabWidget->rootObject())
-            QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "focusSearch");
-        else
-            m_tabArea->addNewTab();
-        return true;
-    }
     if (ctrl && key == Qt::Key_Comma) { openSystemTab(QStringLiteral("sys:settings")); return true; }
     if (ctrlShift && key == Qt::Key_T) { reopenClosedTab(); return true; }
     return false;

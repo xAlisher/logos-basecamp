@@ -78,6 +78,23 @@ private slots:
                  (QStringList{ "w_ui", "wallet_ui", "wallet_lite", "b_ui" }));
         QCOMPARE(HomeSearch::match(c, QStringLiteral("wallet"), 2).size(), 2);
     }
+
+    // Home's Welcome card asks for one app by name: installed (running or
+    // not) says Open, the catalog's says Install, and an app that is neither
+    // is not found, so the card never offers to open something missing.
+    void findOneAppByNameOnly()
+    {
+        const auto c = HomeSearch::candidates(
+            { installed("chat_ui", "Chat"), installed("blockchain_ui", "Blockchain", true) },
+            { catalog("radio_ui", "Radio"), catalog("chat_ui", "Chat"), catalog("old_ui", "Old", false) });
+        QCOMPARE(HomeSearch::find(c, QStringLiteral("chat_ui"))->state, QStringLiteral("installed"));
+        QCOMPARE(HomeSearch::find(c, QStringLiteral("blockchain_ui"))->state, QStringLiteral("running"));
+        QCOMPARE(HomeSearch::find(c, QStringLiteral("radio_ui"))->state, QStringLiteral("available"));
+        QVERIFY(!HomeSearch::find(c, QStringLiteral("old_ui")));      // not installable here
+        QVERIFY(!HomeSearch::find(c, QStringLiteral("chat")));        // the name, not a word of it
+        QVERIFY(!HomeSearch::find(c, QString()));
+        QVERIFY(!HomeSearch::find({}, QStringLiteral("chat_ui")));
+    }
 };
 
 QTEST_MAIN(TestHomeSearch)

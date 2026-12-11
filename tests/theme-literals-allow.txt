@@ -24,6 +24,7 @@ Shell/OnboardingStepPage.qml: Layout.preferredWidth: 1 # a layout weight that ma
 Shell/OnboardingStepPage.qml: font.pixelSize: 11 # the step rail's labels, as in Alisher's OnboardingProto.qml; no 11 px text token
 Shell/OnboardingStorageStep.qml: font.pixelSize: 18 # the onboarding step title, as in Alisher's OnboardingProto.qml; no 18 px text token
 Shell/OnboardingStorageStep.qml: spacing: 2 # the status line and its detail; no 2 px spacing token
+Shell/WelcomeCard.qml: Layout.preferredWidth: 1 # a layout weight that makes the steps equal, not a size
 Shell/UninstallDialog.qml: Layout.preferredWidth: 24 # the loading spinner, not a control
 Shell/UninstallDialog.qml: Layout.preferredHeight: 24 # the loading spinner, not a control
 Shell/WelcomePage.qml: horizontalPadding: 6 # the ALPHA badge; no 6 px spacing token

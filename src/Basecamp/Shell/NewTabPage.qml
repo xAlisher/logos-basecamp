@@ -6,13 +6,14 @@ import Logos.Theme
 import Logos.Controls
 import Logos.Icons
 import Basecamp.Icons
+import Basecamp.Installer
 
 import "SearchHighlight.js" as Highlight
 import "HomeGrid.js" as HomeGrid
 import "Feed.js" as Feed
 
 // Basecamp's home (the "Basecamp" tab): search, and under it a grid of
-// widgets: Recent apps, Activity and All apps (see Widgets below). Activity
+// widgets: Welcome, Recent apps, Activity and All apps (see Widgets below). Activity
 // is the panel's two tiers, compact: what needs you (unread notifications),
 // then the feed of what apps published, read notifications and Basecamp's own
 // events, newest first (docs/experiments/NOTIFICATIONS.md, OBJECTS.md "Feed").
@@ -21,12 +22,19 @@ import "Feed.js" as Feed
 // At phone width (searchInBar, set by the shell) the one bar at the bottom is
 // the search (barQuery) and the grid has one column.
 //
-// Typing shows the apps that match as rows (basecamp-experiments#32): the
-// installed ones, Running or with Open, and the catalog's with Install
-// (`homeSearch`, src/HomeSearch), the match marked (#46). Down from the search
-// moves into the rows, Up and Down along them, Enter opens one, Up from the
-// first or Esc goes back to the search, and typing on a row types in the
-// search (#48).
+// The search is an address bar (docs/experiments/OBJECTS.md "Search"). Wider
+// than a phone it sits in one row with Applications, Package Manager,
+// Settings and Edit home, and typing opens a dropdown under it, over the
+// page, which stays as it is (SearchSuggestions): the apps that match first
+// (basecamp-experiments#32: installed ones Running or with Open, the
+// catalog's with Install, from `homeSearch`, src/HomeSearch; the match
+// marked, #46), then a few things apps published, then "Show all results",
+// the full results page with type pills and related apps. Up and Down move
+// along the dropdown, Enter opens, Esc closes it and keeps the text, a click
+// outside closes it. On the full page Down moves into the rows, Up and Down
+// along them, Enter opens one, Up from the first or Esc goes back to the
+// search, and typing on a row types in the search (#48). At phone width the
+// search is the one bar's and its results are the full page, as before.
 Rectangle {
     id: root
 
@@ -37,12 +45,15 @@ Rectangle {
 
     function focusSearch() { search.forceActiveFocus() }
     function clearSearch() { search.text = "" }
-    // Esc on home: a focused row goes back to the search, then the text goes.
-    // True when it did something.
+    // Esc on home: a focused row goes back to the search, the dropdown
+    // closes (the text stays), a pill clears, the full page goes, then the
+    // text goes. True when it did something.
     function escapeSearch() {
         if (root.editing) { root.editing = false; root.focusSearch(); return true }
         if (d.rowFocused()) { root.focusSearch(); return true }
+        if (root.dropdownShown) { d.dropdownOpen = false; return true }
         if (root.pill !== "") { root.pill = ""; return true }
+        if (root.showAll) { root.showAll = false; return true }
         if (!root.searchInBar && search.text.length > 0) { search.text = ""; return true }
         return false
     }
@@ -77,15 +88,14 @@ Rectangle {
         return list
     }
 
-    function matches(label) {
-        return root.query.length === 0 || label.toLowerCase().indexOf(root.query) >= 0
-    }
-    // Every app that matches what is typed: installed ones, then the shell's.
-    readonly property var shownApps: apps.map(appTile).concat(systemApps).filter(t => matches(t.label))
+    // Every app: installed ones, then the shell's. Typing does not change
+    // it (the dropdown is over the page).
+    readonly property var shownApps: apps.map(appTile).concat(systemApps)
 
     function openFirst() {
         if (root.query.length > 0) {
-            if (root.results.length > 0) root.activate(root.results[0])
+            const list = root.fullPage ? root.results : root.suggestions
+            if (list.length > 0) root.activate(list[0])
             return
         }
         if (shownApps.length > 0)
@@ -104,18 +114,15 @@ Rectangle {
         const words = Highlight.tokens(label)
         return Highlight.tokens(q).every(t => words.some(w => w.indexOf(t) === 0))
     }
-    // { key, title, icon, fullBleed, glyph, state, repositoryUrl }, best first:
-    // the installed and catalog apps, then Basecamp's own.
     // ── Typed results (shell objects, docs/experiments/OBJECTS.md) ──────
     // What apps published for search (basecamp.objects.publish), ranked by
     // the host (backend.searchObjects). A type pill narrows them to one type
     // and lists the apps that have that type (#36); Esc or the pill again
     // clears it.
     property string pill: ""
-    onQueryChanged: if (query.length === 0) pill = ""
     readonly property var objectCounts: {
         backend.objectsRevision
-        return root.query.length > 0 && backend.objectCounts ? backend.objectCounts(root.typed) : ({})
+        return root.fullPage && backend.objectCounts ? backend.objectCounts(root.typed) : ({})
     }
     readonly property var pills: objectCounts.types || []
     function typeLabel(type) {
@@ -127,45 +134,20 @@ Rectangle {
         const parts = String(type).split(".")
         return parts[parts.length - 1]
     }
-    // The name an app shows, for the tile of what it published.
-    function appTitle(name) {
-        for (const a of root.apps)
-            if (a.name === name) return a.displayName || a.name
-        return name
+    // What an app published as a result row: its app's tile and the app's
+    // name as Basecamp knows it (Feed.sourceOf), never one the object gives.
+    function objectRow(o) {
+        return { key: o.id, title: o.title || "", subtitle: o.subtitle || "",
+                 icon: o.icon || "", fullBleed: o.iconFullBleed === true, glyph: "",
+                 state: "object", repositoryUrl: "", section: "objects",
+                 app: o.app, type: o.type, typeName: root.typeLabel(o.type),
+                 source: Feed.sourceOf(o.app, root.apps).label }
     }
-    function appRow(name, section) {
-        for (const a of root.apps)
-            if (a.name === name)
-                return { key: a.name, title: a.displayName || a.name, subtitle: "", icon: a.iconPath || "",
-                         fullBleed: a.supportsFullBleedIcon === true, glyph: "",
-                         state: (backend.loadingModules || []).indexOf(a.name) >= 0 || a.isLoaded ? "running" : "installed",
-                         repositoryUrl: "", section: section, app: a.name, type: "" }
-        return null
-    }
-
-    // { key, title, subtitle, icon, fullBleed, glyph, state, repositoryUrl,
-    // section, app, type }, in sections: what apps published ("objects"),
-    // then apps that match ("apps"), or with a pill the apps with that type
-    // ("related"). `state` is running / installed / available, or "object".
-    readonly property var results: {
-        root.appsRevision
-        backend.objectsRevision
-        if (root.query.length === 0) return []
-        const objects = backend.searchObjects
-            ? backend.searchObjects(root.typed, root.pill ? { types: [root.pill] } : {}, root.pill ? 30 : 6) : []
-        const out = objects.map(o => ({ key: o.id, title: o.title || "", subtitle: o.subtitle || "",
-                                        icon: o.icon || "", fullBleed: o.iconFullBleed === true, glyph: "",
-                                        state: "object", repositoryUrl: "", section: "objects",
-                                        app: o.app, type: o.type, appTitle: root.appTitle(o.app) }))
-        if (root.pill) {
-            for (const r of (backend.appsWithType ? backend.appsWithType(root.pill) : [])) {
-                const row = root.appRow(r.app, "related")
-                if (row) out.push(row)
-            }
-            return out
-        }
+    // The apps that match: installed and catalog ones, then Basecamp's own.
+    function appRows(max) {
+        const out = []
         const found = typeof homeSearch !== "undefined" && homeSearch
-            ? homeSearch.findApps(root.typed, 8) : []
+            ? homeSearch.findApps(root.typed, max) : []
         for (const a of found)
             out.push({ key: a.name, title: a.title, subtitle: "", icon: a.icon, fullBleed: a.fullBleed,
                        glyph: "", state: a.state, repositoryUrl: a.repositoryUrl || "", section: "apps",
@@ -177,12 +159,57 @@ Rectangle {
                            app: "", type: "" })
         return out
     }
+    function appRow(name, section) {
+        for (const a of root.apps)
+            if (a.name === name)
+                return { key: a.name, title: a.displayName || a.name, subtitle: "", icon: a.iconPath || "",
+                         fullBleed: a.supportsFullBleedIcon === true, glyph: "",
+                         state: (backend.loadingModules || []).indexOf(a.name) >= 0 || a.isLoaded ? "running" : "installed",
+                         repositoryUrl: "", section: section, app: a.name, type: "" }
+        return null
+    }
+
+    // The full results page (Show all; a phone's search): { key, title,
+    // subtitle, icon, fullBleed, glyph, state, repositoryUrl, section, app,
+    // type, typeName, source }, in sections: what apps published
+    // ("objects"), then apps that match ("apps"), or with a pill the apps
+    // with that type ("related"). `state` is running / installed / available,
+    // or "object".
+    readonly property var results: {
+        root.appsRevision
+        backend.objectsRevision
+        if (!root.fullPage) return []
+        const objects = backend.searchObjects
+            ? backend.searchObjects(root.typed, root.pill ? { types: [root.pill] } : {}, root.pill ? 30 : 6) : []
+        const out = objects.map(root.objectRow)
+        if (root.pill) {
+            for (const r of (backend.appsWithType ? backend.appsWithType(root.pill) : [])) {
+                const row = root.appRow(r.app, "related")
+                if (row) out.push(row)
+            }
+            return out
+        }
+        return out.concat(root.appRows(8))
+    }
+    // The dropdown: at most kSuggestions rows, apps first (at most five),
+    // then what apps published.
+    readonly property int kSuggestions: 8
+    readonly property var suggestions: {
+        root.appsRevision
+        backend.objectsRevision
+        if (root.query.length === 0 || root.searchInBar || root.showAll) return []
+        const apps = root.appRows(5).slice(0, 5)
+        const objects = backend.searchObjects
+            ? backend.searchObjects(root.typed, {}, root.kSuggestions - apps.length) : []
+        return apps.concat(objects.map(root.objectRow)).slice(0, root.kSuggestions)
+    }
     function sectionTitle(section) {
         return section === "objects" ? (root.pill ? root.typeLabel(root.pill) : qsTr("In your apps"))
              : section === "related" ? qsTr("Apps with %1").arg(root.typeLabel(root.pill).toLowerCase())
              : qsTr("Apps")
     }
     function activate(r) {
+        d.dropdownOpen = false
         if (r.state === "object")
             root.launchApp(r.app)          // its app; the object itself needs a host hook (OBJECTS.md)
         else if (r.state === "available")
@@ -191,8 +218,46 @@ Rectangle {
             root.open({ key: r.key })
     }
 
+    // Show all: the full results page for what is typed, until the text goes
+    // or Esc. A phone's search is always the full page.
+    property bool showAll: false
+    readonly property bool fullPage: query.length > 0 && (searchInBar || showAll)
+    readonly property bool dropdownShown: d.dropdownOpen && !searchInBar && !showAll && query.length > 0
+    onQueryChanged: {
+        if (query.length === 0) { pill = ""; showAll = false; d.dropdownOpen = false }
+        else root.askCatalog()
+    }
+    // The catalog is fetched the first time something needs it (as upstream's
+    // welcome page does): a search, or Welcome's Install buttons.
+    property bool catalogAsked: false
+    function askCatalog() {
+        if (root.catalogAsked || !backend.requestCatalog) return
+        root.catalogAsked = true
+        backend.requestCatalog()
+    }
+    function openShowAll() {
+        d.dropdownOpen = false
+        root.showAll = true
+        root.focusSearch()
+    }
+
     QtObject {
         id: d
+        // The dropdown: open while typing, `current` its highlighted row
+        // (suggestions.length is "Show all").
+        property bool dropdownOpen: false
+        property int current: 0
+        function moveCurrent(step) {
+            const last = root.suggestions.length > 0 ? root.suggestions.length : 0
+            d.current = Math.max(0, Math.min(last, d.current + step))
+        }
+        function enterCurrent() {
+            if (d.current >= root.suggestions.length) {
+                if (root.suggestions.length > 0) root.openShowAll()
+            } else {
+                root.activate(root.suggestions[d.current])
+            }
+        }
         function rowFocused() {
             const w = root.Window.window
             const f = w ? w.activeFocusItem : null
@@ -202,7 +267,7 @@ Rectangle {
         }
         function focusRow(i) {
             const item = resultsRepeater.itemAt(i)
-            const row = item ? item.children[1] : null
+            const row = item ? item.row : null
             if (!row) return false
             row.forceActiveFocus(Qt.TabFocusReason)
             // Keep it in view.
@@ -291,7 +356,7 @@ Rectangle {
     }
     readonly property var needsYou: Feed.needsYou(root.notificationItems)
     readonly property var hostRows: Feed.hostRows(root.activity)
-    readonly property bool feedShown: root.looking && root.query.length === 0 && !root.activityHidden
+    readonly property bool feedShown: root.looking && !root.fullPage && !root.activityHidden
     function noteFeedSeen() {
         if (root.feedShown)
             root.feedNew = Feed.visit(root.feedNew, root.feed.rows, refs => backend.markObjectsSeen(refs))
@@ -311,7 +376,8 @@ Rectangle {
     property string focusWidget: ""
 
     function widgetTitle(id) {
-        return id === "recent" ? qsTr("Recent apps")
+        return id === "welcome" ? qsTr("Welcome")
+             : id === "recent" ? qsTr("Recent apps")
              : id === "apps" ? qsTr("All apps")
              : id === "activity" ? qsTr("Activity") : id
     }
@@ -365,41 +431,123 @@ Rectangle {
         return out.slice(0, 6).concat(systemApps)
     }
 
+    // A press outside the search and its dropdown closes the dropdown and
+    // goes on to what is under it.
+    MouseArea {
+        anchors.fill: parent
+        z: 1
+        enabled: root.dropdownShown
+        onPressed: mouse => {
+            if (!searchRow.contains(mapToItem(searchRow, mouse.x, mouse.y))
+                && !suggestionsBox.contains(mapToItem(suggestionsBox, mouse.x, mouse.y)))
+                d.dropdownOpen = false
+            mouse.accepted = false
+        }
+    }
+
     ColumnLayout {
         id: mainColumn
         anchors.top: parent.top
-        anchors.topMargin: root.searchInBar ? Theme.spacing.large
-                                            : Math.max(Theme.size.controlSmall, parent.height * 0.08)
+        anchors.topMargin: Theme.spacing.large
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.searchInBar ? 0 : Theme.spacing.xlarge
         anchors.horizontalCenter: parent.horizontalCenter
         // The page margin for this width (16 on a phone).
         width: Math.min(parent.width - Theme.pageMargin(parent.width) * 2, 1360)
-        spacing: Theme.spacing.xlarge
+        spacing: Theme.spacing.large
 
-        LogosSearchBar {
-            id: search
-            objectName: "newTab.search"
+        // The address bar row: the search, then Basecamp's own apps and
+        // Edit home. Over the page (z), so its dropdown is too.
+        RowLayout {
+            id: searchRow
+            objectName: "newTab.searchRow"
             visible: !root.searchInBar
-            focus: !root.searchInBar
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 640
-            // Never wider than the window's content area (a phone is narrower
-            // than four tiles).
-            Layout.maximumWidth: root.width - Theme.pageMargin(root.width) * 2
-            // As the welcome page's search field (WelcomePage.qml searchFieldHeight).
-            Layout.preferredHeight: 54
-            Layout.maximumHeight: 54
-            placeholderText: qsTr("Search apps…")
-            shortcutHint: "Ctrl+K"
-            onSubmitted: root.openFirst()
-            Keys.onReturnPressed: root.openFirst()
-            Keys.onEnterPressed: root.openFirst()
-            Keys.onDownPressed: event => { event.accepted = d.focusRow(0) }
-            Keys.onEscapePressed: event => { event.accepted = root.escapeSearch() }
+            Layout.fillWidth: true
+            z: 2
+            spacing: Theme.spacing.small
+
+            LogosSearchBar {
+                id: search
+                objectName: "newTab.search"
+                focus: !root.searchInBar
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search apps and your items")
+                onSubmitted: {
+                    if (root.dropdownShown) d.enterCurrent()
+                    else root.openFirst()
+                }
+                Keys.onDownPressed: event => {
+                    if (root.fullPage) { event.accepted = d.focusRow(0); return }
+                    if (root.dropdownShown) d.moveCurrent(1)
+                    else if (root.query.length > 0) { d.current = 0; d.dropdownOpen = true }
+                    event.accepted = root.query.length > 0
+                }
+                Keys.onUpPressed: event => {
+                    event.accepted = root.dropdownShown
+                    if (root.dropdownShown) d.moveCurrent(-1)
+                }
+                Keys.onEscapePressed: event => { event.accepted = root.escapeSearch() }
+
+                // Typing opens the dropdown at its first row.
+                Connections {
+                    target: search.textInput
+                    function onTextEdited() {
+                        d.current = 0
+                        d.dropdownOpen = search.text.trim().length > 0
+                    }
+                    function onActiveFocusChanged() {
+                        if (!search.textInput.activeFocus) d.dropdownOpen = false
+                    }
+                }
+
+                SearchSuggestions {
+                    id: suggestionsBox
+                    objectName: "newTab.suggestions"
+                    visible: root.dropdownShown
+                    anchors.top: parent.bottom
+                    anchors.topMargin: Theme.spacing.tiny
+                    width: parent.width
+                    height: implicitHeight
+                    // Never past the window's bottom.
+                    maxHeight: Math.max(Theme.size.touchTarget * 2,
+                                        root.height - search.mapToItem(root, 0, search.height).y
+                                        - Theme.spacing.tiny - Theme.spacing.large)
+                    rows: root.suggestions
+                    typed: root.typed
+                    current: d.current
+                    onActivated: row => root.activate(row)
+                    onShowAllRequested: root.openShowAll()
+                }
+            }
+
+            Repeater {
+                model: root.systemApps
+                delegate: LogosIconButton {
+                    id: sysButton
+                    required property var modelData
+                    objectName: "newTab.bar." + modelData.key.slice(4)
+                    iconSource: modelData.glyph
+                    iconColor: Theme.palette.text
+                    size: Theme.size.touchTarget
+                    flat: true
+                    Accessible.name: modelData.label
+                    onClicked: root.open(modelData)
+                    LogosToolTip {
+                        text: sysButton.modelData.label
+                        placement: LogosToolTip.Bottom
+                        visible: sysButton.hovered
+                    }
+                }
+            }
+
+            LogosButton {
+                objectName: "newTab.edit"
+                text: root.editing ? qsTr("Done") : qsTr("Edit home")
+                onClicked: root.editing = !root.editing
+            }
         }
 
-        // The widgets, or the results, scroll under the search.
+        // The widgets, or the full results page, scroll under the search.
         Flickable {
             id: scroller
             objectName: "newTab.scroll"
@@ -415,11 +563,11 @@ Rectangle {
             width: scroller.width
             spacing: Theme.spacing.large
 
-            // With a query: one row per app that matches.
+            // The full results page: one row per result.
             Column {
                 id: resultsColumn
                 objectName: "newTab.results"
-                visible: root.query.length > 0 && root.results.length > 0
+                visible: root.fullPage && root.results.length > 0
                 width: Math.min(body.width, 640)
                 x: (body.width - width) / 2
                 spacing: Theme.spacing.tiny
@@ -451,6 +599,7 @@ Rectangle {
                         required property int index
                         readonly property bool first: index === 0
                             || root.results[index - 1].section !== modelData.section
+                        readonly property Item row: resultRow
                         width: resultsColumn.width
                         SectionLabel {
                             visible: resultItem.first
@@ -459,10 +608,24 @@ Rectangle {
                             text: root.sectionTitle(resultItem.modelData.section)
                         }
                         ResultRow {
+                            id: resultRow
                             objectName: "newTab.result." + resultItem.modelData.key
                             width: resultsColumn.width
                             result: resultItem.modelData
-                            rowIndex: resultItem.index
+                            typed: root.typed
+                            onActivated: root.activate(resultItem.modelData)
+                            Keys.onUpPressed: { if (!d.focusRow(resultItem.index - 1)) root.focusSearch() }
+                            Keys.onDownPressed: d.focusRow(resultItem.index + 1)
+                            Keys.onEscapePressed: root.focusSearch()
+                            // Typing on a row types in the search.
+                            Keys.onPressed: event => {
+                                if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
+                                    && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                                    search.text += event.text
+                                    root.focusSearch()
+                                    event.accepted = true
+                                }
+                            }
                         }
                     }
                 }
@@ -470,9 +633,10 @@ Rectangle {
 
             LogosText {
                 objectName: "newTab.noMatch"
-                visible: root.query.length > 0 && root.results.length === 0
+                visible: root.fullPage && root.results.length === 0
                 width: body.width
                 horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
                 text: qsTr("Nothing matches “%1”.").arg(root.typed)
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
@@ -480,17 +644,19 @@ Rectangle {
             }
 
             // ── Widgets (#49-#54) ───────────────────────────────────────
-            // Edit home: Done, and a chip per hidden widget to show it again.
+            // Edit home's chips to show a hidden widget again; at phone
+            // width Edit home itself, which has no search row.
             Flow {
                 id: editBar
                 objectName: "newTab.editBar"
-                visible: root.query.length === 0
+                visible: !root.fullPage && (root.searchInBar || (root.editing && root.hiddenWidgets.length > 0))
                 width: body.width
                 spacing: Theme.spacing.small
                 layoutDirection: Qt.RightToLeft
 
                 LogosButton {
-                    objectName: "newTab.edit"
+                    objectName: "newTab.edit.phone"
+                    visible: root.searchInBar
                     text: root.editing ? qsTr("Done") : qsTr("Edit home")
                     onClicked: root.editing = !root.editing
                 }
@@ -508,7 +674,7 @@ Rectangle {
             Item {
                 id: gridArea
                 objectName: "newTab.widgets"
-                visible: root.query.length === 0
+                visible: !root.fullPage
                 width: body.width
                 height: Math.max(0, HomeGrid.rowsOf(root.layout) * root.pitchY - root.gap)
                     + (dragging.id !== "" ? root.pitchY * 2 : 0)
@@ -535,119 +701,6 @@ Rectangle {
                 }
             }
         }
-        }
-    }
-
-    // One app that matches: icon, its name with the match marked, and what it
-    // offers: Running (it is open), Open, or Install (from the catalog). The
-    // whole row does the same as its button. A keyboard stop (#48).
-    component ResultRow: AbstractButton {
-        id: row
-
-        required property var result
-        required property int rowIndex
-        readonly property string state: result.state
-        readonly property bool running: state === "running"
-        readonly property bool available: state === "available"
-        readonly property bool object: state === "object"
-
-        implicitHeight: Math.max(Theme.size.controlLarge + Theme.spacing.small * 2,
-                                 Theme.touch ? Theme.size.touchTarget : 0)
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.name: row.result.title + ", " + stateLabel.text
-        onClicked: root.activate(row.result)
-
-        Keys.onReturnPressed: root.activate(row.result)
-        Keys.onEnterPressed: root.activate(row.result)
-        Keys.onUpPressed: { if (!d.focusRow(row.rowIndex - 1)) root.focusSearch() }
-        Keys.onDownPressed: d.focusRow(row.rowIndex + 1)
-        Keys.onEscapePressed: root.focusSearch()
-        // Typing on a row types in the search.
-        Keys.onPressed: event => {
-            if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
-                && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
-                search.text += event.text
-                root.focusSearch()
-                event.accepted = true
-            }
-        }
-
-        background: Rectangle {
-            radius: Theme.spacing.radiusLarge
-            color: row.pressed ? Theme.palette.backgroundTertiary
-                 : row.hovered || row.activeFocus ? Theme.palette.backgroundSecondary : "transparent"
-            border.width: row.activeFocus ? Theme.size.focusWidth : 0
-            border.color: Theme.palette.primary
-        }
-
-        contentItem: RowLayout {
-            spacing: Theme.spacing.medium
-            Item {
-                Layout.leftMargin: Theme.spacing.small
-                implicitWidth: Theme.size.controlLarge
-                implicitHeight: Theme.size.controlLarge
-                Rectangle {
-                    anchors.fill: parent
-                    visible: row.result.glyph !== ""
-                    radius: Theme.spacing.radiusMedium
-                    color: Theme.palette.surfaceRaised
-                    LogosIcon {
-                        anchors.centerIn: parent
-                        width: Theme.size.iconMedium
-                        height: Theme.size.iconMedium
-                        source: row.result.glyph
-                        color: Theme.palette.text
-                    }
-                }
-                LogosTile {
-                    anchors.centerIn: parent
-                    visible: row.result.glyph === ""
-                    // What an app published carries its app's tile.
-                    label: row.result.appTitle || row.result.title
-                    source: row.result.icon || ""
-                    fallbackColor: Theme.palette.surfaceRaised
-                    insetArtwork: !row.result.fullBleed
-                    interactive: false
-                    tileSize: Theme.size.controlLarge
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                LogosText {
-                    Layout.fillWidth: true
-                    textFormat: Text.StyledText
-                    text: Highlight.mark(row.result.title, root.typed, String(Theme.palette.primary))
-                    font.pixelSize: Theme.typography.primaryText
-                    elide: Text.ElideRight
-                }
-                LogosText {
-                    Layout.fillWidth: true
-                    visible: row.result.subtitle !== ""
-                    textFormat: Text.StyledText
-                    text: Highlight.mark(row.result.subtitle, root.typed, String(Theme.palette.primary))
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    elide: Text.ElideRight
-                }
-            }
-            LogosText {
-                id: stateLabel
-                visible: row.running || row.object
-                Layout.rightMargin: Theme.spacing.small
-                text: row.object ? root.typeLabel(row.result.type)
-                    : row.running ? qsTr("Running") : row.available ? qsTr("Install") : qsTr("Open")
-                color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
-            }
-            LogosButton {
-                visible: !row.running && !row.object
-                Layout.rightMargin: Theme.spacing.small
-                focusPolicy: Qt.NoFocus
-                text: stateLabel.text
-                onClicked: root.activate(row.result)
-            }
         }
     }
 
@@ -712,7 +765,8 @@ Rectangle {
             anchors.margins: Theme.spacing.medium
             enabled: !root.editing
             clip: true
-            sourceComponent: card.wid === "recent" ? recentWidget
+            sourceComponent: card.wid === "welcome" ? welcomeWidget
+                           : card.wid === "recent" ? recentWidget
                            : card.wid === "apps" ? appsWidget
                            : card.wid === "activity" ? activityWidget : null
         }
@@ -768,9 +822,11 @@ Rectangle {
                 Accessible.name: qsTr("Hide %1").arg(root.widgetTitle(card.wid))
                 onClicked: root.hideWidget(card.wid)
             }
-            // The corner that resizes the card: a touch target, a grip drawn in it.
+            // The corner that resizes the card: a touch target, a grip drawn
+            // in it. None on a card of fixed size (Welcome).
             Item {
                 objectName: "newTab.resize." + card.wid
+                visible: card.limits.minW !== card.limits.maxW || card.limits.minH !== card.limits.maxH
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 width: Theme.size.touchTarget
@@ -779,13 +835,17 @@ Rectangle {
                 Accessible.name: qsTr("Resize %1").arg(root.widgetTitle(card.wid))
                 // A corner bracket in the card's corner.
                 Rectangle {
-                    x: parent.width - 18; y: parent.height - 8
-                    width: 12; height: Theme.size.focusWidth
+                    x: parent.width - Theme.spacing.small - Theme.spacing.medium
+                    y: parent.height - Theme.spacing.small
+                    width: Theme.spacing.medium
+                    height: Theme.size.focusWidth
                     color: Theme.palette.textSecondary
                 }
                 Rectangle {
-                    x: parent.width - 8; y: parent.height - 18
-                    width: Theme.size.focusWidth; height: 12
+                    x: parent.width - Theme.spacing.small
+                    y: parent.height - Theme.spacing.small - Theme.spacing.medium
+                    width: Theme.size.focusWidth
+                    height: Theme.spacing.medium + Theme.size.focusWidth
                     color: Theme.palette.textSecondary
                 }
                 HoverHandler { cursorShape: Qt.SizeFDiagCursor }
@@ -812,6 +872,44 @@ Rectangle {
         }
     }
 
+    // Welcome (docs/experiments/MOBILE.md "Welcome"): three first steps, each
+    // saying Open or Install from what is really installed (homeSearch.app),
+    // "checking" until the catalog has answered, then "unavailable" for an app
+    // it does not have.
+    readonly property var welcomeSteps: {
+        root.appsRevision
+        const checking = !root.catalogAsked || backend.appsLoading === true
+        const step = (id, title, text, app, fallbackTitle) => {
+            const a = typeof homeSearch !== "undefined" && homeSearch ? homeSearch.app(app) : ({})
+            const action = a.state === "running" || a.state === "installed" ? "open"
+                         : a.state === "available" ? "install" : checking ? "checking" : "unavailable"
+            return { id: id, title: title, text: text, app: app, appTitle: a.title || fallbackTitle,
+                     repositoryUrl: a.repositoryUrl || "", action: action }
+        }
+        return [
+            step("node", qsTr("Run a node"), qsTr("Get your first test tokens by running a node."),
+                 "blockchain_ui", qsTr("Blockchain")),
+            step("chat", qsTr("Chat privately"), qsTr("Encrypted one-to-one chat, peer to peer."),
+                 "chat_ui", qsTr("Chat")),
+            { id: "apps", title: qsTr("Browse apps"), text: qsTr("Install apps from the catalog."),
+              app: "sys:applications", appTitle: qsTr("Applications"), repositoryUrl: "", action: "open" }
+        ]
+    }
+    function welcomeStep(step) {
+        if (step.action === "install") root.installApp(step.app, step.repositoryUrl)
+        else if (step.action === "open") root.open({ key: step.app })
+    }
+    Component {
+        id: welcomeWidget
+        WelcomeCard {
+            objectName: "newTab.welcome"
+            steps: root.welcomeSteps
+            stacked: root.columns === 1
+            Component.onCompleted: root.askCatalog()
+            onStepActivated: step => root.welcomeStep(step)
+            onDismissed: root.hideWidget("welcome")
+        }
+    }
     Component {
         id: recentWidget
         Column {

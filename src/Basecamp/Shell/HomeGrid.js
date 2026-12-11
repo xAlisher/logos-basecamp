@@ -5,8 +5,8 @@
 // layout, so they are tested outside the page (tests/qml/tst_HomeGrid.qml).
 // NewTabPage.qml holds the state and saves it; nothing here touches QML.
 //
-// A widget is one of home's cards (widgets()): Recent apps, Activity, All
-// apps. Each is an id; what it draws is the page's. Activity took the place
+// A widget is one of home's cards (widgets()): Welcome, Recent apps,
+// Activity, All apps. Each is an id; what it draws is the page's. Activity took the place
 // of three cards (Feed, Notifications and the old Activity) in settings
 // version 2; fromSettings migrates a version 1 save (migrateV1).
 
@@ -23,8 +23,12 @@ function arr(v) {
 
 // Home's widgets in their first order, with the block each starts as.
 // `lead`: a widget that, new to a saved layout, goes near the top rather
-// than at the end (Activity, home's main content).
+// than at the end (Activity, home's main content). `top`: one that, new to a
+// saved layout, goes above everything, the whole width, the height
+// fixedBlock gives it (Welcome: every saved layout gets it once; hidden, it
+// stays hidden).
 var kWidgets = [
+    { id: "welcome",  w: 4, h: 2, top: true },
     { id: "recent",   w: 2, h: 2 },
     { id: "activity", w: 1, h: 4, lead: true },
     { id: "apps",     w: 2, h: 3 }
@@ -37,6 +41,17 @@ var kMinRows = 2
 var kMaxColumns = 4
 // A widget shown since the layout was saved.
 var kNewBlock = { w: 1, h: 3 }
+
+// Welcome's rows for a grid of `columns`: its steps sit side by side from
+// two columns on and stack (full-width buttons) on one.
+var kWelcomeRows = { 1: 5, 2: 3, 3: 2, 4: 2 }
+
+// The block a widget always has on `columns` ({ x, w, h }), or null when it
+// is free to move and resize: Welcome spans the grid at its own height.
+function fixedBlock(id, columns) {
+    if (id !== "welcome") return null
+    return { x: 0, w: columns, h: kWelcomeRows[columns] || kWelcomeRows[kMaxColumns] }
+}
 
 // Columns for a grid `width` px wide: under 600 one, then one more every
 // 400 px, at most four.
@@ -248,9 +263,20 @@ function cleanLayout(layout, columns, ids) {
 // The layout home shows at `columns` for the widgets `ids`: the one saved for
 // it, else one derived from the widest saved (fitTo), else the first one.
 // `saved` maps a column count to a layout. Widgets shown since get a
-// kNewBlock at the end; hidden ones drop out.
+// kNewBlock at the end (a lead one near the top, a top one above all);
+// hidden ones drop out. A fixed widget (fixedBlock) keeps its shape.
 function layoutFor(saved, columns, ids) {
-    saved = saved || {}
+    var out = savedOrDefault(saved || {}, columns, ids)
+    for (var i = 0; i < out.blocks.length; ++i) {
+        var b = out.blocks[i]
+        var fixed = fixedBlock(b.id, columns)
+        if (fixed && (b.x !== fixed.x || b.w !== fixed.w || b.h !== fixed.h))
+            out = settle(out, b.id, fixed)
+    }
+    return out
+}
+
+function savedOrDefault(saved, columns, ids) {
     var base = cleanLayout(saved[columns], columns, ids)
     if (!base) {
         var widest = 0
@@ -263,13 +289,30 @@ function layoutFor(saved, columns, ids) {
     }
     var has = base.blocks.map(function (b) { return b.id })
     var missing = ids.filter(function (id) { return has.indexOf(id) < 0 })
-    var added = missing.filter(function (id) { return !isLead(id) })
+    var added = missing.filter(function (id) { return !isLead(id) && !isTop(id) })
         .map(function (id) { return { id: id, x: 0, y: 0, w: kNewBlock.w, h: kNewBlock.h } })
     var out = added.length === 0 ? base
         : compact({ columns: columns, blocks: base.blocks.concat(flow(added, columns, base.blocks)) })
     var leads = missing.filter(isLead)
     for (var i = 0; i < leads.length; ++i) out = addLead(out, leads[i])
+    var tops = missing.filter(isTop)
+    for (var t = 0; t < tops.length; ++t) out = addTop(out, tops[t])
     return out
+}
+
+function isTop(id) {
+    for (var i = 0; i < kWidgets.length; ++i)
+        if (kWidgets[i].id === id) return kWidgets[i].top === true
+    return false
+}
+
+// `id` (a top widget) added above every card, the whole width; the cards
+// move down (settle).
+function addTop(layout, id) {
+    var f = fixedBlock(id, layout.columns) || { x: 0, w: layout.columns, h: kMinRows }
+    var withIt = { columns: layout.columns,
+                   blocks: layout.blocks.concat([{ id: id, x: 0, y: kMaxY, w: f.w, h: f.h }]) }
+    return settle(withIt, id, { x: 0, y: 0, w: f.w, h: f.h })
 }
 
 function isLead(id) {
@@ -341,11 +384,14 @@ function autoScrollStep(y, height, maxStep) {
 var kMaxRows = 8
 var kMinCardWidth = 280
 
-// What a card's handles allow, in cells: { minW, maxW, minH, maxH }. Width
+// What a card's handles allow, in cells: { minW, maxW, minH, maxH }; a
+// fixed widget (fixedBlock) only its own size. Width
 // from the narrowest that is kMinCardWidth px wide (or the card's own width
 // when it is narrower already) to the grid's right edge; height kMinRows to
 // kMaxRows.
 function sizeLimits(block, columns, columnWidth, gap) {
+    var fixed = fixedBlock(block.id, columns)
+    if (fixed) return { minW: fixed.w, maxW: fixed.w, minH: fixed.h, maxH: fixed.h }
     var need = Math.max(1, Math.ceil((kMinCardWidth + gap) / (columnWidth + gap)))
     var maxW = Math.max(1, columns - block.x)
     return {

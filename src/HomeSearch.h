@@ -42,6 +42,9 @@ public:
 
     // [{ name, title, icon, fullBleed, state, repositoryUrl }], best first, at most `max`.
     Q_INVOKABLE QVariantList findApps(const QString& query, int max = 8) const;
+    // One app by module name, in findApps' shape, or {} when it is neither
+    // installed nor in the catalog (home's Welcome card: Open or Install).
+    Q_INVOKABLE QVariantMap app(const QString& name) const;
 
     // Pure parts.
     static QStringList tokens(const QString& text);
@@ -50,6 +53,8 @@ public:
     // repositoryUrl }.
     static QList<Candidate> candidates(const QVariantList& installed, const QVariantList& catalog);
     static QList<Candidate> match(const QList<Candidate>& candidates, const QString& query, int max);
+    // The candidate named `name`, or null.
+    static const Candidate* find(const QList<Candidate>& candidates, const QString& name);
 
 signals:
     // What findApps would answer changed (installs, runs, the catalog).
@@ -57,6 +62,8 @@ signals:
 
 private:
     QVariantList catalogRows() const;
+    QList<Candidate> current() const;
+    static QVariantMap toMap(const Candidate& c);
 
     QPointer<QObject> m_backend;
 };

@@ -12,6 +12,20 @@ Ada show first ("In your apps"), with a pill per type and how many; then the app
 Picking a pill narrows to that type and lists the apps that have it ("Apps with transactions",
 #36). Enter or a click opens the app that published it.
 
+## Search
+
+Home's search is an address bar (2026-12-11). Wider than a phone, typing opens a dropdown
+under the bar and over the page (the page stays as it is): the apps that match first, at most
+five, then what apps published, at most 8 rows in all, then "Show all results for '…'", which
+opens the full results page described above (objects first, pills, related apps). Each
+published row shows its app's tile and the app's name as Basecamp knows it (`Feed.sourceOf`,
+the same name the feed shows), never a name the object gives itself (🛡️ G1). Keys: Up / Down
+along the dropdown, Enter opens, Esc closes it and keeps the text; Ctrl+T opens a New tab with
+the bar focused, Ctrl+L focuses it on a New tab. At phone width the bar's search keeps the
+full results page. Code: `NewTabPage.qml` (state, keys), `SearchSuggestions.qml` (the
+dropdown), `ResultRow.qml` (one row, both places); tests `tst_NewTabPage`, `tab_area_test`
+(the keys).
+
 ## Contract (🛡️ G7)
 
 Two `basecamp.*` intents, provided by the shell, serviced in C++ (`app/ObjectStore`), with no
@@ -125,11 +139,11 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 |---|---|
 | Store, limits, rate caps (`ObjectStore`, from October unchanged but for the host-publish path) | ported, `object_store_test` |
 | Host ranking (`ObjectRanker`: word-start match, title > keywords > subtitle > fields, recency, unseen) | ported, `object_ranker_test` |
-| Home: objects in results, type pills with counts, related apps (#36), match marked | ported |
+| Home: objects in results, type pills with counts, related apps (#36), match marked | ported: a few in the search dropdown, all on "Show all results" |
 | Demo publisher | `tests/fixtures/intents/objects_demo` ("Pocket Wallet") |
 | Opening the object itself (its `open` action) in the app | **needs a host hook**: an intent the shell sends the publisher (`basecamp.objects.open` or the app's own action intent). Today a click opens the app. |
 | The `search` role (an app ranks for the shell) and `ObjectSearch`'s live results | **not ported**: 0.4.1 has no app roles. The host ranks. |
 | Kept results (#27: marking seen keeps the order) | **not ported**: the feed marks objects seen now (`markObjectsSeen`), but search does not keep its order across that yet. |
-| Home modules made of saved object filters (Transactions, Messages…) | **not ported**: home's widgets are Recent apps, Activity, All apps. A "saved search" widget is the next step. |
+| Home modules made of saved object filters (Transactions, Messages…) | **not ported**: home's widgets are Welcome, Recent apps, Activity, All apps. A "saved search" widget is the next step. |
 | Settings › Search, a switch per app | **not ported**: the store keeps the switch (`setEnabled`); the page is not built. |
 | The 15 typed cards (`Basecamp/Objects`) | **not ported**: one result row (title, subtitle, type) for every type. |

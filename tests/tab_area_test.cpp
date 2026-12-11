@@ -65,6 +65,24 @@ private:
     };
 
 private slots:
+    // Ctrl+T is the search shortcut (a New tab, its search focused); Ctrl+L
+    // focuses the search only on a New tab; Ctrl+K is gone.
+    void searchKeys()
+    {
+        using K = TabArea::SearchKey;
+        QCOMPARE(TabArea::searchKey(Qt::Key_T, Qt::ControlModifier, false), K::NewTab);
+        QCOMPARE(TabArea::searchKey(Qt::Key_T, Qt::ControlModifier, true), K::NewTab);
+        QCOMPARE(TabArea::searchKey(Qt::Key_L, Qt::ControlModifier, true), K::FocusSearch);
+        QCOMPARE(TabArea::searchKey(Qt::Key_L, Qt::ControlModifier, false), K::None);
+        QCOMPARE(TabArea::searchKey(Qt::Key_K, Qt::ControlModifier, true), K::None);
+        QCOMPARE(TabArea::searchKey(Qt::Key_K, Qt::ControlModifier, false), K::None);
+        // Ctrl+Shift+T reopens a closed tab; plain L is typing.
+        QCOMPARE(TabArea::searchKey(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier, false), K::None);
+        QCOMPARE(TabArea::searchKey(Qt::Key_L, Qt::NoModifier, true), K::None);
+        // A keypad key carries KeypadModifier: still Ctrl+L.
+        QCOMPARE(TabArea::searchKey(Qt::Key_L, Qt::ControlModifier | Qt::KeypadModifier, true), K::FocusSearch);
+    }
+
     void desktopHasTheTabBarAndActivityButton()
     {
         Fixture f(1280);

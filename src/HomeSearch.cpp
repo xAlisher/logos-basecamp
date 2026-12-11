@@ -77,7 +77,7 @@ QVariantList HomeSearch::catalogRows() const
     return out;
 }
 
-QVariantList HomeSearch::findApps(const QString& query, int max) const
+QList<HomeSearch::Candidate> HomeSearch::current() const
 {
     if (!m_backend) return {};
     QVariantList installed = m_backend->property("launcherApps").toList();
@@ -89,18 +89,41 @@ QVariantList HomeSearch::findApps(const QString& query, int max) const
             m[QStringLiteral("isLoaded")] = true;
         v = m;
     }
+    return candidates(installed, catalogRows());
+}
+
+QVariantMap HomeSearch::toMap(const Candidate& c)
+{
+    return QVariantMap{
+        { QStringLiteral("name"), c.name },
+        { QStringLiteral("title"), c.title },
+        { QStringLiteral("icon"), c.icon },
+        { QStringLiteral("fullBleed"), c.fullBleed },
+        { QStringLiteral("state"), c.state },
+        { QStringLiteral("repositoryUrl"), c.repositoryUrl },
+    };
+}
+
+QVariantList HomeSearch::findApps(const QString& query, int max) const
+{
     QVariantList out;
-    for (const Candidate& c : match(candidates(installed, catalogRows()), query, max)) {
-        out << QVariantMap{
-            { QStringLiteral("name"), c.name },
-            { QStringLiteral("title"), c.title },
-            { QStringLiteral("icon"), c.icon },
-            { QStringLiteral("fullBleed"), c.fullBleed },
-            { QStringLiteral("state"), c.state },
-            { QStringLiteral("repositoryUrl"), c.repositoryUrl },
-        };
-    }
+    for (const Candidate& c : match(current(), query, max))
+        out << toMap(c);
     return out;
+}
+
+QVariantMap HomeSearch::app(const QString& name) const
+{
+    const QList<Candidate> all = current();
+    const Candidate* c = find(all, name);
+    return c ? toMap(*c) : QVariantMap{};
+}
+
+const HomeSearch::Candidate* HomeSearch::find(const QList<Candidate>& candidates, const QString& name)
+{
+    for (const Candidate& c : candidates)
+        if (!name.isEmpty() && c.name == name) return &c;
+    return nullptr;
 }
 
 QList<HomeSearch::Candidate> HomeSearch::candidates(const QVariantList& installed, const QVariantList& catalog)

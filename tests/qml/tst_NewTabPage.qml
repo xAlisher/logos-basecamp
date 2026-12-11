@@ -1,0 +1,337 @@
+import QtQuick
+import QtTest
+
+import Logos.Theme
+
+// Directory import, not `import Basecamp.Shell` — see tst_IntentInstallDialog.
+import "../../src/Basecamp/Shell"
+
+// Home's search as an address bar and its Welcome card
+// (docs/experiments/OBJECTS.md "Search", MOBILE.md "Welcome"). Wider than a
+// phone: one row with the search, Basecamp's own apps and Edit home; typing
+// opens a dropdown over the page without replacing it; Up, Down, Enter, Esc
+// (which keeps the text), a click outside; Show all opens the full results
+// page. A phone keeps its full-page results. Welcome: on a fresh home, at the
+// top; Open or Install from what is really installed; hidden stays hidden
+// across a restart; Edit home shows it again.
+TestCase {
+    id: testCase
+    name: "NewTabPage"
+    width: 1280
+    height: 800
+    visible: true
+    when: windowShown
+
+    // The host's objects, as MainContainer gives them to the page.
+    property var backend: QtObject {
+        property var launcherApps: [
+            { name: "wallet_ui", displayName: "Wallet", iconPath: "", isLoaded: true },
+            { name: "chat_ui", displayName: "Chat", iconPath: "", isLoaded: false }
+        ]
+        property var loadingModules: []
+        property var recentlyClosedApps: []
+        property int objectsRevision: 0
+        property var notifications: null
+        property bool appsLoading: false
+        property int catalogRequests: 0
+        function requestCatalog() { catalogRequests++ }
+        function searchObjects(q, opts, max) {
+            const all = [{ id: "o1", app: "wallet_ui", type: "transaction", title: "Wages to Station Fund",
+                           subtitle: "Sent", icon: "", iconFullBleed: false }]
+            return q.toLowerCase().indexOf("wa") === 0 ? all.slice(0, max) : []
+        }
+        function objectCounts(q) { return { types: [{ type: "transaction", count: 1 }] } }
+        function appsWithType(type) { return [{ app: "wallet_ui" }] }
+        function homeFeed(max) { return { rows: [], total: 0 } }
+        function markObjectsSeen(refs) {}
+    }
+    property var homeSearch: QtObject {
+        signal appsChanged()
+        property var catalog: ({ blockchain_ui: { name: "blockchain_ui", title: "Blockchain", icon: "",
+                                                  fullBleed: false, state: "available",
+                                                  repositoryUrl: "https://repo.test/" } })
+        function findApps(q, max) {
+            const rows = [{ name: "wallet_ui", title: "Wallet", icon: "", fullBleed: false, state: "running" },
+                          { name: "walrus_ui", title: "Walrus", icon: "", fullBleed: false, state: "available",
+                            repositoryUrl: "https://repo.test/" }]
+            return q.toLowerCase().indexOf("wa") === 0 ? rows.slice(0, max) : []
+        }
+        function app(name) {
+            for (const a of testCase.backend.launcherApps)
+                if (a.name === name)
+                    return { name: name, title: a.displayName, state: a.isLoaded ? "running" : "installed" }
+            return catalog[name] || ({})
+        }
+    }
+    property var homeStore: QtObject { property string layout: "" }
+    property var activityLog: QtObject {
+        property var entries: []
+        function clear() {}
+    }
+
+    Component { id: pageComp; NewTabPage {} }
+    SignalSpy { id: launched; signalName: "launchApp" }
+    SignalSpy { id: system; signalName: "openSystemApp" }
+    SignalSpy { id: installs; signalName: "installApp" }
+
+    function init() {
+        homeStore.layout = ""
+        launched.clear(); system.clear(); installs.clear()
+    }
+    function cleanup() { Theme.viewWidth = 0 }
+
+    function makePage(w, h) {
+        Theme.viewWidth = w
+        const page = createTemporaryObject(pageComp, testCase, { width: w, height: h || testCase.height })
+        verify(page)
+        launched.target = page; system.target = page; installs.target = page
+        waitForRendering(page)
+        return page
+    }
+    function find(page, name) {
+        const item = findChild(page, name)
+        verify(item, name)
+        return item
+    }
+    function type(page, text) {
+        page.focusSearch()
+        tryVerify(() => find(page, "newTab.search").textInput.activeFocus)
+        for (const c of text) keyClick(c)
+    }
+
+    function test_one_row_search_apps_and_edit_home() {
+        const page = makePage(1280)
+        const search = find(page, "newTab.search")
+        const row = find(page, "newTab.searchRow")
+        verify(row.visible)
+        compare(search.placeholderText, "Search apps and your items")
+        verify(!search.shortcutItem.visible, "no Ctrl+K chip: Ctrl+T and Ctrl+L are the keys")
+        const edit = find(page, "newTab.edit")
+        verify(edit.visible)
+        // Edit home in the row, level with the search, not on a row of its own.
+        const s = search.mapToItem(page, 0, 0), e = edit.mapToItem(page, 0, 0)
+        verify(e.x > s.x + search.width)
+        verify(Math.abs((e.y + edit.height / 2) - (s.y + search.height / 2)) < 2)
+        verify(!find(page, "newTab.editBar").visible)
+        // The icons open Basecamp's own apps.
+        for (const [name, key] of [["applications", "sys:applications"], ["packages", "sys:packages"],
+                                   ["settings", "sys:settings"]]) {
+            const b = find(page, "newTab.bar." + name)
+            verify(b.visible)
+            mouseClick(b)
+            compare(system.signalArguments[system.count - 1][0], key)
+        }
+        compare(system.count, 3)
+    }
+
+    function test_typing_opens_the_dropdown_over_the_page() {
+        const page = makePage(1280)
+        const grid = find(page, "newTab.widgets")
+        const before = grid.mapToItem(page, 0, 0)
+        type(page, "wa")
+        const box = find(page, "newTab.suggestions")
+        tryVerify(() => box.visible)
+        // The page is not replaced and does not move.
+        verify(grid.visible)
+        compare(grid.mapToItem(page, 0, 0), before)
+        verify(!find(page, "newTab.results").visible)
+        // Apps first, then what apps published, then Show all.
+        compare(page.suggestions.map(r => r.key), ["wallet_ui", "walrus_ui", "o1"])
+        compare(page.suggestions[2].source, "Wallet", "who published it, as Basecamp knows the app")
+        verify(find(page, "newTab.showAll").visible)
+        // Over the cards: drawn above them.
+        const p = box.mapToItem(page, box.width / 2, box.height - 4)
+        compare(page.childAt(p.x, p.y) !== null, true)
+    }
+
+    function test_keys_move_and_enter_opens() {
+        const page = makePage(1280)
+        type(page, "wa")
+        tryVerify(() => page.dropdownShown)
+        keyClick(Qt.Key_Down)                 // Walrus
+        keyClick(Qt.Key_Down)                 // the transaction
+        keyClick(Qt.Key_Up)                   // back to Walrus
+        keyClick(Qt.Key_Return)
+        compare(installs.count, 1, "Walrus is in the catalog: Enter installs it")
+        compare(installs.signalArguments[0][0], "walrus_ui")
+        verify(!page.dropdownShown)
+        // Enter on the first row opens the running app.
+        type(page, "l")
+        tryVerify(() => page.dropdownShown)
+        page.clearSearch()
+        type(page, "wa")
+        keyClick(Qt.Key_Return)
+        compare(launched.count, 1)
+        compare(launched.signalArguments[0][0], "wallet_ui")
+    }
+
+    function test_esc_closes_and_keeps_the_text() {
+        const page = makePage(1280)
+        type(page, "wa")
+        tryVerify(() => page.dropdownShown)
+        keyClick(Qt.Key_Escape)
+        verify(!page.dropdownShown)
+        compare(find(page, "newTab.search").text, "wa")
+        // Down opens it again; Esc twice clears the text.
+        keyClick(Qt.Key_Down)
+        verify(page.dropdownShown)
+        keyClick(Qt.Key_Escape)
+        keyClick(Qt.Key_Escape)
+        compare(find(page, "newTab.search").text, "")
+    }
+
+    function test_a_click_outside_closes_it() {
+        const page = makePage(1280)
+        type(page, "wa")
+        tryVerify(() => page.dropdownShown)
+        mouseClick(page, page.width / 2, page.height - 10)
+        verify(!page.dropdownShown)
+        compare(find(page, "newTab.search").text, "wa")
+        // A click on a row is the row's.
+        keyClick(Qt.Key_Down)
+        mouseClick(find(page, "newTab.suggestion.wallet_ui"))
+        compare(launched.count, 1)
+    }
+
+    function test_show_all_opens_the_full_page() {
+        const page = makePage(1280)
+        type(page, "wa")
+        tryVerify(() => page.dropdownShown)
+        mouseClick(find(page, "newTab.showAll"))
+        verify(page.showAll)
+        verify(!page.dropdownShown)
+        verify(find(page, "newTab.results").visible)
+        verify(!find(page, "newTab.widgets").visible)
+        verify(find(page, "newTab.pills").visible)
+        verify(find(page, "newTab.search").textInput.activeFocus)
+        // Esc goes back to home, the text kept; Enter on Show all's row too.
+        keyClick(Qt.Key_Escape)
+        verify(!page.showAll)
+        verify(find(page, "newTab.widgets").visible)
+        compare(find(page, "newTab.search").text, "wa")
+        keyClick(Qt.Key_Down)
+        for (let i = 0; i < 5; ++i) keyClick(Qt.Key_Down)   // stops on Show all
+        keyClick(Qt.Key_Return)
+        verify(page.showAll)
+        // The text gone, the full page goes.
+        page.clearSearch()
+        verify(!page.showAll)
+    }
+
+    function test_focus_search_is_what_ctrl_t_and_ctrl_l_call() {
+        const page = makePage(1280)
+        find(page, "newTab.edit").forceActiveFocus()
+        page.focusSearch()
+        verify(find(page, "newTab.search").textInput.activeFocus)
+    }
+
+    function test_medium_width_caps_the_dropdown_to_the_window() {
+        const page = makePage(700, 300)
+        verify(find(page, "newTab.searchRow").visible)
+        type(page, "wa")
+        const box = find(page, "newTab.suggestions")
+        tryVerify(() => box.visible)
+        const bottom = box.mapToItem(page, 0, box.height).y
+        verify(bottom <= page.height, "dropdown bottom " + bottom + " in a window " + page.height + " tall")
+    }
+
+    function test_phone_keeps_its_full_page_results() {
+        const page = makePage(390, 844)
+        page.searchInBar = true
+        verify(!find(page, "newTab.searchRow").visible)
+        verify(find(page, "newTab.edit.phone").visible)
+        page.barQuery = "wa"
+        verify(find(page, "newTab.results").visible)
+        verify(!page.dropdownShown)
+        compare(page.suggestions, [])
+        verify(!find(page, "newTab.widgets").visible)
+        page.openFirst()
+        compare(launched.count, 1, "the first result: what the app published opens its app")
+    }
+
+    function test_welcome_is_at_the_top_of_a_fresh_home() {
+        const page = makePage(1280)
+        const welcome = find(page, "newTab.widget.welcome")
+        compare(welcome.y, 0)
+        compare(welcome.x, 0)
+        compare(welcome.width, find(page, "newTab.widgets").width)
+        for (const id of ["recent", "activity", "apps"])
+            verify(find(page, "newTab.widget." + id).y > welcome.y + welcome.height - 1, id + " below Welcome")
+    }
+
+    function test_welcome_says_open_or_install_from_real_state() {
+        const asked = backend.catalogRequests
+        const page = makePage(1280)
+        compare(backend.catalogRequests, asked + 1, "Welcome asks for the catalog once")
+        const node = find(page, "newTab.welcome.button.node")
+        const chat = find(page, "newTab.welcome.button.chat")
+        const apps = find(page, "newTab.welcome.button.apps")
+        compare(chat.text, "Open Chat")
+        compare(node.text, "Install Blockchain")
+        compare(apps.text, "Open Applications")
+        mouseClick(node)
+        compare(installs.count, 1)
+        compare(installs.signalArguments[0][0], "blockchain_ui")
+        compare(installs.signalArguments[0][1], "https://repo.test/")
+        mouseClick(chat)
+        compare(launched.signalArguments[0][0], "chat_ui")
+        mouseClick(apps)
+        compare(system.signalArguments[0][0], "sys:applications")
+        // Neither installed nor in the catalog: never Open, and no button to
+        // press. (The steps are a new list on each change: find the button again.)
+        const nodeButton = () => find(page, "newTab.welcome.button.node")
+        const had = homeSearch.catalog
+        homeSearch.catalog = ({})
+        homeSearch.appsChanged()
+        verify(!nodeButton().enabled)
+        compare(nodeButton().text, "Blockchain: Not available")
+        // Still asking the catalog: neither Install nor "Not available" yet.
+        backend.appsLoading = true
+        verify(!nodeButton().enabled)
+        compare(nodeButton().text, "Blockchain")
+        backend.appsLoading = false
+        homeSearch.catalog = had
+        homeSearch.appsChanged()
+        compare(nodeButton().text, "Install Blockchain")
+    }
+
+    function test_hidden_welcome_stays_hidden_and_edit_home_restores_it() {
+        let page = makePage(1280)
+        mouseClick(find(page, "newTab.welcome.close"))
+        verify(!findChild(page, "newTab.widget.welcome"))
+        verify(JSON.parse(homeStore.layout).hidden.indexOf("welcome") >= 0)
+        // A restart: a new page over the same saved settings.
+        page.visible = false
+        page = makePage(1280)
+        verify(!findChild(page, "newTab.widget.welcome"))
+        mouseClick(find(page, "newTab.edit"))
+        verify(page.editing)
+        const chip = find(page, "newTab.show.welcome")
+        verify(chip.visible)
+        waitForRendering(page)          // the edit bar's Flow has placed the chip
+        mouseClick(chip)
+        tryVerify(() => JSON.parse(homeStore.layout).hidden.indexOf("welcome") < 0, 2000, "shown again")
+        mouseClick(find(page, "newTab.edit"))
+        tryVerify(() => findChild(page, "newTab.widget.welcome") !== null)
+        const welcome = find(page, "newTab.widget.welcome")
+        compare(welcome.y, 0)
+    }
+
+    function test_welcome_stacks_with_full_width_targets_on_a_phone() {
+        const page = makePage(390, 844)
+        page.searchInBar = true
+        const card = find(page, "newTab.welcome")
+        const node = find(page, "newTab.welcome.button.node")
+        const chat = find(page, "newTab.welcome.button.chat")
+        verify(chat.mapToItem(card, 0, 0).y > node.mapToItem(card, 0, 0).y, "stacked")
+        compare(node.width, card.width)
+        verify(node.height >= Theme.size.touchTarget, "button " + node.height)
+        const close = find(page, "newTab.welcome.close")
+        verify(close.width >= Theme.size.touchTarget && close.height >= Theme.size.touchTarget)
+        // All of it fits its card.
+        const last = find(page, "newTab.welcome.button.apps")
+        const widget = find(page, "newTab.widget.welcome")
+        verify(last.mapToItem(widget, 0, last.height).y <= widget.height,
+               "last button ends at " + last.mapToItem(widget, 0, last.height).y + " of " + widget.height)
+    }
+}

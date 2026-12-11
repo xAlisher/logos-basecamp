@@ -207,6 +207,9 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/FeedRow.qml
         Basecamp/Shell/AppFeed.qml
         Basecamp/Shell/FilterPill.qml
+        Basecamp/Shell/ResultRow.qml
+        Basecamp/Shell/SearchSuggestions.qml
+        Basecamp/Shell/WelcomeCard.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml

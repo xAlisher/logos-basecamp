@@ -6,21 +6,38 @@ import Logos.Theme
 import Logos.Controls
 import Basecamp.Icons
 
+import "SearchHighlight.js" as Highlight
+
 // Basecamp's home (the "Basecamp" tab): search, Recent apps and all apps.
 // Applications, Package Manager and Settings are listed like any app. Picking
 // a tile asks the shell to turn the current home tab into that app. Activity is in the tab
 // bar's Activity panel (ActivityPanel.qml).
 // At phone width (searchInBar, set by the shell) the one bar at the bottom is
-// the search (barQuery) and home shows Recent apps and Activity; typing shows
-// the apps that match.
+// the search (barQuery) and home shows Recent apps and Activity.
+//
+// Typing shows the apps that match as rows (basecamp-experiments#32): the
+// installed ones, Running or with Open, and the catalog's with Install
+// (`homeSearch`, src/HomeSearch), the match marked (#46). Down from the search
+// moves into the rows, Up and Down along them, Enter opens one, Up from the
+// first or Esc goes back to the search, and typing on a row types in the
+// search (#48).
 Rectangle {
     id: root
 
     signal openSystemApp(string key)
     signal launchApp(string name)
+    // An app from the catalog: its install dialog.
+    signal installApp(string name, string repositoryUrl)
 
     function focusSearch() { search.forceActiveFocus() }
     function clearSearch() { search.text = "" }
+    // Esc on home: a focused row goes back to the search, then the text goes.
+    // True when it did something.
+    function escapeSearch() {
+        if (d.rowFocused()) { root.focusSearch(); return true }
+        if (!root.searchInBar && search.text.length > 0) { search.text = ""; return true }
+        return false
+    }
 
     property bool searchInBar: false
     property string barQuery: ""
@@ -61,9 +78,72 @@ Rectangle {
     readonly property var shownApps: apps.map(appTile).concat(systemApps).filter(t => matches(t.label))
 
     function openFirst() {
+        if (root.query.length > 0) {
+            if (root.results.length > 0) root.activate(root.results[0])
+            return
+        }
         if (shownApps.length > 0)
             root.open(shownApps[0])
     }
+
+    // ── Results (#32) ───────────────────────────────────────────────────
+    // Bumped when the host's apps change, so `results` reads them again.
+    property int appsRevision: 0
+    Connections {
+        target: typeof homeSearch !== "undefined" ? homeSearch : null
+        function onAppsChanged() { root.appsRevision++ }
+    }
+    // Every word starts a word of `label`.
+    function wordMatch(label, q) {
+        const words = Highlight.tokens(label)
+        return Highlight.tokens(q).every(t => words.some(w => w.indexOf(t) === 0))
+    }
+    // { key, title, icon, fullBleed, glyph, state, repositoryUrl }, best first:
+    // the installed and catalog apps, then Basecamp's own.
+    readonly property var results: {
+        root.appsRevision
+        if (root.query.length === 0) return []
+        const found = typeof homeSearch !== "undefined" && homeSearch
+            ? homeSearch.findApps(root.typed, 8) : []
+        const out = found.map(a => ({ key: a.name, title: a.title, icon: a.icon, fullBleed: a.fullBleed,
+                                      glyph: "", state: a.state, repositoryUrl: a.repositoryUrl || "" }))
+        for (const sys of root.systemApps)
+            if (root.wordMatch(sys.label, root.typed))
+                out.push({ key: sys.key, title: sys.label, icon: "", fullBleed: false,
+                           glyph: sys.glyph, state: "installed", repositoryUrl: "" })
+        return out
+    }
+    function activate(r) {
+        if (r.state === "available")
+            root.installApp(r.key, r.repositoryUrl)
+        else
+            root.open({ key: r.key })
+    }
+
+    QtObject {
+        id: d
+        function rowFocused() {
+            const w = root.Window.window
+            const f = w ? w.activeFocusItem : null
+            for (let it = f; it; it = it.parent)
+                if (it === resultsColumn) return true
+            return false
+        }
+        function focusRow(i) {
+            const row = resultsRepeater.itemAt(i)
+            if (!row) return false
+            row.forceActiveFocus(Qt.TabFocusReason)
+            // Keep it in view.
+            const y = row.mapToItem(body, 0, 0).y
+            if (y < scroller.contentY) scroller.contentY = y
+            else if (y + row.height > scroller.contentY + scroller.height)
+                scroller.contentY = y + row.height - scroller.height
+            return true
+        }
+    }
+
+    color: Theme.palette.background
+
 
     color: Theme.palette.background
 
@@ -156,6 +236,8 @@ Rectangle {
             onSubmitted: root.openFirst()
             Keys.onReturnPressed: root.openFirst()
             Keys.onEnterPressed: root.openFirst()
+            Keys.onDownPressed: event => { event.accepted = d.focusRow(0) }
+            Keys.onEscapePressed: event => { event.accepted = root.escapeSearch() }
         }
 
         // Recent apps and all apps scroll under the search.
@@ -212,13 +294,40 @@ Rectangle {
             SectionLabel {
                 objectName: "newTab.appsLabel"
                 x: grid.x
-                visible: recentRow.visible && !root.feed && root.shownApps.length > 0
+                visible: recentRow.visible && !root.feed && root.shownApps.length > 0 && root.query.length === 0
                 text: qsTr("All apps")
             }
+        // With a query: one row per app that matches.
+        Column {
+            id: resultsColumn
+            objectName: "newTab.results"
+            visible: root.query.length > 0 && root.results.length > 0
+            width: Math.min(body.width, 640)
+            x: (body.width - width) / 2
+            spacing: Theme.spacing.tiny
+
+            SectionLabel {
+                text: qsTr("Apps")
+                bottomPadding: Theme.spacing.tiny
+            }
+            Repeater {
+                id: resultsRepeater
+                model: resultsColumn.visible ? root.results : []
+                delegate: ResultRow {
+                    required property var modelData
+                    required property int index
+                    objectName: "newTab.result." + modelData.key
+                    width: resultsColumn.width
+                    result: modelData
+                    rowIndex: index
+                }
+            }
+        }
+
         Flow {
             id: grid
             objectName: "newTab.grid"
-            visible: !root.feed
+            visible: !root.feed && root.query.length === 0
             // Whole columns only, centred under the search, so no ragged gap
             // is left on the right.
             readonly property int columns: Math.max(1, Math.floor(body.width / root.pitch))
@@ -246,7 +355,7 @@ Rectangle {
         }
 
         LogosText {
-            visible: root.query.length > 0 && root.shownApps.length === 0
+            visible: root.query.length > 0 && root.results.length === 0
             width: body.width
             horizontalAlignment: Text.AlignHCenter
             text: qsTr("Nothing matches “%1”.").arg(root.typed)
@@ -265,6 +374,103 @@ Rectangle {
             onClearRequested: activityLog.clear()
         }
         }
+        }
+    }
+
+    // One app that matches: icon, its name with the match marked, and what it
+    // offers: Running (it is open), Open, or Install (from the catalog). The
+    // whole row does the same as its button. A keyboard stop (#48).
+    component ResultRow: AbstractButton {
+        id: row
+
+        required property var result
+        required property int rowIndex
+        readonly property string state: result.state
+        readonly property bool running: state === "running"
+        readonly property bool available: state === "available"
+
+        implicitHeight: Math.max(Theme.size.controlLarge + Theme.spacing.small * 2,
+                                 Theme.touch ? Theme.size.touchTarget : 0)
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.name: row.result.title + ", " + stateLabel.text
+        onClicked: root.activate(row.result)
+
+        Keys.onReturnPressed: root.activate(row.result)
+        Keys.onEnterPressed: root.activate(row.result)
+        Keys.onUpPressed: { if (!d.focusRow(row.rowIndex - 1)) root.focusSearch() }
+        Keys.onDownPressed: d.focusRow(row.rowIndex + 1)
+        Keys.onEscapePressed: root.focusSearch()
+        // Typing on a row types in the search.
+        Keys.onPressed: event => {
+            if (event.text.length > 0 && event.text.charCodeAt(0) >= 32
+                && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                search.text += event.text
+                root.focusSearch()
+                event.accepted = true
+            }
+        }
+
+        background: Rectangle {
+            radius: Theme.spacing.radiusLarge
+            color: row.pressed ? Theme.palette.backgroundTertiary
+                 : row.hovered || row.activeFocus ? Theme.palette.backgroundSecondary : "transparent"
+            border.width: row.activeFocus ? Theme.size.focusWidth : 0
+            border.color: Theme.palette.primary
+        }
+
+        contentItem: RowLayout {
+            spacing: Theme.spacing.medium
+            Item {
+                Layout.leftMargin: Theme.spacing.small
+                implicitWidth: Theme.size.controlLarge
+                implicitHeight: Theme.size.controlLarge
+                Rectangle {
+                    anchors.fill: parent
+                    visible: row.result.glyph !== ""
+                    radius: Theme.spacing.radiusMedium
+                    color: Theme.palette.surfaceRaised
+                    LogosIcon {
+                        anchors.centerIn: parent
+                        width: Theme.size.iconMedium
+                        height: Theme.size.iconMedium
+                        source: row.result.glyph
+                        color: Theme.palette.text
+                    }
+                }
+                LogosTile {
+                    anchors.centerIn: parent
+                    visible: row.result.glyph === ""
+                    label: row.result.title
+                    source: row.result.icon || ""
+                    fallbackColor: Theme.palette.surfaceRaised
+                    insetArtwork: !row.result.fullBleed
+                    interactive: false
+                    tileSize: Theme.size.controlLarge
+                }
+            }
+            LogosText {
+                Layout.fillWidth: true
+                textFormat: Text.StyledText
+                text: Highlight.mark(row.result.title, root.typed, String(Theme.palette.primary))
+                font.pixelSize: Theme.typography.primaryText
+                elide: Text.ElideRight
+            }
+            LogosText {
+                id: stateLabel
+                visible: row.running
+                Layout.rightMargin: Theme.spacing.small
+                text: row.running ? qsTr("Running") : row.available ? qsTr("Install") : qsTr("Open")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosButton {
+                visible: !row.running
+                Layout.rightMargin: Theme.spacing.small
+                focusPolicy: Qt.NoFocus
+                text: stateLabel.text
+                onClicked: root.activate(row.result)
+            }
         }
     }
 

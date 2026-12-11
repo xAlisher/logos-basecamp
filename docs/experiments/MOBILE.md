@@ -1,7 +1,8 @@
 # Basecamp at phone width on 0.4.1 (experiment note)
 
-Fork branch `exp-0.4/experiments`. Our October shell work, measured against what 0.4.1
-already does, and what of it is ported here.
+Fork branches `exp-0.4/experiments` and `exp-0.4/polish` (the second adds notifications,
+search, the widget grid and typed search on top). Our October shell work, measured against what
+0.4.1 already does, and what of it is ported here.
 
 **Source.** The October experiments line in `logos-basecamp-0.3.2` runs linearly
 `mobile-onebar` → `mobile-ironfox` (10-22) → `shell-roles` → `shell-objects` →
@@ -42,7 +43,7 @@ are gone there, so they are not ported.
   previous / next app; swipe up: the app switcher. (mobile-onebar, mobile-ironfox P3,
   basecamp-default #30, #31.)
 - **Home is the home page, not a tab:** not counted, not listed, closed when another app is
-  shown. It shows Recent apps (with "All apps" → Applications) and Activity.
+  shown. Its widget grid has one column there (below).
 - **Apps switcher** (the count): "N open apps", a search with more than 8, a card per app with
   ✕, "Close all apps" pinned under the cards; closing an app keeps the switcher open until the
   last one. Long-press the count: Open Basecamp, Close app, Close all apps, only what applies.
@@ -57,19 +58,38 @@ are gone there, so they are not ported.
   profile shows the three), and search finds them. The round buttons at the foot of home are
   gone. (basecamp-default #29, #30.)
 
+**Added on `exp-0.4/polish`**
+- **Notifications (bell).** Apps post through `basecamp.notifications.post`; a bell with the
+  unread count in the tab bar and the phone bar, its list in a panel, toasts, a dot on an app's
+  tab, desktop notifications while Basecamp is in the background (with a switch), Settings ›
+  Notifications with a switch per app. **This reverses October #31 ("no bell")**: #31 dropped the
+  bell because Basecamp's own events went there; now the bell holds only what apps post and
+  Basecamp's own events stay in Activity. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
+- **Search.** A new tab opens with the search focused. Results are rows with Running, Open or
+  Install (#32); Down / Up move through them, Enter opens, Esc goes back (#48); the matched words
+  are marked (#46).
+- **Home widget grid (#49 to #54).** Recent apps, Notifications, Activity and All apps as cards
+  on a grid: columns by width (one below 600 px), Edit home to move (drag or arrows), resize
+  (corner or Shift+arrows) and hide them, one layout saved per column count. The Activity panel
+  in the tab bar stays.
+- **Typed search (shell objects).** Apps publish objects (`basecamp.objects.publish` /
+  `retract`); home's search shows them first with type pills and counts, and a pill lists the
+  apps with that type (#36). Rate caps (#63). Spec and what is left: [OBJECTS.md](OBJECTS.md).
+
 ## Not ported
 
 | What | Why |
 |---|---|
-| App-posted notifications (`basecamp.notifications.post`) | 0.4.1 has no notification intent. Adding one is a new `basecamp.*` contract (G7) and Activity must stay host-only; the later line also turned notifications into shell objects (below). Left out. |
-| The bell, the ⋮ bottom sheet, "Reopen closed tab" in menus | Replaced in the later line (#31, #33). Ctrl+Shift+T still reopens. |
-| Per-tab unread dots, toasts, desktop notifications | Belong to app notifications (above). |
-| Shell objects, the search protocol, type pills, demo apps (`shell-objects`) | Out of scope for this pass; the bar searches apps only ("Search apps…"). |
-| Home widget grid (#49 to #54) | Out of scope for this pass. |
+| The ⋮ bottom sheet, "Reopen closed tab" in menus | Replaced in the later line (#33). Ctrl+Shift+T still reopens. |
+| Basecamp's own notices in the bell (the crash notice with Reopen) | Activity's now: the bell is only what apps post. |
+| Do not disturb, actions on notifications | Not in the brief; one more contract each (G7). Clicking a notification opens its app. |
+| The `search` role, ObjectSearch's live results, kept results (#27), saved-search modules, Settings › Search, the 15 typed cards | Need app roles or a host hook 0.4.1 doesn't have, or are follow-ups; see [OBJECTS.md](OBJECTS.md). |
+| Opening an object inside its app | Needs a host hook (an intent to the publisher); a click opens the app. |
 | Keychain (#55 to #60) | Out of scope for this pass. |
 | Split view, the resizable Basecamp overlay (desktop Legacy layout) | Out of scope for this pass. |
 | Onboarding pages (`onboarding`) | Out of scope for this pass; 0.4.1 has its own onboarding. |
-| Search results with Running / Open / Install rows (#32), related apps (#36), match highlight (#46), arrow keys through results (#48) | Built on the shell-objects search; out of scope. |
+| Home tiles Customise / Share, theming bundles | Out of scope for this pass; October's theming APIs don't exist on 0.4.1 (G5). |
+| App roles (`shell-roles`: home / launcher / settings as swappable apps) | 0.4.1 has no role API; home, search and Settings are the shell's own. |
 
 ## Still only in our design-system fork
 

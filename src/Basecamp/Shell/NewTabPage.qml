@@ -250,9 +250,8 @@ Rectangle {
     // columns as the width takes, rows of one height. Edit home moves a card
     // (drag it, or arrow keys), resizes it (its corner, or Shift and arrows)
     // and hides it (its x, or Delete); Done or Esc ends it. Home keeps one
-    // layout per column count (homeStore, src/HomeLayoutStore). Outside Edit
-    // home a widget with nothing to show (no notifications yet) gives up its
-    // place.
+    // layout per column count (homeStore, src/HomeLayoutStore). A widget
+    // with nothing to show says what will show up there.
     property bool editing: false
     readonly property int gap: Theme.spacing.medium
     readonly property int pitchY: HomeGrid.kRowHeight + gap
@@ -265,13 +264,6 @@ Rectangle {
         HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0))
     readonly property var notificationCenter: backend.notifications || null
     readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
-    readonly property var emptyWidgets: {
-        const out = []
-        if (root.notificationItems.length === 0) out.push("notifications")
-        if (root.activity.length === 0) out.push("activity")
-        return out
-    }
-    readonly property var shownLayout: editing ? layout : HomeGrid.withoutHidden(layout, emptyWidgets)
     // The card that had the keys before the grid changed, to give them back.
     property string focusWidget: ""
 
@@ -476,14 +468,14 @@ Rectangle {
                 objectName: "newTab.widgets"
                 visible: root.query.length === 0
                 width: body.width
-                height: Math.max(0, HomeGrid.rowsOf(root.shownLayout) * root.pitchY - root.gap)
+                height: Math.max(0, HomeGrid.rowsOf(root.layout) * root.pitchY - root.gap)
                     + (dragging.id !== "" ? root.pitchY * 2 : 0)
 
                 readonly property real columnWidth:
                     (width - (root.columns - 1) * root.gap) / root.columns
 
                 LogosText {
-                    visible: root.shownLayout.blocks.length === 0
+                    visible: root.layout.blocks.length === 0
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Home has no widgets. Edit home adds them back.")
@@ -493,7 +485,7 @@ Rectangle {
                 }
 
                 Repeater {
-                    model: root.shownLayout.blocks
+                    model: root.layout.blocks
                     delegate: WidgetCard {
                         required property var modelData
                         block: modelData
@@ -726,6 +718,8 @@ Rectangle {
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: Theme.spacing.tiny
+                width: Theme.size.touchTarget
+                height: Theme.size.touchTarget
                 iconSource: LogosIcons.close
                 flat: true
                 focusPolicy: Qt.NoFocus

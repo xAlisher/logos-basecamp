@@ -92,14 +92,6 @@ TestCase {
         verify(noOverlaps(two))
     }
 
-    function test_empty_widgets_give_up_their_place_outside_edit_home() {
-        const l = HomeGrid.layoutFor({}, 2, HomeGrid.widgetIds())
-        const shown = HomeGrid.withoutHidden(l, ["notifications", "activity"])
-        compare(ids(shown).sort(), ["apps", "recent"])
-        verify(noOverlaps(shown))
-        compare(HomeGrid.withoutHidden(l, []), l)
-    }
-
     function test_saved_settings_are_made_safe() {
         compare(HomeGrid.fromSettings(null), { hidden: [], layouts: {} })
         compare(HomeGrid.fromSettings({ version: 2, hidden: ["apps"] }), { hidden: [], layouts: {} })

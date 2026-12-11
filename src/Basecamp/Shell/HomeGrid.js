@@ -265,16 +265,6 @@ function layoutFor(saved, columns, ids) {
     return compact({ columns: columns, blocks: base.blocks.concat(flow(added, columns, base.blocks)) })
 }
 
-// What shows outside edit mode: the cards with nothing to show (a pill or
-// the bar's text leaves them empty) give up their cells, and the rest close
-// up in reading order (fitTo), so one card left is not stranded at the
-// right. With none hidden, the layout as it is.
-function withoutHidden(layout, hiddenIds) {
-    var shown = layout.blocks.filter(function (b) { return hiddenIds.indexOf(b.id) < 0 })
-    if (shown.length === layout.blocks.length) return layout
-    return fitTo({ columns: layout.columns, blocks: shown }, layout.columns)
-}
-
 // How many rows the layout takes.
 function rowsOf(layout) {
     var rows = 0

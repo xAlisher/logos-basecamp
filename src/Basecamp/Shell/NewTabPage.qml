@@ -39,6 +39,7 @@ Rectangle {
     function escapeSearch() {
         if (root.editing) { root.editing = false; root.focusSearch(); return true }
         if (d.rowFocused()) { root.focusSearch(); return true }
+        if (root.pill !== "") { root.pill = ""; return true }
         if (!root.searchInBar && search.text.length > 0) { search.text = ""; return true }
         return false
     }
@@ -102,21 +103,80 @@ Rectangle {
     }
     // { key, title, icon, fullBleed, glyph, state, repositoryUrl }, best first:
     // the installed and catalog apps, then Basecamp's own.
+    // ── Typed results (shell objects, docs/experiments/OBJECTS.md) ──────
+    // What apps published for search (basecamp.objects.publish), ranked by
+    // the host (backend.searchObjects). A type pill narrows them to one type
+    // and lists the apps that have that type (#36); Esc or the pill again
+    // clears it.
+    property string pill: ""
+    onQueryChanged: if (query.length === 0) pill = ""
+    readonly property var objectCounts: {
+        backend.objectsRevision
+        return root.query.length > 0 && backend.objectCounts ? backend.objectCounts(root.typed) : ({})
+    }
+    readonly property var pills: objectCounts.types || []
+    function typeLabel(type) {
+        const names = { account: qsTr("Accounts"), asset: qsTr("Assets"), transaction: qsTr("Transactions"),
+                        message: qsTr("Messages"), post: qsTr("Posts"), community: qsTr("Communities"),
+                        contact: qsTr("Contacts"), news: qsTr("News"), notification: qsTr("Notifications") }
+        if (names[type]) return names[type]
+        // An app's own type, x.<app>.<name>: its name.
+        const parts = String(type).split(".")
+        return parts[parts.length - 1]
+    }
+    function appRow(name, section) {
+        for (const a of root.apps)
+            if (a.name === name)
+                return { key: a.name, title: a.displayName || a.name, subtitle: "", icon: a.iconPath || "",
+                         fullBleed: a.supportsFullBleedIcon === true, glyph: "",
+                         state: (backend.loadingModules || []).indexOf(a.name) >= 0 || a.isLoaded ? "running" : "installed",
+                         repositoryUrl: "", section: section, app: a.name, type: "" }
+        return null
+    }
+
+    // { key, title, subtitle, icon, fullBleed, glyph, state, repositoryUrl,
+    // section, app, type }, in sections: what apps published ("objects"),
+    // then apps that match ("apps"), or with a pill the apps with that type
+    // ("related"). `state` is running / installed / available, or "object".
     readonly property var results: {
         root.appsRevision
+        backend.objectsRevision
         if (root.query.length === 0) return []
+        const objects = backend.searchObjects
+            ? backend.searchObjects(root.typed, root.pill ? { types: [root.pill] } : {}, root.pill ? 30 : 6) : []
+        const out = objects.map(o => ({ key: o.id, title: o.title || "", subtitle: o.subtitle || "",
+                                        icon: o.icon || "", fullBleed: o.iconFullBleed === true, glyph: "",
+                                        state: "object", repositoryUrl: "", section: "objects",
+                                        app: o.app, type: o.type }))
+        if (root.pill) {
+            for (const r of (backend.appsWithType ? backend.appsWithType(root.pill) : [])) {
+                const row = root.appRow(r.app, "related")
+                if (row) out.push(row)
+            }
+            return out
+        }
         const found = typeof homeSearch !== "undefined" && homeSearch
             ? homeSearch.findApps(root.typed, 8) : []
-        const out = found.map(a => ({ key: a.name, title: a.title, icon: a.icon, fullBleed: a.fullBleed,
-                                      glyph: "", state: a.state, repositoryUrl: a.repositoryUrl || "" }))
+        for (const a of found)
+            out.push({ key: a.name, title: a.title, subtitle: "", icon: a.icon, fullBleed: a.fullBleed,
+                       glyph: "", state: a.state, repositoryUrl: a.repositoryUrl || "", section: "apps",
+                       app: a.name, type: "" })
         for (const sys of root.systemApps)
             if (root.wordMatch(sys.label, root.typed))
-                out.push({ key: sys.key, title: sys.label, icon: "", fullBleed: false,
-                           glyph: sys.glyph, state: "installed", repositoryUrl: "" })
+                out.push({ key: sys.key, title: sys.label, subtitle: "", icon: "", fullBleed: false,
+                           glyph: sys.glyph, state: "installed", repositoryUrl: "", section: "apps",
+                           app: "", type: "" })
         return out
     }
+    function sectionTitle(section) {
+        return section === "objects" ? (root.pill ? root.typeLabel(root.pill) : qsTr("In your apps"))
+             : section === "related" ? qsTr("Apps with %1").arg(root.typeLabel(root.pill).toLowerCase())
+             : qsTr("Apps")
+    }
     function activate(r) {
-        if (r.state === "available")
+        if (r.state === "object")
+            root.launchApp(r.app)          // its app; the object itself needs a host hook (OBJECTS.md)
+        else if (r.state === "available")
             root.installApp(r.key, r.repositoryUrl)
         else
             root.open({ key: r.key })
@@ -132,7 +192,8 @@ Rectangle {
             return false
         }
         function focusRow(i) {
-            const row = resultsRepeater.itemAt(i)
+            const item = resultsRepeater.itemAt(i)
+            const row = item ? item.children[1] : null
             if (!row) return false
             row.forceActiveFocus(Qt.TabFocusReason)
             // Keep it in view.
@@ -329,20 +390,46 @@ Rectangle {
                 x: (body.width - width) / 2
                 spacing: Theme.spacing.tiny
 
-                SectionLabel {
-                    text: qsTr("Apps")
-                    bottomPadding: Theme.spacing.tiny
+                // A pill per type that matches, with how many (#27).
+                Flow {
+                    objectName: "newTab.pills"
+                    visible: root.pills.length > 0
+                    width: parent.width
+                    spacing: Theme.spacing.small
+                    bottomPadding: Theme.spacing.small
+                    Repeater {
+                        model: root.pills
+                        delegate: Pill {
+                            required property var modelData
+                            objectName: "newTab.pill." + modelData.type
+                            text: root.typeLabel(modelData.type) + "  " + modelData.count
+                            checked: root.pill === modelData.type
+                            onClicked: root.pill = checked ? "" : modelData.type
+                        }
+                    }
                 }
                 Repeater {
                     id: resultsRepeater
                     model: resultsColumn.visible ? root.results : []
-                    delegate: ResultRow {
+                    delegate: Column {
+                        id: resultItem
                         required property var modelData
                         required property int index
-                        objectName: "newTab.result." + modelData.key
+                        readonly property bool first: index === 0
+                            || root.results[index - 1].section !== modelData.section
                         width: resultsColumn.width
-                        result: modelData
-                        rowIndex: index
+                        SectionLabel {
+                            visible: resultItem.first
+                            topPadding: resultItem.index > 0 ? Theme.spacing.medium : 0
+                            bottomPadding: Theme.spacing.tiny
+                            text: root.sectionTitle(resultItem.modelData.section)
+                        }
+                        ResultRow {
+                            objectName: "newTab.result." + resultItem.modelData.key
+                            width: resultsColumn.width
+                            result: resultItem.modelData
+                            rowIndex: resultItem.index
+                        }
                     }
                 }
             }
@@ -428,6 +515,7 @@ Rectangle {
         readonly property string state: result.state
         readonly property bool running: state === "running"
         readonly property bool available: state === "available"
+        readonly property bool object: state === "object"
 
         implicitHeight: Math.max(Theme.size.controlLarge + Theme.spacing.small * 2,
                                  Theme.touch ? Theme.size.touchTarget : 0)
@@ -489,23 +577,37 @@ Rectangle {
                     tileSize: Theme.size.controlLarge
                 }
             }
-            LogosText {
+            ColumnLayout {
                 Layout.fillWidth: true
-                textFormat: Text.StyledText
-                text: Highlight.mark(row.result.title, root.typed, String(Theme.palette.primary))
-                font.pixelSize: Theme.typography.primaryText
-                elide: Text.ElideRight
+                spacing: 0
+                LogosText {
+                    Layout.fillWidth: true
+                    textFormat: Text.StyledText
+                    text: Highlight.mark(row.result.title, root.typed, String(Theme.palette.primary))
+                    font.pixelSize: Theme.typography.primaryText
+                    elide: Text.ElideRight
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    visible: row.result.subtitle !== ""
+                    textFormat: Text.StyledText
+                    text: Highlight.mark(row.result.subtitle, root.typed, String(Theme.palette.primary))
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    elide: Text.ElideRight
+                }
             }
             LogosText {
                 id: stateLabel
-                visible: row.running
+                visible: row.running || row.object
                 Layout.rightMargin: Theme.spacing.small
-                text: row.running ? qsTr("Running") : row.available ? qsTr("Install") : qsTr("Open")
+                text: row.object ? root.typeLabel(row.result.type)
+                    : row.running ? qsTr("Running") : row.available ? qsTr("Install") : qsTr("Open")
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
             }
             LogosButton {
-                visible: !row.running
+                visible: !row.running && !row.object
                 Layout.rightMargin: Theme.spacing.small
                 focusPolicy: Qt.NoFocus
                 text: stateLabel.text
@@ -754,6 +856,30 @@ Rectangle {
             onActivated: id => root.notificationCenter.activate(id)
             onDismissed: id => root.notificationCenter.dismiss(id)
             onClearRequested: root.notificationCenter.clearAll()
+        }
+    }
+
+    // A type pill: checkable, one touch target tall.
+    component Pill: AbstractButton {
+        id: pillButton
+        checkable: true
+        hoverEnabled: true
+        implicitHeight: Theme.touch ? Theme.size.touchTarget : Theme.size.controlLarge - Theme.spacing.small
+        leftPadding: Theme.spacing.medium
+        rightPadding: Theme.spacing.medium
+        Accessible.name: pillButton.text
+        background: Rectangle {
+            radius: Theme.spacing.radiusPill
+            color: pillButton.checked ? Theme.palette.primary
+                 : pillButton.hovered ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
+            border.width: pillButton.visualFocus ? Theme.size.focusWidth : Theme.size.borderWidth
+            border.color: pillButton.visualFocus ? Theme.palette.focus : Theme.palette.borderSubtle
+        }
+        contentItem: LogosText {
+            text: pillButton.text
+            verticalAlignment: Text.AlignVCenter
+            color: pillButton.checked ? Theme.palette.primaryForeground : Theme.palette.text
+            font.pixelSize: Theme.typography.secondaryText
         }
     }
 

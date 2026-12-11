@@ -37,10 +37,20 @@ inline const QString kAppLaunchParam  = QStringLiteral("app");
 // anywhere) and NOT web-reachable: a link must never be able to post one.
 inline const QString kNotificationsPostIntent = QStringLiteral("basecamp.notifications.post");
 
+// An app offers things for home's search to find: `{ objects: [envelope…] }`,
+// answered `{ ids }`; and takes them back: `{ keys: [...] }` or
+// `{ all: true }` (docs/experiments/OBJECTS.md). Serviced in C++
+// (ObjectStore); the publisher is the attested requester. NOT navigation and
+// NOT web-reachable.
+inline const QString kObjectsPublishIntent = QStringLiteral("basecamp.objects.publish");
+inline const QString kObjectsRetractIntent = QStringLiteral("basecamp.objects.retract");
+
 // Everything the shell provides that is serviced without a dialog or a move:
 // in its provides, in neither list above.
 inline const QStringList kServiceIntents = {
     kNotificationsPostIntent,
+    kObjectsPublishIntent,
+    kObjectsRetractIntent,
 };
 
 // Which of the shell's own capabilities a URL clicked outside Basecamp may

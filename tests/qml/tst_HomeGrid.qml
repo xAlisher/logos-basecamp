@@ -49,8 +49,10 @@ TestCase {
     function test_keys_move_and_resize_within_limits() {
         const l = HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds())
         const b = block(l, "notifications")
-        const right = HomeGrid.keyMove(l, "notifications", 1, 0)
-        verify(block(right, "notifications").x !== b.x || block(right, "notifications").y !== b.y)
+        const left = HomeGrid.keyMove(l, "notifications", -1, 0)
+        verify(block(left, "notifications").x !== b.x || block(left, "notifications").y !== b.y)
+        // At the right edge it stays.
+        compare(HomeGrid.keyMove(l, "notifications", 1, 0), l)
         const limits = HomeGrid.sizeLimits(b, 3, 380, 12)
         const taller = HomeGrid.keyResize(l, "notifications", 0, 1, limits)
         compare(block(taller, "notifications").h, b.h + 1)

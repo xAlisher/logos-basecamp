@@ -279,23 +279,28 @@ void TestShellIntents::testModuleDeclarationRestrictsEveryConfirmIntent()
 
 // basecamp.notifications.post: the shell provides it, it moves nobody (not a
 // hand-off) and no web page can cause one (docs/experiments/NOTIFICATIONS.md).
+// The same holds for publishing and retracting search objects
+// (docs/experiments/OBJECTS.md).
 void TestShellIntents::testNotificationsArePostedNotNavigatedOrLinked()
 {
-    QObject owner;
-    IntentRegistry* registry = freshRegistry(&owner);
-    const QString post = ShellIntents::kNotificationsPostIntent;
-    QCOMPARE(post, QStringLiteral("basecamp.notifications.post"));
-    QVERIFY(registry->declaresProvide(QStringLiteral("main_ui"), post));
-    QVERIFY(!registry->isHandoff(QStringLiteral("main_ui"), post));
-    QVERIFY(!ShellIntents::kNavigationIntents.contains(post));
-    QVERIFY(!ShellIntents::kWebReachableIntents.contains(post));
-    QVERIFY(!ShellIntents::kPackageConfirmIntents.contains(post));
-    const QJsonObject shell = ShellIntents::moduleDeclaration(
-        QStringLiteral("main_ui"), QStringLiteral("Logos"), QString(), QStringLiteral("logos_link"));
-    QVERIFY(strings(shell.value(QStringLiteral("provides"))).contains(post));
-    QVERIFY(!strings(shell.value(QStringLiteral("handoff"))).contains(post));
-    QVERIFY(!strings(shell.value(QStringLiteral("link")).toObject()
-                         .value(QStringLiteral("webIntents"))).contains(post));
+    QCOMPARE(ShellIntents::kNotificationsPostIntent, QStringLiteral("basecamp.notifications.post"));
+    QCOMPARE(ShellIntents::kObjectsPublishIntent, QStringLiteral("basecamp.objects.publish"));
+    QCOMPARE(ShellIntents::kObjectsRetractIntent, QStringLiteral("basecamp.objects.retract"));
+    for (const QString& post : ShellIntents::kServiceIntents) {
+        QObject owner;
+        IntentRegistry* registry = freshRegistry(&owner);
+        QVERIFY(registry->declaresProvide(QStringLiteral("main_ui"), post));
+        QVERIFY(!registry->isHandoff(QStringLiteral("main_ui"), post));
+        QVERIFY(!ShellIntents::kNavigationIntents.contains(post));
+        QVERIFY(!ShellIntents::kWebReachableIntents.contains(post));
+        QVERIFY(!ShellIntents::kPackageConfirmIntents.contains(post));
+        const QJsonObject shell = ShellIntents::moduleDeclaration(
+            QStringLiteral("main_ui"), QStringLiteral("Logos"), QString(), QStringLiteral("logos_link"));
+        QVERIFY(strings(shell.value(QStringLiteral("provides"))).contains(post));
+        QVERIFY(!strings(shell.value(QStringLiteral("handoff"))).contains(post));
+        QVERIFY(!strings(shell.value(QStringLiteral("link")).toObject()
+                             .value(QStringLiteral("webIntents"))).contains(post));
+    }
 }
 
 // An app may use it, never provide it: one that tried could read every other

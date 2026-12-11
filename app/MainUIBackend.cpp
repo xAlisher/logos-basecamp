@@ -12,6 +12,11 @@
 #include "ShellIntentEndpoint.h"
 #include "ShellIntents.h"
 #include "NotificationCenter.h"
+#include "ObjectRanker.h"
+#include "ObjectStore.h"
+
+#include <QDateTime>
+#include <algorithm>
 #include "DesktopNotifier.h"
 #include "DefaultApps.h"
 #include "IntentChooserQueue.h"
@@ -211,6 +216,15 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     connect(m_notifications, &NotificationCenter::activated, this, [this](const QString& app) {
         if (!app.isEmpty())
             m_uiPluginManager->onAppLauncherClicked(app);
+    });
+    // What apps publish for home's search (docs/experiments/OBJECTS.md).
+    m_objects = new ObjectStore(this);
+    m_objects->setIconResolver([this](const QString& app) {
+        return m_uiPluginManager->pluginIconUrl(appOrSelf(app));
+    });
+    connect(m_objects, &ObjectStore::changed, this, [this]() {
+        ++m_objectsRevision;
+        emit objectsRevisionChanged();
     });
     m_intentPresenter = new UIPluginPresenter(
         m_uiPluginManager,
@@ -698,6 +712,9 @@ int MainUIBackend::deliverShellIntent(const QString& dispatchId, const QString& 
     // Notifications: answered here, never through a dialog or the QML relay.
     if (intent == kNotificationsPostIntent)
         return postNotification(dispatchId, params, requesterName);
+    // Objects for search: the same, kept by the ObjectStore.
+    if (intent == kObjectsPublishIntent || intent == kObjectsRetractIntent)
+        return serviceObjects(dispatchId, intent, params, requesterName);
 
     // One approved change at a time, whichever app asks (ConfirmationQueue).
     if (kPackageConfirmIntents.contains(intent)) {
@@ -889,6 +906,9 @@ void MainUIBackend::rebuildIntentRegistry()
     m_intentRegistry->setModuleDeclarations(moduleDirs());
     pruneIntentChoices();
     emit intentDirectoryChanged();
+    // An app that no longer declares publishing (or is gone) loses its objects.
+    if (m_objects)
+        m_objects->retainApps(m_intentRegistry->modulesUsing(kObjectsPublishIntent));
 
     // Surface what was skipped or refused. Without this a malformed `uses`
     // block is invisible: the app's request comes back `not_declared` and the
@@ -1699,4 +1719,108 @@ void MainUIBackend::setNotificationsEnabled(const QString& app, bool enabled)
 {
     if (m_notifications)
         m_notifications->setMuted(app, !enabled);
+}
+
+// ── Objects for search ──────────────────────────────────────────────────────
+
+QString MainUIBackend::appOrSelf(const QString& name) const
+{
+    const QString app = m_uiPluginManager->appOfBackend(name);
+    return app.isEmpty() ? name : app;
+}
+
+int MainUIBackend::serviceObjects(const QString& dispatchId, const QString& intent,
+                                  const QVariantMap& params, const QString& requesterName)
+{
+    // The publisher is the requester the broker attests, never a payload
+    // field; a link is never one.
+    QString error;
+    QVariant data;
+    if (requesterName.isEmpty()
+        || (m_intentRegistry && m_intentRegistry->isLinkRequester(requesterName))) {
+        error = QStringLiteral("bad_request");
+    } else if (intent == kObjectsPublishIntent) {
+        QStringList ids;
+        error = m_objects->publish(requesterName, params, nullptr, &ids);
+        QVariantList list;
+        for (const QString& id : std::as_const(ids)) list << id;
+        data = QVariantMap{{QStringLiteral("ids"), list}};
+    } else {
+        error = m_objects->retract(requesterName, params);
+    }
+    QTimer::singleShot(0, this, [this, dispatchId, data, error]() {
+        respondToShellIntent(dispatchId, error.isEmpty(), error.isEmpty() ? data : QVariant(), error);
+    });
+    return 1;
+}
+
+namespace {
+// The object as home draws it: its envelope, and `app` as the person knows it
+// (a backend's objects show as its app's).
+QVariantMap forHome(QVariantMap o, const QString& app)
+{
+    o[QStringLiteral("publisher")] = o.value(QStringLiteral("app"));
+    o[QStringLiteral("app")] = app;
+    return o;
+}
+
+QVariantList countsList(const QHash<QString, int>& counts, const QString& key)
+{
+    QList<QPair<QString, int>> sorted;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) sorted << qMakePair(it.key(), it.value());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        return a.second != b.second ? a.second > b.second : a.first < b.first;
+    });
+    QVariantList out;
+    for (const auto& p : std::as_const(sorted))
+        out << QVariantMap{{key, p.first}, {QStringLiteral("count"), p.second}};
+    return out;
+}
+} // namespace
+
+QVariantList MainUIBackend::searchObjects(const QString& query, const QVariantMap& filter, int max) const
+{
+    QVariantList out;
+    if (!m_objects || query.trimmed().isEmpty())
+        return out;
+    QStringList ids = ObjectRanker::rank(m_objects->list(filter), query,
+                                         QDateTime::currentMSecsSinceEpoch());
+    ids = ids.mid(0, qBound(1, max, ObjectRanker::kMaxResults));
+    for (const QVariantMap& o : m_objects->getMany(ids))
+        if (!o.isEmpty())
+            out << forHome(o, appOrSelf(o.value(QStringLiteral("app")).toString()));
+    return out;
+}
+
+QVariantMap MainUIBackend::objectCounts(const QString& query) const
+{
+    if (!m_objects || query.trimmed().isEmpty())
+        return {};
+    const QStringList tokens = ObjectRanker::tokens(query);
+    if (tokens.isEmpty())
+        return {};
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QHash<QString, int> types, apps;
+    int total = 0;
+    for (const QVariant& v : m_objects->list()) {
+        const QVariantMap o = v.toMap();
+        if (ObjectRanker::score(o, tokens, now) < 0) continue;
+        ++total;
+        ++types[o.value(QStringLiteral("type")).toString()];
+        ++apps[appOrSelf(o.value(QStringLiteral("app")).toString())];
+    }
+    return {{QStringLiteral("total"), total},
+            {QStringLiteral("types"), countsList(types, QStringLiteral("type"))},
+            {QStringLiteral("apps"), countsList(apps, QStringLiteral("app"))}};
+}
+
+QVariantList MainUIBackend::appsWithType(const QString& type) const
+{
+    if (!m_objects)
+        return {};
+    QHash<QString, int> byApp;
+    const QHash<QString, int> counts = m_objects->countsOfType(type);
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+        byApp[appOrSelf(it.key())] += it.value();
+    return countsList(byApp, QStringLiteral("app"));
 }

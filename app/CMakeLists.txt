@@ -341,6 +341,8 @@ set(PROJECT_SOURCES
     MainUIBackend.cpp
     NotificationCenter.cpp
     DesktopNotifier.cpp
+    ObjectStore.cpp
+    ObjectRanker.cpp
     ShellIntents.cpp
 
     # Deep links: basecamp:// from a browser. LinkUrl.cpp is the parser and is

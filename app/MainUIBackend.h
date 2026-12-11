@@ -100,6 +100,9 @@ class MainUIBackend : public QObject {
     // Apps whose manifest declares basecamp.notifications.post, for Settings:
     // [{ name, displayName, icon, enabled }].
     Q_PROPERTY(QVariantList notificationApps READ notificationApps NOTIFY notificationAppsChanged)
+    // What apps published for search (basecamp.objects.publish): bumped on
+    // every change, so a view searching with searchObjects() asks again.
+    Q_PROPERTY(int objectsRevision READ objectsRevision NOTIFY objectsRevisionChanged)
     // Most-recently-closed apps, persisted across restarts.
     Q_PROPERTY(QVariantList recentlyClosedApps READ recentlyClosedApps NOTIFY recentlyClosedAppsChanged)
     Q_PROPERTY(QString currentVisibleApp READ currentVisibleApp NOTIFY currentVisibleAppChanged)
@@ -184,6 +187,18 @@ public:
     QObject* notifications() const;
     QVariantList notificationApps() const;
     Q_INVOKABLE void setNotificationsEnabled(const QString& app, bool enabled);
+    // Home's typed search (docs/experiments/OBJECTS.md): the objects apps
+    // published that match `query`, best first (ObjectRanker), at most `max`,
+    // narrowed by `filter` { types?, apps? }.
+    Q_INVOKABLE QVariantList searchObjects(const QString& query, const QVariantMap& filter = {},
+                                           int max = 50) const;
+    // How many match `query`, by type and by app, most first, ties by name:
+    // { total, types: [{ type, count }], apps: [{ app, count }] }. Uncapped:
+    // what the type pills count.
+    Q_INVOKABLE QVariantMap objectCounts(const QString& query) const;
+    // The apps that publish objects of `type`, most first (#36): [{ app, count }].
+    Q_INVOKABLE QVariantList appsWithType(const QString& type) const;
+    int objectsRevision() const { return m_objectsRevision; }
     QVariantList recentlyClosedApps() const;
     QString      currentVisibleApp() const;
     QStringList  loadingModules() const;
@@ -391,6 +406,7 @@ public slots:
 
 signals:
     void notificationAppsChanged();
+    void objectsRevisionChanged();
     void currentActiveSectionIndexChanged();
 
     void launcherAppsChanged();
@@ -625,6 +641,12 @@ private:
     class NotificationCenter* m_notifications = nullptr;
     int postNotification(const QString& dispatchId, const QVariantMap& params,
                          const QString& requesterName);
+    class ObjectStore* m_objects = nullptr;
+    // The app a backend module belongs to, or `name` itself.
+    QString appOrSelf(const QString& name) const;
+    int m_objectsRevision = 0;
+    int serviceObjects(const QString& dispatchId, const QString& intent,
+                       const QVariantMap& params, const QString& requesterName);
     struct ChooserAsk { QString intent; QString requester; };
     QHash<QString, ChooserAsk> m_chooserAsks;   // on screen or queued, by dispatch
     void requestIntentChooser(const QString& id, const QString& intent,

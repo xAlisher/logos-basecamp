@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-for app in intent_requester_demo intent_provider_a intent_provider_b intent_provider_manual notify_demo; do
+for app in intent_requester_demo intent_provider_a intent_provider_b intent_provider_manual notify_demo objects_demo; do
     # Human label the chooser shows — deliberately distinct from the module
     # name so the test can tell which string the dialog rendered.
     case "$app" in
@@ -24,6 +24,7 @@ for app in intent_requester_demo intent_provider_a intent_provider_b intent_prov
         intent_provider_b)     disp="Provider B" ;;
         intent_provider_manual) disp="Manual Provider" ;;
         notify_demo)           disp="Station Finder" ;;
+        objects_demo)          disp="Pocket Wallet" ;;
         *)                     disp="$app" ;;
     esac
     src="$WORK/$app"

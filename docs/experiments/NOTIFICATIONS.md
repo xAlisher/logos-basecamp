@@ -71,6 +71,9 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 - **Desktop**: while Basecamp is in the background, also to the desktop's notification centre
   (Linux, `org.freedesktop.Notifications`), "<App>: <title>". Back in Basecamp, or dismissed
   there, the desktop copies are withdrawn. Settings › Notifications › **Show on the desktop**.
+- **Feed**: each one is also a row in home's Feed and the Activity panel's feed
+  ([OBJECTS.md](OBJECTS.md#feed)), read from this same list (October #31): ✕ there dismisses it
+  here, a click there opens its app and dismisses it. The feed never marks them read.
 - **Settings › Notifications**: every installed app that declares the intent, with a switch.
   Off removes what it posted and drops what comes next; remembered.
 

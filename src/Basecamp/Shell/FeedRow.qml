@@ -1,0 +1,176 @@
+import QtQuick
+import QtQuick.Layouts
+
+import Logos.Theme
+import Logos.Controls
+import Logos.Icons
+import Basecamp.Icons
+
+// One row of the feed (AppFeed): what an app published or posted, or one of
+// Basecamp's own events. Who it came from leads the row, from Basecamp's
+// fields only (🛡️ G1): the app's tile and name for an app's row, Basecamp's
+// mark and "Basecamp" for the host's. An app's text is plain, never markup.
+//   row       a feed row (app/HomeFeed.h, or Feed.hostRows)
+//   source    { label, icon, fullBleed } (Feed.sourceOf)
+//   typeText  what the row is ("Transaction", "Notification")
+//   isNew     a dot on the tile: new since the person last looked
+//   timeText  "5 min ago"
+Rectangle {
+    id: root
+
+    property var row: ({})
+    property var source: ({})
+    property string typeText: ""
+    property bool isNew: false
+    property string timeText: ""
+
+    // A click: open the app (the view decides). Not for Basecamp's rows.
+    signal activated()
+    // ✕ on an app's notification: dismiss it, as in the bell.
+    signal dismissed()
+
+    readonly property bool fromBasecamp: row.source === "basecamp"
+    readonly property bool notification: row.source === "notification"
+    readonly property string sourceLabel: fromBasecamp ? qsTr("Basecamp") : (source.label || row.app || "")
+
+    implicitHeight: Math.max(content.implicitHeight + Theme.spacing.medium * 2,
+                             Theme.touch ? Theme.size.touchTarget : 0)
+    radius: Theme.spacing.radiusLarge
+    color: hover.hovered && !fromBasecamp ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
+
+    Accessible.role: fromBasecamp ? Accessible.StaticText : Accessible.Button
+    Accessible.name: root.sourceLabel + ": " + (root.row.title || "") + (root.isNew ? ", " + qsTr("new") : "")
+
+    border.width: root.activeFocus ? Theme.size.focusWidth : 0
+    border.color: Theme.palette.focus
+    // A keyboard stop: Tab reaches it, Enter opens it, Delete dismisses a notification.
+    activeFocusOnTab: !root.fromBasecamp
+    Keys.onReturnPressed: root.activated()
+    Keys.onEnterPressed: root.activated()
+    Keys.onDeletePressed: if (root.notification) root.dismissed()
+
+    HoverHandler { id: hover; enabled: !root.fromBasecamp; cursorShape: Qt.PointingHandCursor }
+    TapHandler { enabled: !root.fromBasecamp; onTapped: root.activated() }
+
+    RowLayout {
+        id: content
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.margins: Theme.spacing.medium
+        spacing: Theme.spacing.small
+
+        Item {
+            Layout.alignment: Qt.AlignTop
+            implicitWidth: Theme.size.controlSmall
+            implicitHeight: Theme.size.controlSmall
+
+            // Basecamp's own: its mark on a plate, never an app's tile.
+            Rectangle {
+                objectName: root.objectName + ".basecampMark"
+                anchors.fill: parent
+                visible: root.fromBasecamp
+                radius: Theme.spacing.radiusMedium
+                color: Theme.palette.surfaceRaised
+                LogosIcon {
+                    anchors.centerIn: parent
+                    width: Theme.size.iconSmall
+                    height: Theme.size.iconSmall
+                    source: BasecampIcons.logo
+                    color: Theme.palette.text
+                }
+            }
+            LogosTile {
+                anchors.centerIn: parent
+                visible: !root.fromBasecamp
+                label: root.sourceLabel
+                source: root.source.icon || root.row.icon || ""
+                insetArtwork: !(root.source.fullBleed === true || root.row.iconFullBleed === true)
+                fallbackColor: Theme.palette.surfaceRaised
+                tileSize: Theme.size.controlSmall
+                interactive: false
+            }
+            Rectangle {
+                objectName: root.objectName + ".new"
+                visible: root.isNew
+                width: 10
+                height: 10
+                radius: 5
+                x: parent.width - width / 2 - 1
+                y: -height / 2 + 1
+                color: Theme.palette.primary
+                border.width: 2
+                border.color: root.color
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacing.tiny
+                LogosText {
+                    objectName: root.objectName + ".source"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    text: root.typeText !== "" ? root.sourceLabel + " · " + root.typeText : root.sourceLabel
+                    textFormat: Text.PlainText
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    font.weight: root.fromBasecamp ? Theme.typography.weightMedium : Theme.typography.weightRegular
+                    elide: Text.ElideRight
+                }
+                LogosText {
+                    visible: root.timeText !== ""
+                    text: root.timeText
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                }
+            }
+            LogosText {
+                objectName: root.objectName + ".title"
+                Layout.fillWidth: true
+                text: root.row.title || ""
+                textFormat: Text.PlainText
+                color: root.row.level === "error" ? Theme.palette.error : Theme.palette.text
+                font.pixelSize: Theme.typography.primaryText
+                font.weight: root.isNew ? Theme.typography.weightMedium : Theme.typography.weightRegular
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+            LogosText {
+                Layout.fillWidth: true
+                visible: (root.row.subtitle || "") !== ""
+                text: root.row.subtitle || ""
+                textFormat: Text.PlainText
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+            }
+            LogosProgressBar {
+                objectName: root.objectName + ".progress"
+                visible: typeof root.row.progress === "number" && root.row.progress >= 0
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spacing.tiny
+                from: 0
+                to: 100
+                value: Math.max(0, Math.min(100, root.row.progress || 0))
+            }
+        }
+
+        LogosIconButton {
+            objectName: root.objectName + ".dismiss"
+            visible: root.notification
+            Layout.alignment: Qt.AlignTop
+            iconSource: LogosIcons.close
+            flat: true
+            Accessible.name: qsTr("Dismiss")
+            onClicked: root.dismissed()
+        }
+    }
+}

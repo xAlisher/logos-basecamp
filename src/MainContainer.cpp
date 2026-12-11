@@ -1387,6 +1387,12 @@ void MainContainer::noteActivitySeen()
     if ((m_activityWidget && m_activityWidget->isVisible()) || onHome)
         m_activityLog->markSeen();
     m_tabArea->setActivityUnread(m_activityLog->unseen() > 0);
+    // The feed's visit (docs/experiments/OBJECTS.md "Feed"): what home or the
+    // panel shows while on screen is seen; a dot stays until it is left.
+    if (m_activityWidget && m_activityWidget->rootObject())
+        m_activityWidget->rootObject()->setProperty("looking", m_activityWidget->isVisible());
+    if (m_newTabWidget && m_newTabWidget->rootObject())
+        m_newTabWidget->rootObject()->setProperty("looking", TabArea::isNewTabKey(m_tabArea->currentKey()));
 }
 
 // ── Notifications ───────────────────────────────────────────────────────────

@@ -33,8 +33,9 @@ are gone there, so they are not ported.
   the button, its ✕, Esc or a press anywhere else. A dot on the button while Activity holds
   something not seen yet. (basecamp-default #44, #31.)
 - **Activity** lists what the host already tells the shell: installs, updates, removals, apps
-  that stopped or couldn't open, a failed install, offline and back; Clear empties it. Kept on
-  this device, the last 100. No app can write to it. It is no longer on the home page.
+  that stopped or couldn't open, a failed install, offline and back. Kept on this device, the
+  last 100. No app can write to it. On `exp-0.4/polish` the panel also shows the feed (what apps
+  published and posted), each row marked with who it came from; see Feed below.
 
 **Phone width (below 600 px)**
 - **One bar at the bottom**, no title bar: `[ current app · search ] [ open apps ]`.
@@ -71,7 +72,10 @@ are gone there, so they are not ported.
 - **Home widget grid (#49 to #54).** Recent apps, Notifications, Activity and All apps as cards
   on a grid: columns by width (one below 600 px), Edit home to move (drag or arrows), resize
   (corner or Shift+arrows) and hide them, one layout saved per column count. The Activity panel
-  in the tab bar stays.
+  in the tab bar stays. The Feed widget joined them later (below).
+- **Feed.** What apps published and posted, newest first: a Feed widget on home and, in the
+  Activity panel, October's sidebar in feed mode (#44) with Basecamp's own events merged in and
+  marked as Basecamp's. Spec: [OBJECTS.md](OBJECTS.md#feed).
 - **Typed search (shell objects).** Apps publish objects (`basecamp.objects.publish` /
   `retract`); home's search shows them first with type pills and counts, and a pill lists the
   apps with that type (#36). Rate caps (#63). Spec and what is left: [OBJECTS.md](OBJECTS.md).

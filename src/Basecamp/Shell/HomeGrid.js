@@ -5,7 +5,7 @@
 // layout, so they are tested outside the page (tests/qml/tst_HomeGrid.qml).
 // NewTabPage.qml holds the state and saves it; nothing here touches QML.
 //
-// A widget is one of home's cards (widgets()): Recent apps, All apps,
+// A widget is one of home's cards (widgets()): Recent apps, Feed, All apps,
 // Activity, Notifications. Each is an id; what it draws is the page's.
 
 function str(v) { return typeof v === "string" ? v : "" }
@@ -20,8 +20,11 @@ function arr(v) {
 }
 
 // Home's widgets in their first order, with the block each starts as.
+// `lead`: a widget that, new to a saved layout, goes near the top rather
+// than at the end (the Feed, home's main content).
 var kWidgets = [
     { id: "recent",        w: 2, h: 2 },
+    { id: "feed",          w: 1, h: 4, lead: true },
     { id: "notifications", w: 1, h: 2 },
     { id: "activity",      w: 1, h: 3 },
     { id: "apps",          w: 2, h: 3 }
@@ -259,10 +262,36 @@ function layoutFor(saved, columns, ids) {
         base = fitTo(from, columns)
     }
     var has = base.blocks.map(function (b) { return b.id })
-    var added = ids.filter(function (id) { return has.indexOf(id) < 0 })
+    var missing = ids.filter(function (id) { return has.indexOf(id) < 0 })
+    var added = missing.filter(function (id) { return !isLead(id) })
         .map(function (id) { return { id: id, x: 0, y: 0, w: kNewBlock.w, h: kNewBlock.h } })
-    if (added.length === 0) return base
-    return compact({ columns: columns, blocks: base.blocks.concat(flow(added, columns, base.blocks)) })
+    var out = added.length === 0 ? base
+        : compact({ columns: columns, blocks: base.blocks.concat(flow(added, columns, base.blocks)) })
+    var leads = missing.filter(isLead)
+    for (var i = 0; i < leads.length; ++i) out = addLead(out, leads[i])
+    return out
+}
+
+function isLead(id) {
+    for (var i = 0; i < kWidgets.length; ++i)
+        if (kWidgets[i].id === id) return kWidgets[i].lead === true
+    return false
+}
+
+// `id` (a lead widget, its starting block) added to `layout` near the top:
+// in the top right corner with two columns or more, else under the first
+// card; the cards there move down (settle).
+function addLead(layout, id) {
+    var start = null
+    for (var i = 0; i < kWidgets.length; ++i) if (kWidgets[i].id === id) start = kWidgets[i]
+    var w = Math.min(start.w, layout.columns)
+    var first = readingOrder(layout.blocks)[0]
+    var x = layout.columns > 1 ? layout.columns - w : 0
+    var y = layout.columns > 1 || !first ? 0 : first.y + first.h
+    // Placed below everything first, so settle only moves it up into place.
+    var withIt = { columns: layout.columns,
+                   blocks: layout.blocks.concat([{ id: id, x: x, y: kMaxY, w: w, h: start.h }]) }
+    return settle(withIt, id, { x: x, y: y, w: w, h: start.h })
 }
 
 // How many rows the layout takes.

@@ -32,7 +32,9 @@ Item {
     height: Math.max(1, column.implicitHeight)
 
     onListOpenChanged: if (listOpen) toasts.clear()
-    onMaxToastsChanged: while (toasts.count > maxToasts) toasts.remove(toasts.count - 1)
+    onMaxToastsChanged: {
+        while (toasts.count > maxToasts) toasts.remove(toasts.count - 1)
+    }
 
     function appOf(name) {
         for (const a of root.apps) if (a.name === name) return a

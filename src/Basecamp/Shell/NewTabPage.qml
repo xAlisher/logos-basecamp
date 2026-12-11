@@ -9,10 +9,13 @@ import Basecamp.Icons
 
 import "SearchHighlight.js" as Highlight
 import "HomeGrid.js" as HomeGrid
+import "Feed.js" as Feed
 
 // Basecamp's home (the "Basecamp" tab): search, and under it a grid of
-// widgets: Recent apps, Notifications, Activity and All apps (see Widgets
-// below). Applications, Package Manager and Settings are listed like any app.
+// widgets: Recent apps, Feed, Notifications, Activity and All apps (see
+// Widgets below). The Feed is what apps published and posted, newest first
+// (backend.homeFeed, docs/experiments/OBJECTS.md "Feed"). Applications,
+// Package Manager and Settings are listed like any app.
 // Picking a tile asks the shell to turn the current home tab into that app.
 // Activity stays in the tab bar's Activity panel too (ActivityPanel.qml).
 // At phone width (searchInBar, set by the shell) the one bar at the bottom is
@@ -270,12 +273,44 @@ Rectangle {
         HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0))
     readonly property var notificationCenter: backend.notifications || null
     readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
+
+    // ── Feed (SHELL-OBJECTS-SPEC §7) ────────────────────────────────────
+    // What apps published and posted, newest first, at most 200 (the host's
+    // cap); `total` is how many there were. Rows new on this visit keep a
+    // dot (feedNew) after home marks them seen; a visit ends when home is
+    // left (`looking`, set by the shell).
+    property bool looking: true
+    property var feedNew: ({})
+    readonly property var feed: {
+        backend.objectsRevision
+        root.notificationItems
+        if (root.hiddenWidgets.indexOf("feed") >= 0 || !backend.homeFeed) return { rows: [], total: 0 }
+        return backend.homeFeed(200)
+    }
+    readonly property bool feedShown: root.looking && root.query.length === 0
+        && root.hiddenWidgets.indexOf("feed") < 0
+    function noteFeedSeen() {
+        if (root.feedShown)
+            root.feedNew = Feed.visit(root.feedNew, root.feed.rows, refs => backend.markObjectsSeen(refs))
+    }
+    onFeedChanged: Qt.callLater(root.noteFeedSeen)
+    onFeedShownChanged: root.noteFeedSeen()
+    onLookingChanged: if (!looking) feedNew = ({})
+    // A row's app: a notification is dismissed as the bell does on a click;
+    // either way the app opens in this tab, as a search result does. The
+    // object itself needs a host hook (OBJECTS.md).
+    function openFeedRow(row) {
+        if (row.source === "notification" && root.notificationCenter)
+            root.notificationCenter.dismiss(row.ref)
+        if (row.app) root.launchApp(row.app)
+    }
     // The card that had the keys before the grid changed, to give them back.
     property string focusWidget: ""
 
     function widgetTitle(id) {
         return id === "recent" ? qsTr("Recent apps")
              : id === "apps" ? qsTr("All apps")
+             : id === "feed" ? qsTr("Feed")
              : id === "activity" ? qsTr("Activity")
              : id === "notifications" ? qsTr("Notifications") : id
     }
@@ -397,7 +432,7 @@ Rectangle {
                     bottomPadding: Theme.spacing.small
                     Repeater {
                         model: root.pills
-                        delegate: Pill {
+                        delegate: FilterPill {
                             required property var modelData
                             objectName: "newTab.pill." + modelData.type
                             text: root.typeLabel(modelData.type) + "  " + modelData.count
@@ -678,6 +713,7 @@ Rectangle {
             clip: true
             sourceComponent: card.wid === "recent" ? recentWidget
                            : card.wid === "apps" ? appsWidget
+                           : card.wid === "feed" ? feedWidget
                            : card.wid === "activity" ? activityWidget
                            : card.wid === "notifications" ? notificationsWidget : null
         }
@@ -839,6 +875,18 @@ Rectangle {
         }
     }
     Component {
+        id: feedWidget
+        AppFeed {
+            objectName: "newTab.feed"
+            rows: root.feed.rows
+            total: root.feed.total
+            apps: root.apps
+            newIds: root.feedNew
+            onActivated: row => root.openFeedRow(row)
+            onDismissed: row => { if (root.notificationCenter) root.notificationCenter.dismiss(row.ref) }
+        }
+    }
+    Component {
         id: activityWidget
         ActivityFeed {
             objectName: "newTab.activity"
@@ -857,31 +905,6 @@ Rectangle {
             onActivated: id => root.notificationCenter.activate(id)
             onDismissed: id => root.notificationCenter.dismiss(id)
             onClearRequested: root.notificationCenter.clearAll()
-        }
-    }
-
-    // A type pill: checkable, one touch target tall.
-    component Pill: AbstractButton {
-        id: pillButton
-        hoverEnabled: true
-        implicitHeight: Theme.size.touchTarget
-        leftPadding: Theme.spacing.medium
-        rightPadding: Theme.spacing.medium
-        Accessible.name: pillButton.text
-        Accessible.checkable: true
-        Accessible.checked: pillButton.checked
-        background: Rectangle {
-            radius: Theme.spacing.radiusPill
-            color: pillButton.checked ? Theme.palette.primary
-                 : pillButton.hovered ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
-            border.width: pillButton.visualFocus ? Theme.size.focusWidth : Theme.size.borderWidth
-            border.color: pillButton.visualFocus ? Theme.palette.focus : Theme.palette.borderSubtle
-        }
-        contentItem: LogosText {
-            text: pillButton.text
-            verticalAlignment: Text.AlignVCenter
-            color: pillButton.checked ? Theme.palette.primaryForeground : Theme.palette.text
-            font.pixelSize: Theme.typography.secondaryText
         }
     }
 

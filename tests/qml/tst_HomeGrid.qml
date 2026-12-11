@@ -49,10 +49,12 @@ TestCase {
     function test_keys_move_and_resize_within_limits() {
         const l = HomeGrid.layoutFor({}, 3, HomeGrid.widgetIds())
         const b = block(l, "notifications")
-        const left = HomeGrid.keyMove(l, "notifications", -1, 0)
-        verify(block(left, "notifications").x !== b.x || block(left, "notifications").y !== b.y)
-        // At the right edge it stays.
-        compare(HomeGrid.keyMove(l, "notifications", 1, 0), l)
+        // The Feed starts in the right column; left moves it, right does not.
+        const f = block(l, "feed")
+        compare(f.x + f.w, 3)
+        const left = HomeGrid.keyMove(l, "feed", -1, 0)
+        verify(block(left, "feed").x !== f.x || block(left, "feed").y !== f.y)
+        compare(HomeGrid.keyMove(l, "feed", 1, 0), l)
         const limits = HomeGrid.sizeLimits(b, 3, 380, 12)
         const taller = HomeGrid.keyResize(l, "notifications", 0, 1, limits)
         compare(block(taller, "notifications").h, b.h + 1)
@@ -70,6 +72,29 @@ TestCase {
         const lim = { minW: 1, maxW: 3, minH: 2, maxH: 8 }
         compare(HomeGrid.snapSize(780, 380, 392, 132, 12, lim), { w: 2, h: 3 })
         compare(HomeGrid.snapSize(10, 10, 392, 132, 12, lim), { w: 1, h: 2 })
+    }
+
+    function test_feed_is_second_and_new_to_a_saved_layout_goes_near_the_top() {
+        // A first layout: the Feed right after Recent apps, every width.
+        for (let c = 1; c <= 4; ++c)
+            compare(ids({ blocks: HomeGrid.readingOrder(HomeGrid.layoutFor({}, c, HomeGrid.widgetIds()).blocks) })[1],
+                    "feed", c + " columns")
+        // A layout saved before the Feed existed gets it at the top right, or
+        // under the first card at one column; nothing overlaps.
+        const before = HomeGrid.widgetIds().filter(id => id !== "feed")
+        for (let c = 1; c <= 3; ++c) {
+            const saved = {}
+            saved[String(c)] = HomeGrid.layoutFor({}, c, before)
+            const now = HomeGrid.layoutFor(saved, c, HomeGrid.widgetIds())
+            const f = block(now, "feed")
+            verify(f !== null, "feed added at " + c)
+            verify(noOverlaps(now), "no overlaps at " + c)
+            if (c > 1) { compare(f.y, 0); compare(f.x + f.w, c) }
+            else compare(ids({ blocks: HomeGrid.readingOrder(now.blocks) })[1], "feed")
+        }
+        // Hidden, it stays hidden: a widget the person hid is not a new one.
+        const hidden = HomeGrid.layoutFor({ "2": HomeGrid.layoutFor({}, 2, before) }, 2, before)
+        verify(ids(hidden).indexOf("feed") < 0)
     }
 
     function test_hidden_widgets_drop_out_and_come_back_at_the_end() {

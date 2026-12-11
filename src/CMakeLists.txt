@@ -206,6 +206,10 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/NotificationToasts.qml
         Basecamp/Shell/SearchHighlight.js
         Basecamp/Shell/HomeGrid.js
+        Basecamp/Shell/Feed.js
+        Basecamp/Shell/FeedRow.qml
+        Basecamp/Shell/AppFeed.qml
+        Basecamp/Shell/FilterPill.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml

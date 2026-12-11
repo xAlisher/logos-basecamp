@@ -198,6 +198,12 @@ public:
     Q_INVOKABLE QVariantMap objectCounts(const QString& query) const;
     // The apps that publish objects of `type`, most first (#36): [{ app, count }].
     Q_INVOKABLE QVariantList appsWithType(const QString& type) const;
+    // Home's feed (app/HomeFeed): what apps published and posted, newest
+    // first, at most `max` (≤ 200): { rows, total }. Read again on
+    // objectsRevision and on the notifications' itemsChanged.
+    Q_INVOKABLE QVariantMap homeFeed(int max = 200) const;
+    // A view showed these objects (ids from the store, a feed row's `ref`).
+    Q_INVOKABLE void markObjectsSeen(const QStringList& ids);
     int objectsRevision() const { return m_objectsRevision; }
     QVariantList recentlyClosedApps() const;
     QString      currentVisibleApp() const;

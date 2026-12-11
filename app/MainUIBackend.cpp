@@ -13,6 +13,7 @@
 #include "ShellIntents.h"
 #include "NotificationCenter.h"
 #include "ObjectRanker.h"
+#include "HomeFeed.h"
 #include "ObjectStore.h"
 
 #include <QDateTime>
@@ -1812,6 +1813,20 @@ QVariantMap MainUIBackend::objectCounts(const QString& query) const
     return {{QStringLiteral("total"), total},
             {QStringLiteral("types"), countsList(types, QStringLiteral("type"))},
             {QStringLiteral("apps"), countsList(apps, QStringLiteral("app"))}};
+}
+
+QVariantMap MainUIBackend::homeFeed(int max) const
+{
+    if (!m_objects || !m_notifications)
+        return { { QStringLiteral("rows"), QVariantList() }, { QStringLiteral("total"), 0 } };
+    return HomeFeed::build(m_objects->list(), m_notifications->items(), max,
+                           [this](const QString& app) { return appOrSelf(app); });
+}
+
+void MainUIBackend::markObjectsSeen(const QStringList& ids)
+{
+    if (m_objects)
+        m_objects->markSeen(ids);
 }
 
 QVariantList MainUIBackend::appsWithType(const QString& type) const

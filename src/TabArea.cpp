@@ -27,6 +27,7 @@
 #include <QFontMetrics>
 #include <QScrollArea>
 
+#include "TabSwitchProbe.h"
 #include "ThemeColours.h"
 
 namespace {
@@ -1119,6 +1120,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_switcher = switcher;
     m_stack->addWidget(m_switcher);
 
+    m_probe = TabSwitchProbe::create(m_tabs, this);
     connect(m_tabs, &QTabBar::currentChanged, this, &TabArea::onCurrentChanged);
     connect(m_tabs, &QTabBar::tabCloseRequested, this, [this](int i) {
         const QString key = m_tabs->tabData(i).toString();
@@ -1619,7 +1621,10 @@ void TabArea::onCurrentChanged(int index)
     m_prevKey = key;
     if (!isNewTabKey(key))
         m_returnKey = key;
-    if (QWidget* w = contentFor(key)) {
+    QWidget* w = contentFor(key);
+    if (m_probe)
+        m_probe->begin(key, w);
+    if (w) {
         if (m_stack->indexOf(w) < 0)
             m_stack->addWidget(w);
         m_stack->setCurrentWidget(w);
@@ -1637,7 +1642,11 @@ void TabArea::onCurrentChanged(int index)
             }
         }
     }
+    if (m_probe)
+        m_probe->stackDone();
     emit currentKeyChanged(key);
+    if (m_probe)
+        m_probe->handlersDone();
 }
 
 void TabArea::nextTab(int delta)

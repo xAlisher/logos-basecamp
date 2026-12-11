@@ -48,6 +48,8 @@ set(SOURCES
     ShortcutBridge.cpp
     TabArea.h
     TabArea.cpp
+    TabSwitchProbe.h
+    TabSwitchProbe.cpp
     ShellDevQml.h
     ShellDevQml.cpp
     ThemeColours.h

@@ -384,6 +384,12 @@ private:
 
     // Row shape shared by launcherApps() and recentlyClosedApps().
     QVariantMap buildAppRow(const QString& pluginName) const;
+    // launcherApps() as last built. QML reads the property again on every
+    // access to one of its rows (Qt 6 sequence references), so a binding that
+    // sorts 40 apps rebuilt the list hundreds of times. Dropped on
+    // launcherAppsChanged and at the next event-loop turn.
+    mutable QVariantList m_launcherAppsCache;
+    mutable bool m_launcherAppsCached = false;
 
     // Cache of UI plugin name → metadata, fed by PackageCoordinator's
     // uiPluginsFetched signal. Used to dispatch loads (type, path, view,

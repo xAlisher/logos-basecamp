@@ -69,6 +69,9 @@ UIPluginManager::UIPluginManager(LogosAPI* logosAPI,
     // this chain the welcome page evaluates the list once against an empty
     // metadata map, filters everything out, and never re-checks: a list restored
     // from disk stays invisible for the whole session.
+    // First connection, so the cache is gone before any reader runs.
+    connect(this, &UIPluginManager::launcherAppsChanged,
+            this, [this]() { m_launcherAppsCached = false; });
     connect(this, &UIPluginManager::launcherAppsChanged,
             this, &UIPluginManager::recentlyClosedAppsChanged);
 
@@ -685,10 +688,14 @@ bool UIPluginManager::isUiAppLoaded(const QString& moduleName) const
 
 void UIPluginManager::setCurrentVisibleApp(const QString& pluginName)
 {
+    // Only currentVisibleAppChanged: no launcherApps row depends on which app
+    // is in front (buildAppRow), and every launcherAppsChanged rebuilds the
+    // list in each of its readers (home's tiles, Settings, search, Activity).
+    // On every tab switch that work ran before the new tab could paint
+    // (docs/experiments/TAB-SWITCH.md).
     if (m_currentVisibleApp != pluginName) {
         m_currentVisibleApp = pluginName;
         emit currentVisibleAppChanged();
-        emit launcherAppsChanged();
     }
 }
 
@@ -838,6 +845,8 @@ QVariantMap UIPluginManager::buildAppRow(const QString& pluginName) const
 
 QVariantList UIPluginManager::launcherApps() const
 {
+    if (m_launcherAppsCached)
+        return m_launcherAppsCache;
     QVariantList apps;
     QStringList availablePlugins = findAvailableUiPlugins();
 
@@ -859,6 +868,11 @@ QVariantList UIPluginManager::launcherApps() const
         apps.append(buildAppRow(pluginName));
     }
 
+    // Kept for this event-loop turn only: whatever changes a row without
+    // emitting launcherAppsChanged is still seen at the next read after it.
+    m_launcherAppsCache = apps;
+    m_launcherAppsCached = true;
+    QTimer::singleShot(0, this, [this]() { m_launcherAppsCached = false; });
     return apps;
 }
 

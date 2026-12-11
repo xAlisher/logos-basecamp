@@ -9,6 +9,7 @@ class QStackedWidget;
 class QLabel;
 class QLineEdit;
 class QToolButton;
+class TabSwitchProbe;
 
 // Basecamp's tab frame: one bar with the tabs, "+", a drag area, the Activity
 // button and the window buttons, over a stack with one page per tab. A tab is
@@ -138,6 +139,7 @@ private:
     QWidget* m_buttons = nullptr;
     QToolButton* m_maxButton = nullptr;
     QStackedWidget* m_stack = nullptr;
+    TabSwitchProbe* m_probe = nullptr;      // BASECAMP_TAB_TIMING only
     QWidget* m_newTabPage = nullptr;
     int m_newCounter = 0;
     QHash<QString, QWidget*> m_detached;    // key -> its own window

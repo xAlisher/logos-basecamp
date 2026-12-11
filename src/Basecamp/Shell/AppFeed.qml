@@ -9,29 +9,34 @@ import Logos.Icons
 
 import "Feed.js" as Feed
 
-// The feed (docs/experiments/OBJECTS.md "Feed"): what apps published and
-// posted, newest first, a row each (FeedRow), and in the Activity panel
-// Basecamp's own events among them, marked as Basecamp's. Data in, signals
-// out: the host owns the rows (backend.homeFeed), the shell its Activity.
+// Activity (docs/experiments/NOTIFICATIONS.md, OBJECTS.md "Feed"), in two
+// tiers. On top, "needs you": the unread notifications apps posted, each with
+// ✕ (read: it moves down into the feed) and Dismiss all. Under it the feed:
+// what apps published, the notifications already read and, where the view
+// passes them, Basecamp's own events, newest first, a row each (FeedRow).
+// Data in, signals out: the host owns the rows (backend.homeFeed,
+// NotificationCenter), the shell its ActivityLog.
+//   needsYou    unread notifications as rows (Feed.needsYou)
+//   calmText    said under "Needs you" when nothing does; "" hides the tier then
 //   rows        feed rows, newest first (app/HomeFeed.h; Feed.hostRows)
 //   total       how many the host had before its cap (200)
 //   apps        backend.launcherApps: each row's app name and icon
 //   newIds      row id -> true: new on this visit (a dot)
-//   filterable  a search field and pills (the Activity panel, #44)
-//   scrolls     true: the list scrolls in the height it is given
+//   filterable  a search field and pills over the feed (the panel, #44)
 //   closable    a close button (the panel)
 //   clearText   a link that asks to clear (Basecamp's events); "" for none
 ColumnLayout {
     id: root
 
+    property var needsYou: []
+    property string calmText: ""
     property var rows: []
     property int total: rows.length
     property var apps: []
     property var newIds: ({})
-    property string title: qsTr("Feed")
-    property string emptyText: qsTr("Nothing yet. What your apps publish, a payment or a message, shows up here, newest first.")
+    property string title: qsTr("Activity")
+    property string emptyText: qsTr("Nothing yet. When an app needs you, it shows up here first. What your apps publish, a payment or a message, follows, newest first.")
     property bool filterable: false
-    property bool scrolls: true
     property bool closable: false
     property string clearText: ""
     // Rows drawn at once; Show more adds a page.
@@ -39,7 +44,11 @@ ColumnLayout {
     property int shown: pageSize
 
     signal activated(var row)
+    // ✕ on a read notification in the feed: remove it.
     signal dismissed(var row)
+    // ✕ on one that needs you: read, it moves down into the feed.
+    signal markedRead(var row)
+    signal allMarkedRead()
     signal clearRequested()
     signal closeRequested()
 
@@ -54,6 +63,16 @@ ColumnLayout {
     onQueryChanged: root.shown = root.pageSize
 
     spacing: Theme.spacing.small
+
+    // Anything at all in either tier.
+    readonly property bool anything: root.needsYou.length > 0 || root.rows.length > 0
+
+    component TierLabel: LogosText {
+        font.pixelSize: Theme.typography.secondaryText
+        font.weight: Theme.typography.weightMedium
+        color: Theme.palette.textSecondary
+        elide: Text.ElideRight
+    }
 
     function sourceOf(app) { return Feed.sourceOf(app, root.apps) }
     function typeText(type) {
@@ -110,55 +129,135 @@ ColumnLayout {
         }
     }
 
-    LogosSearchBar {
-        objectName: root.objectName + ".search"
-        visible: root.filterable && root.rows.length > 0
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(Theme.size.touchTarget, Theme.size.controlLarge)
-        placeholderText: qsTr("Search activity…")
-        onTextChanged: root.query = text
-    }
-
-    // A pill for all, Basecamp's events, and each type apps used, with how many.
-    Flow {
-        objectName: root.objectName + ".pills"
-        visible: root.filterable && root.pills.length > 1
-        Layout.fillWidth: true
-        spacing: Theme.spacing.small
-        Repeater {
-            model: root.filterable ? [{ id: "", count: root.rows.length }].concat(root.pills) : []
-            delegate: FilterPill {
-                required property var modelData
-                objectName: root.objectName + ".pill." + (modelData.id || "all")
-                text: (modelData.id ? root.pillText(modelData.id) : qsTr("All")) + "  " + modelData.count
-                checked: root.pill === modelData.id
-                onClicked: root.pill = modelData.id
-            }
-        }
-    }
-
-    LogosText {
-        objectName: root.objectName + ".empty"
-        visible: root.shownRows.length === 0
-        Layout.fillWidth: true
-        text: root.rows.length === 0 ? root.emptyText : qsTr("Nothing matches.")
-        color: Theme.palette.textTertiary
-        font.pixelSize: Theme.typography.secondaryText
-        wrapMode: Text.Wrap
-    }
-
     ListView {
         id: list
         objectName: root.objectName + ".list"
         Layout.fillWidth: true
-        Layout.fillHeight: root.scrolls
-        Layout.preferredHeight: root.scrolls ? -1 : contentHeight
-        interactive: root.scrolls
+        Layout.fillHeight: true
         clip: true
         spacing: Theme.spacing.tiny
         model: root.shownRows.slice(0, root.shown)
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
+        // At the top until the person scrolls away from it (the header's pin).
+        property bool pinnedTop: true
+        onMovementEnded: pinnedTop = atYBeginning
+        // No current row, ever: the list is a focus scope that gives its
+        // current row the focus (a ring on a row nobody tabbed to), and it
+        // makes row 0 current again whenever its rows change. Rows are Tab stops.
+        currentIndex: -1
+        onCurrentIndexChanged: {
+            if (currentIndex === -1) return
+            const row = currentItem
+            currentIndex = -1
+            if (row) row.focus = false
+        }
+
+        // The tier on top, then the feed's search, pills and empty line.
+        header: Column {
+            width: ListView.view ? ListView.view.width : 0
+            spacing: Theme.spacing.small
+            bottomPadding: Theme.spacing.small
+            // The list keeps contentY when its header grows or shrinks, which
+            // would hide what needs you above the top: unless the person
+            // scrolled away from the top, the view stays at the top.
+            onHeightChanged: if (list.pinnedTop) Qt.callLater(list.positionViewAtBeginning)
+
+            Column {
+                objectName: root.objectName + ".needsYou"
+                width: parent.width
+                spacing: Theme.spacing.tiny
+                visible: root.needsYou.length > 0 || (root.calmText !== "" && root.anything)
+                RowLayout {
+                    width: parent.width
+                    spacing: Theme.spacing.small
+                    TierLabel {
+                        objectName: root.objectName + ".needsYou.label"
+                        Layout.fillWidth: true
+                        text: root.needsYou.length > 0 ? qsTr("Needs you · %1").arg(root.needsYou.length) : qsTr("Needs you")
+                    }
+                    LogosLink {
+                        objectName: root.objectName + ".needsYou.all"
+                        visible: root.needsYou.length > 1
+                        text: qsTr("Dismiss all")
+                        underline: false
+                        onActivated: root.allMarkedRead()
+                    }
+                }
+                LogosText {
+                    objectName: root.objectName + ".needsYou.calm"
+                    visible: root.needsYou.length === 0
+                    width: parent.width
+                    text: root.calmText
+                    color: Theme.palette.textTertiary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: root.needsYou
+                    delegate: FeedRow {
+                        required property var modelData
+                        required property int index
+                        objectName: root.objectName + ".needsYou." + index
+                        width: parent ? parent.width : 0
+                        row: modelData
+                        source: root.sourceOf(modelData.app)
+                        typeText: root.typeText(modelData.type)
+                        isNew: true
+                        timeText: root.ago(modelData.time)
+                        dismissText: qsTr("Dismiss")
+                        onActivated: root.activated(modelData)
+                        onDismissed: root.markedRead(modelData)
+                    }
+                }
+            }
+
+            TierLabel {
+                objectName: root.objectName + ".feedLabel"
+                visible: root.needsYou.length > 0 || (root.calmText !== "" && root.anything)
+                topPadding: Theme.spacing.small
+                text: qsTr("Earlier")
+            }
+
+            LogosSearchBar {
+                objectName: root.objectName + ".search"
+                visible: root.filterable && root.rows.length > 0
+                width: parent.width
+                height: Math.max(Theme.size.touchTarget, Theme.size.controlLarge)
+                placeholderText: qsTr("Search activity…")
+                onTextChanged: root.query = text
+            }
+
+            // A pill for all, Basecamp's events, and each type apps used, with how many.
+            Flow {
+                objectName: root.objectName + ".pills"
+                visible: root.filterable && root.pills.length > 1
+                width: parent.width
+                spacing: Theme.spacing.small
+                Repeater {
+                    model: root.filterable ? [{ id: "", count: root.rows.length }].concat(root.pills) : []
+                    delegate: FilterPill {
+                        required property var modelData
+                        objectName: root.objectName + ".pill." + (modelData.id || "all")
+                        text: (modelData.id ? root.pillText(modelData.id) : qsTr("All")) + "  " + modelData.count
+                        checked: root.pill === modelData.id
+                        onClicked: root.pill = modelData.id
+                    }
+                }
+            }
+
+            LogosText {
+                objectName: root.objectName + ".empty"
+                visible: root.shownRows.length === 0
+                width: parent.width
+                text: !root.anything ? root.emptyText
+                    : root.rows.length === 0 ? qsTr("Nothing else yet. What your apps publish, and what you have read, shows up here.")
+                    : qsTr("Nothing matches.")
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+        }
 
         delegate: FeedRow {
             required property var modelData
@@ -170,6 +269,7 @@ ColumnLayout {
             typeText: root.typeText(modelData.type)
             isNew: root.newIds[modelData.id] === true
             timeText: root.ago(modelData.time)
+            dismissText: qsTr("Remove")
             onActivated: root.activated(modelData)
             onDismissed: root.dismissed(modelData)
         }

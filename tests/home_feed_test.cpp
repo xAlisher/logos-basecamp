@@ -1,7 +1,8 @@
 // srcdeps: HomeFeed.cpp ObjectStore.cpp NotificationCenter.cpp
 //
 // Home's feed (app/HomeFeed, docs/experiments/OBJECTS.md "Feed"), driven with
-// the real stores: newest first across objects and notifications, the 200 cap
+// the real stores: newest first across objects and read notifications (unread
+// ones are Activity's "needs you" tier, not feed rows), the 200 cap
 // with the total kept, retracting or dismissing removes a row, what the rate
 // caps refuse never shows, and every row names its app from the host only.
 
@@ -86,6 +87,8 @@ private slots:
         m_now -= 2000;   // the notification lands between the two objects
         QVERIFY(!center.post(kRadio, note(QStringLiteral("New station"))).isEmpty());
         m_now += 2000;
+        QCOMPARE(rowsOf(feed(store, center)).size(), 2);   // unread: needs you, not here
+        center.markAllRead();
 
         const QVariantMap f = feed(store, center);
         const QVariantList rows = rowsOf(f);
@@ -180,6 +183,7 @@ private slots:
         QString error;
         QVERIFY(center.post(kRadio, note(QStringLiteral("over")), &error).isEmpty());
         QCOMPARE(error, QStringLiteral("failed"));
+        center.markAllRead();
 
         const QVariantMap f = feed(store, center);
         QCOMPARE(f.value(QStringLiteral("total")).toInt(), ObjectStore::kRateRequests + NotificationCenter::kRatePerMinute);
@@ -207,6 +211,8 @@ private slots:
         n[QStringLiteral("app")] = kWallet;
         n[QStringLiteral("icon")] = QStringLiteral("file:///wallet.png");
         QVERIFY(!center.post(kRadio, n).isEmpty());
+        center.markAllRead();
+        QCOMPARE(rowsOf(feed(store, center)).size(), 2);
 
         for (const QVariant& v : rowsOf(feed(store, center))) {
             const QVariantMap r = v.toMap();
@@ -227,27 +233,35 @@ private slots:
         QCOMPARE(rowsOf(f).first().toMap().value(QStringLiteral("app")).toString(), kWallet);
     }
 
-    void notificationsFollowTheBell()
+    void readNotificationsComeDownIntoTheFeed()
     {
         ObjectStore store;
         NotificationCenter center;
         clocks(store, center);
-        // Same tag: one row, replaced.
+        // Same tag: one, replaced. Unread, it needs you: not a feed row.
         QVERIFY(!center.post(kRadio, note(QStringLiteral("Sync failed"), QStringLiteral("sync"))).isEmpty());
-        QVERIFY(!center.post(kRadio, note(QStringLiteral("Synced"), QStringLiteral("sync"))).isEmpty());
+        const QString id = center.post(kRadio, note(QStringLiteral("Synced"), QStringLiteral("sync")));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(rowsOf(feed(store, center)).size(), 0);
+        // Read (dismissed from "needs you", clicked, or its tab looked at):
+        // a normal row of the feed, not new.
+        center.markRead(id);
         QVariantList rows = rowsOf(feed(store, center));
         QCOMPARE(rows.size(), 1);
         QCOMPARE(rows.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Synced"));
-        QVERIFY(rows.first().toMap().value(QStringLiteral("unseen")).toBool());
-        // Read in the bell: no longer new here.
-        center.markAllRead();
-        QVERIFY(!rowsOf(feed(store, center)).first().toMap().value(QStringLiteral("unseen")).toBool());
-        // Dismissed in the bell: gone from the feed.
-        center.dismiss(rows.first().toMap().value(QStringLiteral("ref")).toString());
+        QVERIFY(!rows.first().toMap().value(QStringLiteral("unseen")).toBool());
+        // Clicked: opened and read, still there.
+        const QString b = center.post(kRadio, note(QStringLiteral("New station")));
+        center.activate(b);
+        QCOMPARE(rowsOf(feed(store, center)).size(), 2);
+        // Dismissed (✕ on its feed row): gone.
+        center.dismiss(id);
+        center.dismiss(b);
         QCOMPARE(rowsOf(feed(store, center)).size(), 0);
-        // A muted app posts nothing the feed could show.
+        // A muted app posts nothing the feed could show, read or not.
         center.setMuted(kRadio, true);
         QVERIFY(!center.post(kRadio, note(QStringLiteral("Quiet"))).isEmpty());
+        center.markAllRead();
         QCOMPARE(rowsOf(feed(store, center)).size(), 0);
     }
 
@@ -269,7 +283,9 @@ private slots:
         QCOMPARE(store.publish(kWallet, batch({ obj(QStringLiteral("a"), m_now) })), QString());
         QVariantMap row = rowsOf(feed(store, center)).first().toMap();
         QVERIFY(row.value(QStringLiteral("unseen")).toBool());
-        QCOMPARE(row.value(QStringLiteral("progress")).toDouble(), -1.0);
+        // No progress bar in the feed: the status text says it (an object's
+        // `progress` stays in the store, the row does not carry it).
+        QVERIFY(!row.contains(QStringLiteral("progress")));
         store.markSeen({ row.value(QStringLiteral("ref")).toString() });
         row = rowsOf(feed(store, center)).first().toMap();
         QVERIFY(!row.value(QStringLiteral("unseen")).toBool());

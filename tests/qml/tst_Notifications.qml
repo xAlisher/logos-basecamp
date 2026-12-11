@@ -4,8 +4,10 @@ import QtTest
 // Directory import, not `import Basecamp.Shell` — see tst_IntentInstallDialog.
 import "../../src/Basecamp/Shell"
 
-// The bell's list and the toasts: what apps posted. Data in, signals out; the
-// host's NotificationCenter is faked by a plain object with the same surface.
+// Toasts: only for Activity's "needs you" tier (what apps posted, unread),
+// never for what apps publish. Data in, signals out; the host's
+// NotificationCenter is faked by a plain object with the same surface. The
+// two tiers themselves are tests/qml/tst_Feed.qml.
 TestCase {
     id: testCase
     name: "Notifications"
@@ -13,46 +15,7 @@ TestCase {
     width: 420
     height: 640
 
-    readonly property var two: [
-        { id: "n2", app: "radio_ui", title: "New station", body: "<b>Parallel</b> Society", level: "info",
-          icon: "", time: Date.now(), read: false },
-        { id: "n1", app: "chat_ui", title: "Sync failed", body: "", level: "error",
-          icon: "", time: Date.now() - 120000, read: true }
-    ]
     readonly property var apps: [{ name: "radio_ui", displayName: "Radio" }, { name: "chat_ui", displayName: "Chat" }]
-
-    Component {
-        id: feedComp
-        NotificationsFeed { objectName: "feed"; width: 400; height: 600 }
-    }
-    SignalSpy { id: activatedSpy; signalName: "activated" }
-    SignalSpy { id: dismissedSpy; signalName: "dismissed" }
-    SignalSpy { id: clearSpy; signalName: "clearRequested" }
-
-    function test_empty_list_says_where_they_come_from() {
-        const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem)
-        verify(findChild(feed, "feed.empty").visible)
-        verify(!findChild(feed, "feed.clear").visible)
-    }
-
-    function test_rows_name_the_sender_from_basecamp_and_text_stays_plain() {
-        const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
-                                           { items: two, apps: apps })
-        tryVerify(() => findChild(feed, "feed.item.1") !== null)
-        const row = findChild(feed, "feed.item.0")
-        compare(row.Accessible.name, "Radio: New station")
-        activatedSpy.target = feed
-        dismissedSpy.target = feed
-        clearSpy.target = feed
-        mouseClick(row, row.width / 3, row.height / 2)
-        compare(activatedSpy.count, 1)
-        compare(activatedSpy.signalArguments[0][0], "n2")
-        findChild(feed, "feed.item.1.dismiss").clicked()
-        compare(dismissedSpy.count, 1)
-        compare(dismissedSpy.signalArguments[0][0], "n1")
-        findChild(feed, "feed.clear").activated("")
-        compare(clearSpy.count, 1, "the list asks; the host clears")
-    }
 
     // ── Toasts ──
 
@@ -73,7 +36,7 @@ TestCase {
         fakeCenter.posted(n)
     }
     function note(id, app, level, tag) {
-        return { id: id, app: app, title: "T " + id, body: "", level: level, tag: tag || "", icon: "" }
+        return { id: id, app: app, title: "T " + id, body: "", level: level, tag: tag || "", icon: "", read: false }
     }
 
     function init() { fakeCenter.items = []; fakeCenter.activatedId = "" }
@@ -116,15 +79,43 @@ TestCase {
         compare(findChild(t, "notificationToast.0").notification.id, "n1")
     }
 
-    function test_open_list_shows_no_toasts_and_a_click_opens_the_sender() {
+    function test_open_panel_shows_no_toasts_and_a_click_opens_the_sender() {
         const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
         post(note("n1", "radio_ui", "warning"))
         const card = findChild(t, "notificationToast.0")
         mouseClick(card, card.width / 3, card.height / 2)
         compare(fakeCenter.activatedId, "n1")
-        t.listOpen = true
+        t.panelOpen = true
         compare(t.count, 0)
         post(note("n2", "radio_ui", "warning"))
         compare(t.count, 0)
+    }
+
+    function test_read_elsewhere_its_toast_goes() {
+        const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
+        post(note("n1", "radio_ui", "warning"))
+        post(note("n2", "radio_ui", "warning"))
+        compare(t.count, 2)
+        // Read in Activity (or its tab looked at): it no longer needs you.
+        fakeCenter.items = fakeCenter.items.map(n => Object.assign({}, n, { read: n.id === "n1" }))
+        fakeCenter.itemsChanged()
+        compare(t.count, 1)
+        compare(findChild(t, "notificationToast.0").notification.id, "n2")
+    }
+
+    // What apps publish (basecamp.objects.publish) changes the feed, never
+    // toasts: only the center's `posted` makes one.
+    QtObject {
+        id: fakeBackend
+        property int objectsRevision: 0
+        property var launcherApps: testCase.apps
+    }
+    function test_published_objects_never_toast() {
+        const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
+        for (let i = 0; i < 3; ++i) fakeBackend.objectsRevision++
+        fakeCenter.itemsChanged()
+        compare(t.count, 0)
+        post(note("n1", "radio_ui", "warning"))
+        compare(t.count, 1, "a posted notification does")
     }
 }

@@ -59,53 +59,21 @@ QIcon iconFor(const QString& path)
     return QIcon(p);
 }
 
-// The tab bar's Activity button: the shell's activity icon, tinted to the
-// theme, with a dot while Activity holds something not seen yet.
+// The Activity button (tab bar, and the phone's one bar): the shell's
+// activity icon, tinted to the theme, with how many notifications need the
+// person as a badge. Only those: what apps publish and Basecamp's own events
+// are in Activity's feed, never counted (docs/experiments/NOTIFICATIONS.md).
 class ActivityButton : public QToolButton
 {
 public:
-    using QToolButton::QToolButton;
-    void setUnread(bool on) { if (on != m_unread) { m_unread = on; update(); } }
-
-protected:
-    void paintEvent(QPaintEvent* e) override
-    {
-        QToolButton::paintEvent(e);   // hover and checked background from the style sheet
-        const int g = ThemeColours::metric("size.iconSmall");
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        QPixmap glyph = QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/activity.svg"))
-                            .pixmap(QSize(g, g), devicePixelRatioF());
-        if (!glyph.isNull()) {
-            QPainter tp(&glyph);
-            tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            tp.fillRect(glyph.rect(), tok(underMouse() || isChecked() ? "text" : "textSecondary"));
-        }
-        const QRect r((width() - g) / 2, (height() - g) / 2, g, g);
-        p.drawPixmap(r, glyph);
-        if (m_unread) {
-            p.setPen(QPen(tok("backgroundSecondary"), 1.5));
-            p.setBrush(tok("primary"));
-            p.drawEllipse(QRectF(r.right() - 3, r.top() - 3, 8, 8));
-        }
-    }
-
-private:
-    bool m_unread = false;
-};
-
-// The bell: what apps posted (NotificationCenter). The unread count as a
-// badge; Activity, beside it, is Basecamp's own events.
-class BellButton : public QToolButton
-{
-public:
-    explicit BellButton(int glyph, QWidget* parent) : QToolButton(parent), m_glyph(glyph) {}
+    explicit ActivityButton(int glyph, QWidget* parent) : QToolButton(parent), m_glyph(glyph) {}
     void setCount(int n)
     {
         if (n == m_count) return;
         m_count = n;
-        setAccessibleName(n > 0 ? QObject::tr("Notifications, %1 unread").arg(n)
-                                : QObject::tr("Notifications"));
+        setAccessibleName(n == 1 ? QObject::tr("Activity, 1 needs you")
+                          : n > 1 ? QObject::tr("Activity, %1 need you").arg(n)
+                                  : QObject::tr("Activity"));
         update();
     }
 
@@ -116,7 +84,7 @@ protected:
         const int g = m_glyph > 0 ? m_glyph : ThemeColours::metric("size.iconSmall");
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        QPixmap glyph = QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/bell.svg"))
+        QPixmap glyph = QIcon(QStringLiteral(":/qt/qml/Basecamp/Icons/Basecamp/Icons/activity.svg"))
                             .pixmap(QSize(g, g), devicePixelRatioF());
         if (!glyph.isNull()) {
             QPainter tp(&glyph);
@@ -186,7 +154,7 @@ QString barStyleSheet()
         "#basecampium\\.bar { background: %1; border-bottom: 1px solid %6; }"
         "QToolButton { background: transparent; border: none; color: %4; font-size: 16px; border-radius: 6px; }"
         "QToolButton:hover { background: %3; color: %5; }"
-        "QToolButton#basecampium\\.activity:checked, QToolButton#basecampium\\.notifications:checked { background: %3; }"
+        "QToolButton#basecampium\\.activity:checked { background: %3; }"
         "QToolButton#basecampium\\.newTab { font-size: 22px; border-radius: 8px; }"
         "QToolButton#basecampium\\.close { border-radius: 0; }"
         "QToolButton#basecampium\\.close:hover { background: %7; color: white; }"
@@ -941,22 +909,8 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_drag->setObjectName(QStringLiteral("basecampium.dragArea"));
     row->addWidget(m_drag, 1);
 
-    // The bell (what apps posted), then Activity (Basecamp's own events).
-    m_bell = new BellButton(0, m_bar);
-    m_bell->setObjectName(QStringLiteral("basecampium.notifications"));
-    m_bell->setToolTip(tr("Notifications"));
-    m_bell->setAccessibleName(tr("Notifications"));
-    m_bell->setCheckable(true);
-    m_bell->setFixedSize(40, 32);
-    m_bell->setFocusPolicy(Qt::NoFocus);
-    connect(m_bell, &QToolButton::clicked, this, [this]() {
-        m_bell->setChecked(!m_bell->isChecked());
-        emit notificationsClicked();
-    });
-    row->addWidget(m_bell, 0, Qt::AlignTop);
-
     // Activity: right of the tabs, before the window buttons.
-    m_activity = new ActivityButton(m_bar);
+    m_activity = new ActivityButton(0, m_bar);
     m_activity->setObjectName(QStringLiteral("basecampium.activity"));
     m_activity->setToolTip(tr("Activity"));
     m_activity->setAccessibleName(tr("Activity"));
@@ -1004,7 +958,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
 
     // Phone width (narrower than kCompactWidth): one bar at the bottom, within
     // thumb reach, holding everything: [ current app · search ] [ open apps ].
-    // No title bar. Activity is on home (the pill opens it), and Applications,
+    // No title bar. Activity has the bar's button (where the bell was), and Applications,
     // Package Manager and Settings are on home like any app, so there is no
     // menu. The bar's gaps move the window, like the tab bar's empty part.
     m_bottom = new DragArea(this);
@@ -1045,21 +999,21 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     m_appsButton = apps;
     connect(apps, &QToolButton::clicked, this, [this]() { showSwitcher(!m_switcherOpen); });
 
-    // The bell, as on the tab bar: what apps posted.
-    m_compactBell = new BellButton(24, m_bottom);
-    m_compactBell->setObjectName(QStringLiteral("basecampium.compactNotifications"));
-    m_compactBell->setToolTip(tr("Notifications"));
-    m_compactBell->setAccessibleName(tr("Notifications"));
-    m_compactBell->setCheckable(true);
-    m_compactBell->setFixedSize(48, 48);   // touch target: 44 minimum
-    m_compactBell->setFocusPolicy(Qt::NoFocus);
-    connect(m_compactBell, &QToolButton::clicked, this, [this]() {
-        m_compactBell->setChecked(!m_compactBell->isChecked());
-        emit notificationsClicked();
+    // Activity, as on the tab bar, where the bell was.
+    m_compactActivity = new ActivityButton(24, m_bottom);
+    m_compactActivity->setObjectName(QStringLiteral("basecampium.compactActivity"));
+    m_compactActivity->setToolTip(tr("Activity"));
+    m_compactActivity->setAccessibleName(tr("Activity"));
+    m_compactActivity->setCheckable(true);
+    m_compactActivity->setFixedSize(48, 48);   // touch target: 44 minimum
+    m_compactActivity->setFocusPolicy(Qt::NoFocus);
+    connect(m_compactActivity, &QToolButton::clicked, this, [this]() {
+        m_compactActivity->setChecked(!m_compactActivity->isChecked());
+        emit activityClicked();
     });
 
     bottomRow->addWidget(pill, 1);
-    bottomRow->addWidget(m_compactBell);
+    bottomRow->addWidget(m_compactActivity);
     bottomRow->addWidget(apps);
     m_bottom->setVisible(false);
     column->addWidget(m_bottom);
@@ -1656,36 +1610,21 @@ void TabArea::goToTab(int index)
     m_tabs->setCurrentIndex(index < 0 || index >= n ? n - 1 : index);
 }
 
-void TabArea::setActivityUnread(bool on)
+void TabArea::setActivityCount(int count)
 {
-    static_cast<ActivityButton*>(m_activity)->setUnread(on);
+    static_cast<ActivityButton*>(m_activity)->setCount(count);
+    static_cast<ActivityButton*>(m_compactActivity)->setCount(count);
 }
 
 void TabArea::setActivityOpen(bool on)
 {
     m_activity->setChecked(on);
+    m_compactActivity->setChecked(on);
 }
 
 QWidget* TabArea::activityButton() const
 {
-    return m_activity;
-}
-
-void TabArea::setNotificationCount(int count)
-{
-    static_cast<BellButton*>(m_bell)->setCount(count);
-    static_cast<BellButton*>(m_compactBell)->setCount(count);
-}
-
-void TabArea::setNotificationsOpen(bool on)
-{
-    m_bell->setChecked(on);
-    m_compactBell->setChecked(on);
-}
-
-QWidget* TabArea::notificationsButton() const
-{
-    return m_compact ? m_compactBell : m_bell;
+    return m_compact ? m_compactActivity : m_activity;
 }
 
 void TabArea::setAttention(const QStringList& keys)

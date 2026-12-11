@@ -69,16 +69,12 @@ public:
     void nextTab(int delta);
     void goToTab(int index);  // -1 = last
 
-    // The tab bar's Activity button (desktop and tablet): a dot while
-    // Activity holds something not seen yet, held down while its panel is open.
-    void setActivityUnread(bool on);
+    // The Activity button (tab bar; the one bar at phone width): its badge
+    // counts the notifications that need the person (unread), nothing else;
+    // held down while the Activity panel is open.
+    void setActivityCount(int count);
     void setActivityOpen(bool on);
-    QWidget* activityButton() const;
-    // The bell (desktop and tablet in the tab bar, phone in the one bar): the
-    // unread count of what apps posted, held down while their list is open.
-    void setNotificationCount(int count);
-    void setNotificationsOpen(bool on);
-    QWidget* notificationsButton() const;   // the one on screen
+    QWidget* activityButton() const;   // the one on screen
     // Tabs (by key) whose app posted notifications not seen yet get a dot.
     void setAttention(const QStringList& keys);
 
@@ -105,7 +101,6 @@ signals:
     void newTabShown();
     void compactChanged(bool compact);
     void activityClicked();
-    void notificationsClicked();
     // The one bar's search on home, and its Enter.
     void homeQueryChanged(const QString& text);
     void homeQueryAccepted();
@@ -132,8 +127,7 @@ private:
     TabStrip* m_tabs = nullptr;
     QWidget* m_drag = nullptr;
     QToolButton* m_activity = nullptr;
-    QToolButton* m_bell = nullptr;
-    QToolButton* m_compactBell = nullptr;
+    QToolButton* m_compactActivity = nullptr;
     QStringList m_attention;                // keys with unread notifications
     QWidget* m_buttons = nullptr;
     QToolButton* m_maxButton = nullptr;

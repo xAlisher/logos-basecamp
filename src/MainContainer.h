@@ -76,7 +76,6 @@ private slots:
     void tabInstallApp(const QString& name, const QString& repositoryUrl);
     void closeActivity();
     // Notifications (docs/experiments/NOTIFICATIONS.md).
-    void closeNotifications();
     void onNotificationsChanged();
     void placeToasts();
 
@@ -165,16 +164,13 @@ private:
     QQuickWidget* m_activityWidget = nullptr;
     void setActivityOpen(bool on);
     void placeActivity();
-    // Marks Activity seen while it is on screen; keeps the button's dot.
+    // Tells home and the panel whether they are on screen (the feed's visit).
     void noteActivitySeen();
     // What apps posted (the host's NotificationCenter, null on a host
-    // without it): the bell's panel, and toasts over the page.
+    // without it): Activity's badge and "needs you", and toasts over the page.
     QObject* m_notifications = nullptr;
-    QQuickWidget* m_notifyPanel = nullptr;
     QQuickWidget* m_toastWidget = nullptr;
     void setupNotifications();
-    void setNotificationsOpen(bool on);
-    void placeNotifications();
     QString m_pendingNewTab;      // the New tab an app was picked from
     QString m_pendingSystemTab;   // a system tab waiting for its app's widget
     QStringList m_closedKeys;     // for Ctrl+Shift+T

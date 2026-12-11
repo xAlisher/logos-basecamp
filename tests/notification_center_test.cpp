@@ -165,25 +165,44 @@ private slots:
         QVERIFY(third.mutedApps().isEmpty());
     }
 
-    void lookingReadsAndOpeningDismisses()
+    void lookingReadsAndOpeningReads()
     {
         NotificationCenter c;
         const QString a = c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("t") } });
-        c.post(QStringLiteral("b"), { { QStringLiteral("title"), QStringLiteral("t") } });
+        const QString b = c.post(QStringLiteral("b"), { { QStringLiteral("title"), QStringLiteral("t") } });
         c.markAppRead(QStringLiteral("a"));
         QCOMPARE(c.unreadApps(), QStringList{ QStringLiteral("b") });
         QCOMPARE(c.unreadCount(), 1);
+        // Clicking one opens its app and reads it: it stays, as what happened.
         QSignalSpy activated(&c, &NotificationCenter::activated);
-        c.activate(a);
+        c.activate(b);
         QCOMPARE(activated.count(), 1);
-        QCOMPARE(activated.first().first().toString(), QStringLiteral("a"));
-        QCOMPARE(c.items().size(), 1);
+        QCOMPARE(activated.first().first().toString(), QStringLiteral("b"));
+        QCOMPARE(c.items().size(), 2);
+        QCOMPARE(c.unreadCount(), 0);
         c.activate(QStringLiteral("nope"));
         QCOMPARE(activated.count(), 1);
+        // Dismiss removes it for good.
+        c.dismiss(a);
+        QCOMPARE(c.items().size(), 1);
+    }
+
+    void markReadMovesOneOutOfNeedsYou()
+    {
+        NotificationCenter c;
+        const QString a = c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("one") } });
+        c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("two") } });
+        QSignalSpy changed(&c, &NotificationCenter::itemsChanged);
+        c.markRead(a);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(c.unreadCount(), 1);
+        QCOMPARE(c.items().size(), 2);   // read, not removed
+        c.markRead(a);                    // already read: no change
+        c.markRead(QStringLiteral("nope"));
+        QCOMPARE(changed.count(), 1);
         c.markAllRead();
         QCOMPARE(c.unreadCount(), 0);
-        c.clearAll();
-        QVERIFY(c.items().isEmpty());
+        QCOMPARE(changed.count(), 2);
     }
 
     void desktopIsOnByDefaultAndRemembered()

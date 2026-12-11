@@ -52,7 +52,7 @@ function sourceOf(app, apps) {
 // unseen. Kept for the whole visit, so a row keeps its dot after the view
 // marks it seen. Returns { map, added }: `added` the store ids (`ref`) of
 // objects newly in the map, for the view to mark seen; `map` is `newIds`
-// itself when nothing was added. Notifications are the bell's to read.
+// itself when nothing was added. Notifications are read in "needs you".
 function addUnseen(newIds, rows) {
     rows = arr(rows)
     var added = [], addedIds = []
@@ -81,7 +81,25 @@ function hostRows(entries) {
         out.push({ id: "b:" + i + ":" + (e.time || 0), source: "basecamp", ref: "", app: str(e.app),
                    type: "basecamp", title: str(e.title), subtitle: str(e.detail), icon: "",
                    iconFullBleed: false, time: typeof e.time === "number" ? e.time : 0,
-                   unseen: false, level: e.kind === "error" ? "error" : "", progress: -1 })
+                   unseen: false, level: e.kind === "error" ? "error" : "" })
+    }
+    return out
+}
+
+// Activity's "needs you" tier: the unread notifications apps posted
+// (NotificationCenter.items: { id, app, title, body, level, icon, time, read }),
+// newest first as the host keeps them, as rows of the feed's shape
+// (app/HomeFeed rowForNotification). Read ones are the host feed's rows.
+function needsYou(items) {
+    items = arr(items)
+    var out = []
+    for (var i = 0; i < items.length; ++i) {
+        var n = items[i]
+        if (!n || n.read === true || str(n.id).length === 0 || str(n.app).length === 0) continue
+        out.push({ id: "n:" + n.id, source: "notification", ref: str(n.id), app: str(n.app),
+                   type: "notification", title: str(n.title), subtitle: str(n.body), icon: str(n.icon),
+                   iconFullBleed: false, time: typeof n.time === "number" ? n.time : 0,
+                   unseen: true, level: str(n.level) })
     }
     return out
 }

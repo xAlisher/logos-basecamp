@@ -143,9 +143,13 @@ void DesktopNotifier::onItemsChanged()
 {
     if (m_osIds.isEmpty())
         return;
+    // Only what still needs the person: read or dismissed, its desktop copy goes.
     QSet<QString> live;
-    for (const QVariant& v : m_center->items())
-        live.insert(v.toMap().value(QStringLiteral("id")).toString());
+    for (const QVariant& v : m_center->items()) {
+        const QVariantMap n = v.toMap();
+        if (!n.value(QStringLiteral("read")).toBool())
+            live.insert(n.value(QStringLiteral("id")).toString());
+    }
     for (auto it = m_osIds.begin(); it != m_osIds.end();) {
         if (!live.contains(it.key())) {
             close(it.value());
@@ -162,8 +166,8 @@ void DesktopNotifier::onActionInvoked(uint osId, const QString&)
     if (id.isEmpty())
         return;   // another app's notification
     raiseBasecamp();
-    // Same as a click in Basecamp's list: open the sender, which also
-    // dismisses it.
+    // Same as a click in Basecamp's Activity: open the sender, which also
+    // reads it.
     m_center->activate(id);
 }
 

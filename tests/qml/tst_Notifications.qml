@@ -85,7 +85,7 @@ TestCase {
         compare(t.count, 3)
         tryVerify(() => findChild(t, "notificationToast.0") !== null)
         compare(findChild(t, "notificationToast.0").notification.id, "n4")
-        verify(t.height > 1)
+        tryVerify(() => t.height > 1, 1000, "grows with its toasts (the Column lays out on polish)")
     }
 
     function test_current_apps_calm_toasts_are_not_shown_but_warnings_are() {

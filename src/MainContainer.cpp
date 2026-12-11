@@ -8,6 +8,7 @@
 #include "ShellPrefs.h"
 #include "ActivityLog.h"
 #include "HomeSearch.h"
+#include "HomeLayoutStore.h"
 #include "WorkspaceArea.h"
 #include "TabArea.h"
 
@@ -339,6 +340,8 @@ void MainContainer::setupUi()
         // Apps in home's search results (src/HomeSearch).
         m_newTabWidget->rootContext()->setContextProperty("homeSearch",
                                                           new HomeSearch(m_host->backendObject(), this));
+        // Home's widget grid as it was left (src/HomeLayoutStore).
+        m_newTabWidget->rootContext()->setContextProperty("homeStore", new HomeLayoutStore(this));
         ShellDevQml::load(m_newTabWidget,
             QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NewTabPage.qml")),
             [this](QObject* root) {

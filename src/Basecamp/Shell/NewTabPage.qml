@@ -4,16 +4,19 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import Logos.Icons
 import Basecamp.Icons
 
 import "SearchHighlight.js" as Highlight
+import "HomeGrid.js" as HomeGrid
 
-// Basecamp's home (the "Basecamp" tab): search, Recent apps and all apps.
-// Applications, Package Manager and Settings are listed like any app. Picking
-// a tile asks the shell to turn the current home tab into that app. Activity is in the tab
-// bar's Activity panel (ActivityPanel.qml).
+// Basecamp's home (the "Basecamp" tab): search, and under it a grid of
+// widgets: Recent apps, Notifications, Activity and All apps (see Widgets
+// below). Applications, Package Manager and Settings are listed like any app.
+// Picking a tile asks the shell to turn the current home tab into that app.
+// Activity stays in the tab bar's Activity panel too (ActivityPanel.qml).
 // At phone width (searchInBar, set by the shell) the one bar at the bottom is
-// the search (barQuery) and home shows Recent apps and Activity.
+// the search (barQuery) and the grid has one column.
 //
 // Typing shows the apps that match as rows (basecamp-experiments#32): the
 // installed ones, Running or with Open, and the catalog's with Install
@@ -34,6 +37,7 @@ Rectangle {
     // Esc on home: a focused row goes back to the search, then the text goes.
     // True when it did something.
     function escapeSearch() {
+        if (root.editing) { root.editing = false; root.focusSearch(); return true }
         if (d.rowFocused()) { root.focusSearch(); return true }
         if (!root.searchInBar && search.text.length > 0) { search.text = ""; return true }
         return false
@@ -43,8 +47,6 @@ Rectangle {
     property string barQuery: ""
     readonly property string typed: searchInBar ? barQuery : search.text
     readonly property string query: typed.trim().toLowerCase()
-    // Phone home with nothing typed: Recent apps and Activity, not every app.
-    readonly property bool feed: searchInBar && query.length === 0
     readonly property int tileSize: 64
     readonly property int pitch: 112
 
@@ -144,9 +146,6 @@ Rectangle {
 
     color: Theme.palette.background
 
-
-    color: Theme.palette.background
-
     // The search keeps focus, and Qt's own cursor blinks forever: each blink
     // redraws the whole New tab, so an idle window never stops drawing
     // (~5% CPU in software rendering, basecamp-theming#20). This cursor
@@ -185,6 +184,74 @@ Rectangle {
 
     readonly property var activity: typeof activityLog !== "undefined" && activityLog ? activityLog.entries : []
 
+    // ── Widgets (basecamp-experiments#49-#54) ───────────────────────────
+    // Home under the search is a grid of widgets (HomeGrid.js): as many
+    // columns as the width takes, rows of one height. Edit home moves a card
+    // (drag it, or arrow keys), resizes it (its corner, or Shift and arrows)
+    // and hides it (its x, or Delete); Done or Esc ends it. Home keeps one
+    // layout per column count (homeStore, src/HomeLayoutStore). Outside Edit
+    // home a widget with nothing to show (no notifications yet) gives up its
+    // place.
+    property bool editing: false
+    readonly property int gap: Theme.spacing.medium
+    readonly property int pitchY: HomeGrid.kRowHeight + gap
+    readonly property real pitchX: gridArea.columnWidth + gap
+    readonly property int columns: HomeGrid.columnsFor(gridArea.width)
+    readonly property var saved: HomeGrid.fromSettings(HomeGrid.parse(
+        typeof homeStore !== "undefined" && homeStore ? homeStore.layout : ""))
+    readonly property var hiddenWidgets: saved.hidden
+    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns,
+        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0))
+    readonly property var notificationCenter: backend.notifications || null
+    readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
+    readonly property var emptyWidgets: {
+        const out = []
+        if (root.notificationItems.length === 0) out.push("notifications")
+        if (root.activity.length === 0) out.push("activity")
+        return out
+    }
+    readonly property var shownLayout: editing ? layout : HomeGrid.withoutHidden(layout, emptyWidgets)
+    // The card that had the keys before the grid changed, to give them back.
+    property string focusWidget: ""
+
+    function widgetTitle(id) {
+        return id === "recent" ? qsTr("Recent apps")
+             : id === "apps" ? qsTr("All apps")
+             : id === "activity" ? qsTr("Activity")
+             : id === "notifications" ? qsTr("Notifications") : id
+    }
+    function save(hidden, layouts) {
+        if (typeof homeStore !== "undefined" && homeStore)
+            homeStore.layout = JSON.stringify(HomeGrid.settingsOf(hidden, layouts))
+    }
+    // `next` becomes the layout for this column count.
+    function commit(next) {
+        if (next === root.layout) return
+        const layouts = Object.assign({}, root.saved.layouts)
+        layouts[String(root.columns)] = next
+        root.save(root.saved.hidden, layouts)
+    }
+    function hideWidget(id) {
+        root.focusWidget = ""
+        root.save(root.saved.hidden.concat([id]), root.saved.layouts)
+    }
+    function showWidget(id) {
+        root.save(root.saved.hidden.filter(h => h !== id), root.saved.layouts)
+    }
+    onEditingChanged: if (!editing) focusWidget = ""
+
+    // The card being dragged or resized: its id, "move" or "resize", where it
+    // started (px) and the handle's travel.
+    QtObject {
+        id: dragging
+        property string id: ""
+        property string mode: ""
+        property real startX: 0
+        property real startY: 0
+        property real startW: 0
+        property real startH: 0
+    }
+
     // Recent apps: closed lately (the host's list), then installed lately
     // (Activity), newest first, installed ones only, at most six; then those of
     // Applications, Package Manager and Settings not already there, so a fresh
@@ -212,7 +279,7 @@ Rectangle {
         anchors.bottomMargin: root.searchInBar ? 0 : Theme.spacing.xlarge
         anchors.horizontalCenter: parent.horizontalCenter
         // The page margin for this width (16 on a phone).
-        width: Math.min(parent.width - Theme.pageMargin(parent.width) * 2, 880)
+        width: Math.min(parent.width - Theme.pageMargin(parent.width) * 2, 1360)
         spacing: Theme.spacing.xlarge
 
         LogosSearchBar {
@@ -220,11 +287,8 @@ Rectangle {
             objectName: "newTab.search"
             visible: !root.searchInBar
             focus: !root.searchInBar
-            // From the first icon's left edge to the last icon's right edge
-            // (icons, not their wider labels).
             Layout.alignment: Qt.AlignHCenter
-            // Never narrower than a few tiles: with no apps the grid is empty.
-            Layout.preferredWidth: Math.max(grid.width - (root.pitch - root.tileSize), 4 * root.pitch)
+            Layout.preferredWidth: 640
             // Never wider than the window's content area (a phone is narrower
             // than four tiles).
             Layout.maximumWidth: root.width - Theme.pageMargin(root.width) * 2
@@ -240,7 +304,7 @@ Rectangle {
             Keys.onEscapePressed: event => { event.accepted = root.escapeSearch() }
         }
 
-        // Recent apps and all apps scroll under the search.
+        // The widgets, or the results, scroll under the search.
         Flickable {
             id: scroller
             objectName: "newTab.scroll"
@@ -256,123 +320,99 @@ Rectangle {
             width: scroller.width
             spacing: Theme.spacing.large
 
-            RowLayout {
-                // Phone home: in line with Activity under it.
-                x: root.feed ? 0 : grid.x
-                width: root.feed ? body.width : grid.width
-                visible: recentRow.visible
+            // With a query: one row per app that matches.
+            Column {
+                id: resultsColumn
+                objectName: "newTab.results"
+                visible: root.query.length > 0 && root.results.length > 0
+                width: Math.min(body.width, 640)
+                x: (body.width - width) / 2
+                spacing: Theme.spacing.tiny
+
                 SectionLabel {
-                    objectName: "newTab.recentLabel"
-                    Layout.fillWidth: true
-                    text: qsTr("Recent apps")
+                    text: qsTr("Apps")
+                    bottomPadding: Theme.spacing.tiny
                 }
-                // Phone home lists no grid of every app: Applications does.
-                LogosLink {
-                    objectName: "newTab.allApps"
-                    visible: root.feed
-                    text: qsTr("All apps")
-                    underline: false
-                    onActivated: root.openSystemApp("sys:applications")
-                }
-            }
-            Flow {
-                id: recentRow
-                objectName: "newTab.recent"
-                visible: root.query.length === 0 && root.recentApps.length > 0
-                width: grid.width
-                x: grid.x
                 Repeater {
-                    model: recentRow.visible ? root.recentApps : []
-                    delegate: Tile {
+                    id: resultsRepeater
+                    model: resultsColumn.visible ? root.results : []
+                    delegate: ResultRow {
                         required property var modelData
-                        objectName: "newTab.recent." + modelData.key
-                        app: modelData
+                        required property int index
+                        objectName: "newTab.result." + modelData.key
+                        width: resultsColumn.width
+                        result: modelData
+                        rowIndex: index
                     }
                 }
             }
 
-            SectionLabel {
-                objectName: "newTab.appsLabel"
-                x: grid.x
-                visible: recentRow.visible && !root.feed && root.shownApps.length > 0 && root.query.length === 0
-                text: qsTr("All apps")
+            LogosText {
+                objectName: "newTab.noMatch"
+                visible: root.query.length > 0 && root.results.length === 0
+                width: body.width
+                horizontalAlignment: Text.AlignHCenter
+                text: qsTr("Nothing matches “%1”.").arg(root.typed)
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
             }
-        // With a query: one row per app that matches.
-        Column {
-            id: resultsColumn
-            objectName: "newTab.results"
-            visible: root.query.length > 0 && root.results.length > 0
-            width: Math.min(body.width, 640)
-            x: (body.width - width) / 2
-            spacing: Theme.spacing.tiny
 
-            SectionLabel {
-                text: qsTr("Apps")
-                bottomPadding: Theme.spacing.tiny
-            }
-            Repeater {
-                id: resultsRepeater
-                model: resultsColumn.visible ? root.results : []
-                delegate: ResultRow {
-                    required property var modelData
-                    required property int index
-                    objectName: "newTab.result." + modelData.key
-                    width: resultsColumn.width
-                    result: modelData
-                    rowIndex: index
+            // ── Widgets (#49-#54) ───────────────────────────────────────
+            // Edit home: Done, and a chip per hidden widget to show it again.
+            Flow {
+                id: editBar
+                objectName: "newTab.editBar"
+                visible: root.query.length === 0
+                width: body.width
+                spacing: Theme.spacing.small
+                layoutDirection: Qt.RightToLeft
+
+                LogosButton {
+                    objectName: "newTab.edit"
+                    text: root.editing ? qsTr("Done") : qsTr("Edit home")
+                    onClicked: root.editing = !root.editing
+                }
+                Repeater {
+                    model: root.editing ? root.hiddenWidgets : []
+                    delegate: LogosButton {
+                        required property string modelData
+                        objectName: "newTab.show." + modelData
+                        text: qsTr("Add %1").arg(root.widgetTitle(modelData))
+                        onClicked: root.showWidget(modelData)
+                    }
                 }
             }
-        }
 
-        Flow {
-            id: grid
-            objectName: "newTab.grid"
-            visible: !root.feed && root.query.length === 0
-            // Whole columns only, centred under the search, so no ragged gap
-            // is left on the right.
-            readonly property int columns: Math.max(1, Math.floor(body.width / root.pitch))
-            width: Math.min(columns, Math.max(1, root.shownApps.length)) * root.pitch
-            x: (body.width - width) / 2
-            spacing: 0
+            Item {
+                id: gridArea
+                objectName: "newTab.widgets"
+                visible: root.query.length === 0
+                width: body.width
+                height: Math.max(0, HomeGrid.rowsOf(root.shownLayout) * root.pitchY - root.gap)
+                    + (dragging.id !== "" ? root.pitchY * 2 : 0)
 
-            Repeater {
-                model: root.shownApps
-                delegate: Tile {
-                    required property var modelData
-                    objectName: "newTab.app." + modelData.key
-                    app: modelData
+                readonly property real columnWidth:
+                    (width - (root.columns - 1) * root.gap) / root.columns
+
+                LogosText {
+                    visible: root.shownLayout.blocks.length === 0
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: qsTr("Home has no widgets. Edit home adds them back.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                    wrapMode: Text.Wrap
+                }
+
+                Repeater {
+                    model: root.shownLayout.blocks
+                    delegate: WidgetCard {
+                        required property var modelData
+                        block: modelData
+                    }
                 }
             }
-        }
-
-        LogosText {
-            visible: root.apps.length === 0 && root.query.length === 0 && !root.feed
-            width: body.width
-            horizontalAlignment: Text.AlignHCenter
-            text: qsTr("No apps yet. Find some in Applications.")
-            color: Theme.palette.textSecondary
-            font.pixelSize: Theme.typography.secondaryText
-        }
-
-        LogosText {
-            visible: root.query.length > 0 && root.results.length === 0
-            width: body.width
-            horizontalAlignment: Text.AlignHCenter
-            text: qsTr("Nothing matches “%1”.").arg(root.typed)
-            color: Theme.palette.textSecondary
-            font.pixelSize: Theme.typography.secondaryText
-        }
-
-        // Phone home: Activity under Recent apps; the page scrolls, not the list.
-        ActivityFeed {
-            objectName: "newTab.activity"
-            visible: root.feed
-            width: body.width
-            entries: root.activity
-            apps: root.apps
-            scrolls: false
-            onClearRequested: activityLog.clear()
-        }
         }
         }
     }
@@ -471,6 +511,249 @@ Rectangle {
                 text: stateLabel.text
                 onClicked: root.activate(row.result)
             }
+        }
+    }
+
+    // One widget on the grid. In Edit home a plate over it takes the
+    // pointer: drag it to move the card, its corner to resize it, its x to
+    // hide it; the keys do the same (#54).
+    component WidgetCard: FocusScope {
+        id: card
+
+        required property var block
+        readonly property string wid: block.id
+        readonly property bool held: dragging.id === wid
+        readonly property var limits: HomeGrid.sizeLimits(block, root.columns, gridArea.columnWidth, root.gap)
+
+        objectName: "newTab.widget." + wid
+        x: held ? dragging.startX + (dragging.mode === "move" ? mover.activeTranslation.x : 0)
+                : block.x * root.pitchX
+        y: held ? dragging.startY + (dragging.mode === "move" ? mover.activeTranslation.y : 0)
+                : block.y * root.pitchY
+        width: held && dragging.mode === "resize"
+               ? Math.max(gridArea.columnWidth, dragging.startW + sizer.activeTranslation.x)
+               : block.w * root.pitchX - root.gap
+        height: held && dragging.mode === "resize"
+                ? Math.max(HomeGrid.kMinRows * root.pitchY - root.gap, dragging.startH + sizer.activeTranslation.y)
+                : block.h * root.pitchY - root.gap
+        z: held ? 2 : activeFocus ? 1 : 0
+        Behavior on x { enabled: !card.held; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !card.held; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        activeFocusOnTab: root.editing
+        Accessible.role: Accessible.Grouping
+        Accessible.name: root.widgetTitle(wid)
+        onActiveFocusChanged: if (activeFocus && root.editing) root.focusWidget = wid
+        Component.onCompleted: if (root.editing && root.focusWidget === wid) forceActiveFocus()
+
+        Keys.enabled: root.editing
+        Keys.onPressed: event => {
+            const dx = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
+            const dy = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
+            if (dx !== 0 || dy !== 0) {
+                root.focusWidget = card.wid
+                root.commit(event.modifiers & Qt.ShiftModifier
+                            ? HomeGrid.keyResize(root.layout, card.wid, dx, dy, card.limits)
+                            : HomeGrid.keyMove(root.layout, card.wid, dx, dy))
+                event.accepted = true
+            } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+                root.hideWidget(card.wid)
+                event.accepted = true
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.spacing.radiusXlarge
+            color: Theme.palette.backgroundSecondary
+            border.width: card.activeFocus ? Theme.size.focusWidth : Theme.size.borderWidth
+            border.color: card.activeFocus ? Theme.palette.focus : Theme.palette.borderSubtle
+        }
+
+        Loader {
+            anchors.fill: parent
+            anchors.margins: Theme.spacing.medium
+            enabled: !root.editing
+            clip: true
+            sourceComponent: card.wid === "recent" ? recentWidget
+                           : card.wid === "apps" ? appsWidget
+                           : card.wid === "activity" ? activityWidget
+                           : card.wid === "notifications" ? notificationsWidget : null
+        }
+
+        // Edit home: the card's name on a plate that moves it.
+        Rectangle {
+            objectName: "newTab.plate." + card.wid
+            anchors.fill: parent
+            visible: root.editing
+            radius: Theme.spacing.radiusXlarge
+            color: Theme.palette.surfaceRaised
+            opacity: 0.94
+            border.width: card.held ? Theme.size.focusWidth : 0
+            border.color: Theme.palette.primary
+
+            LogosText {
+                anchors.centerIn: parent
+                width: parent.width - Theme.size.touchTarget * 2
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: root.widgetTitle(card.wid)
+                font.pixelSize: Theme.typography.subtitleText
+                font.weight: Theme.typography.weightMedium
+            }
+            DragHandler {
+                id: mover
+                target: null
+                enabled: root.editing
+                onActiveChanged: {
+                    if (active) {
+                        dragging.mode = "move"
+                        dragging.startX = card.x
+                        dragging.startY = card.y
+                        dragging.id = card.wid
+                    } else if (dragging.id === card.wid) {
+                        const cell = HomeGrid.dropCell(card.x, card.y, root.pitchX, root.pitchY,
+                                                       root.columns, card.block.w)
+                        dragging.id = ""
+                        root.commit(HomeGrid.place(root.layout, card.wid, cell.x, cell.y))
+                    }
+                }
+            }
+            LogosIconButton {
+                objectName: "newTab.hide." + card.wid
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: Theme.spacing.tiny
+                iconSource: LogosIcons.close
+                flat: true
+                focusPolicy: Qt.NoFocus
+                Accessible.name: qsTr("Hide %1").arg(root.widgetTitle(card.wid))
+                onClicked: root.hideWidget(card.wid)
+            }
+            // The corner that resizes the card: a touch target, a grip drawn in it.
+            Item {
+                objectName: "newTab.resize." + card.wid
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                width: Theme.size.touchTarget
+                height: Theme.size.touchTarget
+                Accessible.role: Accessible.Grip
+                Accessible.name: qsTr("Resize %1").arg(root.widgetTitle(card.wid))
+                // A corner bracket in the card's corner.
+                Rectangle {
+                    x: parent.width - 18; y: parent.height - 8
+                    width: 12; height: Theme.size.focusWidth
+                    color: Theme.palette.textSecondary
+                }
+                Rectangle {
+                    x: parent.width - 8; y: parent.height - 18
+                    width: Theme.size.focusWidth; height: 12
+                    color: Theme.palette.textSecondary
+                }
+                HoverHandler { cursorShape: Qt.SizeFDiagCursor }
+                DragHandler {
+                    id: sizer
+                    target: null
+                    onActiveChanged: {
+                        if (active) {
+                            dragging.mode = "resize"
+                            dragging.startX = card.x
+                            dragging.startY = card.y
+                            dragging.startW = card.width
+                            dragging.startH = card.height
+                            dragging.id = card.wid
+                        } else if (dragging.id === card.wid) {
+                            const size = HomeGrid.snapSize(card.width, card.height, root.pitchX, root.pitchY,
+                                                           root.gap, card.limits)
+                            dragging.id = ""
+                            root.commit(HomeGrid.resize(root.layout, card.wid, size.w, size.h))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: recentWidget
+        Column {
+            spacing: Theme.spacing.tiny
+            SectionLabel {
+                objectName: "newTab.recentLabel"
+                text: qsTr("Recent apps")
+            }
+            Flow {
+                objectName: "newTab.recent"
+                width: parent.width
+                Repeater {
+                    model: root.recentApps
+                    delegate: Tile {
+                        required property var modelData
+                        objectName: "newTab.recent." + modelData.key
+                        app: modelData
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: appsWidget
+        ColumnLayout {
+            spacing: Theme.spacing.tiny
+            SectionLabel {
+                objectName: "newTab.appsLabel"
+                text: qsTr("All apps")
+            }
+            LogosText {
+                visible: root.apps.length === 0
+                Layout.fillWidth: true
+                text: qsTr("No apps yet. Find some in Applications.")
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                wrapMode: Text.Wrap
+            }
+            Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentHeight: allApps.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                Flow {
+                    id: allApps
+                    objectName: "newTab.grid"
+                    width: parent.width
+                    Repeater {
+                        model: root.shownApps
+                        delegate: Tile {
+                            required property var modelData
+                            objectName: "newTab.app." + modelData.key
+                            app: modelData
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: activityWidget
+        ActivityFeed {
+            objectName: "newTab.activity"
+            entries: root.activity
+            apps: root.apps
+            scrolls: true
+            onClearRequested: activityLog.clear()
+        }
+    }
+    Component {
+        id: notificationsWidget
+        NotificationsFeed {
+            objectName: "newTab.notifications"
+            items: root.notificationItems
+            apps: root.apps
+            onActivated: id => root.notificationCenter.activate(id)
+            onDismissed: id => root.notificationCenter.dismiss(id)
+            onClearRequested: root.notificationCenter.clearAll()
         }
     }
 

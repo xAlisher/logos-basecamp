@@ -1,0 +1,15 @@
+{
+  "name": "notify_demo",
+  "display_name": "Station Finder",
+  "version": "1.0.0",
+  "description": "Notifications test fixture (test artifact, not a real app)",
+  "type": "ui_qml",
+  "view": "Main.qml",
+  "dependencies": [],
+  "category": "misc",
+  "uses": [
+    {
+      "intent": "basecamp.notifications.post"
+    }
+  ]
+}

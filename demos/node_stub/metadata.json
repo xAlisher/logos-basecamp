@@ -1,0 +1,14 @@
+{
+  "name": "node_stub",
+  "display_name": "Node (demo)",
+  "version": "0.1.0",
+  "description": "A simulated Logos blockchain node for demos: it runs a fast clock and reports node events through Basecamp's notifications and feed. Not a real node; nothing touches a chain.",
+  "type": "ui_qml",
+  "view": "Main.qml",
+  "dependencies": [],
+  "category": "demo",
+  "uses": [
+    { "intent": "basecamp.notifications.post" },
+    { "intent": "basecamp.objects.publish" }
+  ]
+}

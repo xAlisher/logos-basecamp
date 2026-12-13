@@ -34,7 +34,21 @@ var kWidgets = [
     { id: "apps",     w: 2, h: 3 }
 ]
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
-function isWidget(id) { return widgetIds().indexOf(id) >= 0 }
+function isWidget(id) { return widgetIds().indexOf(id) >= 0 || isTagWidget(id) }
+
+// Activity for one tag, added from Edit home: "activity:important" (what is
+// important), "activity:basecamp" (Basecamp's own events) or
+// "activity:<type>" (one kind of object: transactions, messages, ...).
+var kTagPrefix = "activity:"
+function isTagWidget(id) { return /^activity:[A-Za-z0-9_.-]{1,64}$/.test(str(id)) }
+function tagOf(id) { return isTagWidget(id) ? id.slice(kTagPrefix.length) : "" }
+function isActivityWidget(id) { return id === "activity" || isTagWidget(id) }
+
+// The widest a card may be at `columns`: an Activity card a third of the
+// grid (wider, its rows stretch too far to read), at least one column.
+function maxWidth(id, columns) {
+    return isActivityWidget(id) ? Math.max(1, Math.floor(columns / 3)) : columns
+}
 
 var kRowHeight = 140
 var kMinRows = 2
@@ -70,7 +84,7 @@ var kMaxY = 256
 // A block clamped to the grid: one column to all of them, kMinRows to
 // kMaxRows rows, not past its right edge, above its top or below kMaxY.
 function clampBlock(b, columns) {
-    var w = Math.max(1, Math.min(columns, cell(b.w, 1)))
+    var w = Math.max(1, Math.min(maxWidth(str(b.id), columns), cell(b.w, 1)))
     return {
         id: str(b.id),
         x: Math.max(0, Math.min(columns - w, cell(b.x, 0))),
@@ -242,10 +256,14 @@ function fitTo(layout, columns) {
 // widget's starting block, flowed in order and compacted.
 function defaultLayout(ids, columns) {
     var blocks = []
-    for (var i = 0; i < ids.length; ++i)
+    for (var i = 0; i < ids.length; ++i) {
+        var start = null
         for (var k = 0; k < kWidgets.length; ++k)
-            if (kWidgets[k].id === ids[i])
-                blocks.push({ id: ids[i], x: 0, y: 0, w: kWidgets[k].w, h: kWidgets[k].h })
+            if (kWidgets[k].id === ids[i]) start = kWidgets[k]
+        // A tag widget (isTagWidget) starts as a new card does.
+        if (!start && isTagWidget(ids[i])) start = kNewBlock
+        if (start) blocks.push({ id: ids[i], x: 0, y: 0, w: start.w, h: start.h })
+    }
     return compact({ columns: columns, blocks: flow(blocks, columns) })
 }
 
@@ -410,7 +428,7 @@ function sizeLimits(block, columns, columnWidth, gap, fitRows) {
     if (fixed) return { minW: fixed.w, maxW: fixed.w, minH: fixed.h, maxH: fixed.h }
     var fit = fitRows ? fitRows(block.id, block.w) : 0
     var need = Math.max(1, Math.ceil((kMinCardWidth + gap) / (columnWidth + gap)))
-    var maxW = Math.max(1, columns - block.x)
+    var maxW = Math.max(1, Math.min(maxWidth(block.id, columns), columns - block.x))
     return {
         minW: Math.min(need, block.w, maxW),
         maxW: maxW,
@@ -469,8 +487,9 @@ function keyResize(layout, id, dw, dh, limits) {
 // What home saves: the widgets it hides and its layouts, one per column
 // count.
 var kVersion = 2
-function settingsOf(hidden, layouts) {
-    return { version: kVersion, hidden: hidden, layouts: layouts }
+// `added`: the tag widgets (isTagWidget) home shows, in the order added.
+function settingsOf(hidden, layouts, added) {
+    return { version: kVersion, hidden: hidden, layouts: layouts, added: arr(added) }
 }
 
 // Version 1 had Feed, Notifications and Activity as three cards; version 2
@@ -512,12 +531,15 @@ function migrateV1(settings) {
 // What was saved, made safe: { hidden, layouts }; nothing hidden and no
 // layouts when nothing usable was.
 function fromSettings(settings) {
-    var out = { hidden: [], layouts: {} }
+    var out = { hidden: [], layouts: {}, added: [] }
     if (settings && typeof settings === "object" && settings.version === 1) settings = migrateV1(settings)
     if (!settings || typeof settings !== "object" || settings.version !== kVersion) return out
     var hidden = arr(settings.hidden)
     for (var i = 0; i < hidden.length; ++i)
         if (isWidget(hidden[i]) && out.hidden.indexOf(hidden[i]) < 0) out.hidden.push(hidden[i])
+    var added = arr(settings.added)
+    for (var a = 0; a < added.length; ++a)
+        if (isTagWidget(added[a]) && out.added.indexOf(added[a]) < 0) out.added.push(added[a])
     var layouts = settings.layouts
     if (layouts && typeof layouts === "object")
         for (var c = 1; c <= kMaxColumns; ++c)

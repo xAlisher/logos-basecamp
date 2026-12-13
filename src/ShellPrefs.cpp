@@ -53,3 +53,20 @@ void ShellPrefs::chooseHome(const QString& app)
         s.setValue(QStringLiteral("BasecampShell/home"), app);
     emit homeAppChanged();
 }
+
+bool ShellPrefs::toastsMuted() const
+{
+    return QSettings().value(QStringLiteral("BasecampShell/toastsMuted"), false).toBool();
+}
+
+void ShellPrefs::setToastsMuted(bool muted)
+{
+    if (muted == toastsMuted())
+        return;
+    QSettings s;
+    if (muted)
+        s.setValue(QStringLiteral("BasecampShell/toastsMuted"), true);
+    else
+        s.remove(QStringLiteral("BasecampShell/toastsMuted"));
+    emit toastsMutedChanged();
+}

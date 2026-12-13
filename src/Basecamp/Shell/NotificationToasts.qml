@@ -4,8 +4,10 @@ import QtQuick
 
 import Logos.Theme
 
-// The one place toasts appear, over the page: top right under the tab bar (up
-// to three, newest on top), or one at a time above the one bar at phone width.
+// The one place toasts appear, over the page: bottom right (up to three,
+// newest on top, so the older ones stay where they were), clear of the
+// controls apps put at their top right; or one at a time above the one bar at
+// phone width.
 // What apps post (important ones only; published objects never toast: only
 // NotificationCenter.posted makes one), and Basecamp's own notices (an intent
 // answered by a remembered app, a refused request, a link that failed), shown
@@ -28,6 +30,8 @@ Item {
     property string currentApp: ""
     // The Activity panel is open: it shows what is important, no toasts on top of it.
     property bool panelOpen: false
+    // Activity's mute (ShellPrefs.toastsMuted): no toasts at all.
+    property bool muted: typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.toastsMuted : false
 
     readonly property int cardWidth: compact ? Math.max(200, availableWidth - Theme.spacing.large * 2) : 360
     readonly property int maxToasts: compact ? 1 : 3
@@ -37,6 +41,7 @@ Item {
     height: Math.max(1, column.implicitHeight)
 
     onPanelOpenChanged: if (panelOpen) toasts.clear()
+    onMutedChanged: if (muted) toasts.clear()
     onMaxToastsChanged: {
         while (toasts.count > maxToasts) toasts.remove(toasts.count - 1)
     }
@@ -53,7 +58,7 @@ Item {
     // One toast in. Same app + tag replaces the earlier one; on a phone's one
     // slot a calm toast doesn't push out a warning.
     function add(t) {
-        if (root.panelOpen) return
+        if (root.panelOpen || root.muted) return
         const calm = t.level === "info" || t.level === "success"
         for (let i = 0; i < toasts.count; ++i) {
             const o = toasts.get(i)

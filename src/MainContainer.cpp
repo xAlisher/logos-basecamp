@@ -365,6 +365,7 @@ void MainContainer::setupUi()
         ThemeColours::clearToBackground(m_activityWidget);
         m_activityWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
         m_activityWidget->rootContext()->setContextProperty("activityLog", m_activityLog);
+        m_activityWidget->rootContext()->setContextProperty("shellPrefs", m_shellPrefs);
         ShellDevQml::load(m_activityWidget,
             QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/ActivityPanel.qml")),
             [this](QObject* root) {
@@ -1427,6 +1428,7 @@ void MainContainer::setupNotifications()
     m_toastWidget->setClearColor(Qt::transparent);
     m_toastWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
     m_toastWidget->rootContext()->setContextProperty("notifications", m_notifications);
+    m_toastWidget->rootContext()->setContextProperty("shellPrefs", m_shellPrefs);
     ShellDevQml::load(m_toastWidget,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/NotificationToasts.qml")),
         [this](QObject* root) {
@@ -1481,9 +1483,9 @@ void MainContainer::placeToasts()
         // Above the one bar, across the window.
         m_toastWidget->setGeometry((width() - w) / 2, height() - TabArea::kBottomBarHeight - gap - h, w, h);
     } else {
-        const QWidget* bar = m_tabArea->activityButton()->parentWidget();
-        const int top = bar->mapTo(this, QPoint(0, bar->height())).y() + gap / 2;
-        m_toastWidget->setGeometry(width() - w - gap, top, w, h);
+        // Bottom right: the top right is where apps put their own controls
+        // (menus, actions), and a toast there covers them.
+        m_toastWidget->setGeometry(width() - w - gap, height() - gap - h, w, h);
     }
     m_toastWidget->setAttribute(Qt::WA_TransparentForMouseEvents,
                                 root->property("count").toInt() == 0);

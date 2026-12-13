@@ -198,7 +198,6 @@ ColumnLayout {
                         row: modelData
                         source: root.sourceOf(modelData.app)
                         isNew: modelData.unseen === true
-                        pinned: true
                         actionText: modelData.action || ""
                         timeText: root.ago(modelData.time)
                         dismissText: qsTr("Dismiss")

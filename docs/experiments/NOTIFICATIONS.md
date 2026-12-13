@@ -51,8 +51,8 @@ running app can tell or clear anything.
 | The app sends | For | Toast + desktop | Dot + badge | Where | Clears |
 |---|---|---|---|---|---|
 | `post` (default) | activity: worth a line in the record | no | no | the feed, by time | nothing to clear |
-| `post` + `important: true` | worth knowing even when you are elsewhere | yes | yes | **pinned on top, tinted** | seen: its tab opened, its row clicked, ✕ |
-| `post` + `important: true` + `action: "Claim"` | you can do something about it | yes | yes | pinned, tinted, with the button | done: ✕, or the app posts again with the same `tag` (resolved) |
+| `post` + `important: true` | worth knowing even when you are elsewhere | yes | yes | **pinned on top** | seen: its tab opened, its row clicked, ✕ |
+| `post` + `important: true` + `action: "Claim"` | you can do something about it | yes | yes | pinned, with the button | done: ✕, or the app posts again with the same `tag` (resolved) |
 
 - **Seen is not done.** The dot means *new*: opening the app's tab, clicking the row or the
   toast clears it. A pinned row with an action stays pinned after it is seen, until the person
@@ -67,7 +67,7 @@ running app can tell or clear anything.
   pinned), **Off** (nothing, as today). The app still gets `ok` either way.
 - **Over budget**, an important one is kept as activity rather than dropped: 5 important per app
   per minute, 30 in all.
-- **Wording.** No "Needs you". Pinned rows sit on top with a tinted background under
+- **Wording.** No "Needs you". Pinned rows sit on top (untinted since 2026-12-13) under
   **Important · N**; an empty top says nothing. Actions read as verbs on a button.
 
 **For builders, in one paragraph.** Post everything worth a line in the record. Add
@@ -150,7 +150,7 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
   important notifications not seen yet, nothing else; no badge when there are none.
 - **Activity panel**: the button opens it on the right edge under the tab bar, 400 px (phone: the
   page above the one bar). A press outside, Esc or Back closes it. On top **Important · N**: the
-  pinned notifications, newest first, tinted, a dot on the ones not seen yet, the action's button
+  pinned notifications, newest first (no tint: tried and dropped 2026-12-13, the heading and the dot are enough), a dot on the ones not seen yet, the action's button
   where there is one (it opens the app), and ✕ (**Dismiss**: done, it moves down into the feed)
   and **Dismiss all**. Nothing pinned: no heading. Under it **Earlier**: the feed with one row of
   pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a notification has ✕
@@ -159,8 +159,8 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 - **A row and a toast look the same** (2026-12-13): the sender's tile and name (no kind word
   such as "Notification" or "Transaction": the pills say the kind), the title and the body in
   one text size (the title heavier, the body in the secondary colour, never red for an error),
-  the action as a small secondary button under the text, and at the right edge the time with ✕
-  under it. A toast's time reads "just now".
+  the action as a small secondary button under the text, and ✕ in the top-right corner with the
+  time under it. A toast's time reads "just now".
 - **Home**: one Activity card with the same two tiers, compact (no pills).
 - **Toasts**: one stack for everything that toasts (decided 2026-12-13): an app's important
   notifications (`posted`; never activity or a published object), with the action's button when
@@ -199,7 +199,7 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 | Desktop hand-off | `app/DesktopNotifier.{h,cpp}` (Linux, when Qt6::DBus is found) |
 | Activity button, badge, tab dots | `src/TabArea` (`ActivityButton`, `setActivityCount`, `setAttention`), `tests/tab_area_test.cpp` |
 | Toasts (apps' and Basecamp's) | `src/Basecamp/Shell/NotificationToasts.qml` (`add`, `notice`), `NotificationCard.qml` (action, Basecamp's mark); `tests/qml/tst_Notifications.qml` |
-| Panel, home card (two tiers) | `src/Basecamp/Shell/ActivityPanel.qml`, `AppFeed.qml`, `FeedRow.qml` (tint, action), `Feed.js` (`pinned`), `NewTabPage.qml`; `tests/qml/tst_Feed.qml` |
+| Panel, home card (two tiers) | `src/Basecamp/Shell/ActivityPanel.qml`, `AppFeed.qml`, `FeedRow.qml` (action, ✕ and time), `Feed.js` (`pinned`), `NewTabPage.qml`; `tests/qml/tst_Feed.qml` |
 | Toasts | `src/Basecamp/Shell/NotificationToasts.qml`, `NotificationCard.qml`, `MainContainer::setupNotifications`; `tests/qml/tst_Notifications.qml` |
 | Seen, done, removed | `NotificationCenter::markRead` / `markAppRead` (seen), `done` / `doneAll` (pinned → feed), `dismiss` (gone), `activate` (open + seen); `app/HomeFeed` skips pinned ones |
 | Settings page | `src/Basecamp/Settings/NotificationsView.qml` |

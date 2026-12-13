@@ -49,7 +49,9 @@ AbstractButton {
         radius: Theme.spacing.radiusLarge
         color: row.pressed ? Theme.palette.backgroundTertiary
              : row.hovered || row.activeFocus || row.highlighted ? Theme.palette.backgroundMuted : "transparent"
-        border.width: row.activeFocus ? Theme.size.focusWidth : 0
+        // The arrow keys' row carries the focus ring too: a fill alone was
+        // barely visible.
+        border.width: row.activeFocus || row.highlighted ? Theme.size.focusWidth : 0
         border.color: Theme.palette.primary
     }
 

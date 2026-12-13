@@ -124,6 +124,8 @@ Rectangle {
                     color: showAll.pressed ? Theme.palette.backgroundTertiary
                          : showAll.hovered || root.current === root.rows.length
                            ? Theme.palette.backgroundMuted : "transparent"
+                    border.width: root.current === root.rows.length ? Theme.size.focusWidth : 0
+                    border.color: Theme.palette.primary
                 }
                 contentItem: LogosText {
                     id: label

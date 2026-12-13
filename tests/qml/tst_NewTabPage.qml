@@ -337,6 +337,9 @@ TestCase {
         const apps = find(page, "newTab.widget.apps")
         verify(grid.mapToItem(apps, 0, grid.height).y <= apps.height, "every app inside the card")
         verify(find(page, "newTab.manageRepositories").visible)
+        // Home's scroll bar is on the window's edge, not the column's.
+        const bar = find(page, "newTab.scrollBar")
+        compare(bar.x + bar.width, page.width)
     }
 
     function test_welcome_tiles_line_up_side_by_side() {

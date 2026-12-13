@@ -25,6 +25,17 @@ const Node kNodes[] = {
 
 } // namespace
 
+// The SDK's LogosResult (a `result` method's answer) as the plain
+// { success, value, error } map NodeStates reads; anything else as it is.
+static QVariant plain(const QVariant& v)
+{
+    if (v.metaType() != QMetaType::fromType<LogosResult>()) return v;
+    const LogosResult r = v.value<LogosResult>();
+    return QVariantMap{ { QStringLiteral("success"), r.success },
+                        { QStringLiteral("value"), plain(r.value) },
+                        { QStringLiteral("error"), r.error } };
+}
+
 NodeStatus::NodeStatus(LogosAPI* api, CoreModuleManager* modules, QObject* parent)
     : QObject(parent), m_api(api), m_modules(modules)
 {
@@ -60,7 +71,7 @@ void NodeStatus::call(const QString& module, const QString& method,
         LogosAPIClient::AsyncResultErrorCallback(
             [self, done](QVariant result, const logos::CallError& err) {
                 if (!self) return;
-                done(err.ok() ? NodeStates::valueOf(result) : QVariant());
+                done(err.ok() ? NodeStates::valueOf(plain(result)) : QVariant());
             }),
         Timeout(kCallMs));
 }

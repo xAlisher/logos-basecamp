@@ -62,6 +62,9 @@ Rectangle {
         newIds: root.newIds
         filterable: true
         closable: true
+        muteable: typeof shellPrefs !== "undefined" && !!shellPrefs
+        muted: muteable && shellPrefs.toastsMuted
+        onMuteToggled: shellPrefs.toastsMuted = !shellPrefs.toastsMuted
         onClearRequested: { backend.clearFeed(); activityLog.clear() }
         onCloseRequested: root.closeRequested()
         onActivated: row => {

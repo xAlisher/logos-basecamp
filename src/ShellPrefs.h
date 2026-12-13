@@ -14,6 +14,9 @@ class ShellPrefs : public QObject {
     // The home role (docs/experiments/APP-ROLES.md): "" = Basecamp's own home
     // page, else the module name of the app the person picked.
     Q_PROPERTY(QString homeApp READ homeApp NOTIFY homeAppChanged)
+    // Activity's mute: no toasts while on. What arrives still goes to
+    // Activity (its important tier and the activity button's dot).
+    Q_PROPERTY(bool toastsMuted READ toastsMuted WRITE setToastsMuted NOTIFY toastsMutedChanged)
 
 public:
     explicit ShellPrefs(QObject* parent = nullptr);
@@ -26,7 +29,11 @@ public:
     QString homeApp() const;
     Q_INVOKABLE void chooseHome(const QString& app);
 
+    bool toastsMuted() const;
+    void setToastsMuted(bool muted);
+
 signals:
     void chosenChanged();
     void homeAppChanged();
+    void toastsMutedChanged();
 };

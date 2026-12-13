@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 import Logos.Icons
+import Basecamp.Icons
 
 import "Feed.js" as Feed
 
@@ -39,6 +40,9 @@ ColumnLayout {
     // Earlier's Clear (empties the whole feed): off where the card shows part
     // of it (an Activity widget for one tag), so it never clears rows unseen.
     property bool clearable: true
+    // A bell before the close button (the panel): toasts on or off.
+    property bool muteable: false
+    property bool muted: false
     // A card of one tier only (an Activity widget for one tag): no tier
     // lines (Important · n, Earlier); its Clear sits on the title line.
     property bool singleTier: false
@@ -54,6 +58,7 @@ ColumnLayout {
     signal allDone()
     signal clearRequested()
     signal closeRequested()
+    signal muteToggled()
 
     // The filter (filterable): a pill, "" all, "basecamp" or a type.
     property string pill: ""
@@ -122,6 +127,20 @@ ColumnLayout {
             text: qsTr("Clear")
             underline: false
             onActivated: root.important.length > 0 ? root.allDone() : root.clearRequested()
+        }
+        LogosIconButton {
+            objectName: root.objectName + ".mute"
+            visible: root.muteable
+            iconSource: root.muted ? BasecampIcons.bellOff : BasecampIcons.bell
+            iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
+            flat: true
+            Accessible.name: root.muted ? qsTr("Turn toasts on") : qsTr("Mute toasts")
+            onClicked: root.muteToggled()
+            LogosToolTip {
+                text: root.muted ? qsTr("Toasts are off. Turn them on") : qsTr("Mute toasts")
+                placement: LogosToolTip.Bottom
+                visible: parent.hovered
+            }
         }
         LogosIconButton {
             objectName: root.objectName + ".close"
@@ -221,7 +240,9 @@ ColumnLayout {
                     objectName: root.objectName + ".feedLabel"
                     Layout.fillWidth: true
                     topPadding: root.important.length > 0 ? Theme.spacing.small : 0
-                    text: qsTr("Earlier")
+                    // Everything not in Important (no time claim: an old
+                    // row can be here while a new one is still important).
+                    text: qsTr("Everything else")
                 }
                 LogosLink {
                     objectName: root.objectName + ".clear"

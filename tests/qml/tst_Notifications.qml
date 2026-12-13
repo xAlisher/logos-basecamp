@@ -174,4 +174,17 @@ TestCase {
         post(note("n1", "radio_ui", "warning"))
         compare(t.count, 1, "a posted notification does")
     }
+
+    function test_muted_toasts_do_not_appear_and_muting_clears_them() {
+        const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
+        post(note("n1", "radio_ui", "warning"))
+        compare(t.count, 1)
+        t.muted = true
+        compare(t.count, 0)
+        post(note("n2", "radio_ui", "error"))
+        compare(t.count, 0)
+        t.muted = false
+        post(note("n3", "radio_ui", "warning"))
+        compare(t.count, 1)
+    }
 }

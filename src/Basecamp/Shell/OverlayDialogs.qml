@@ -40,16 +40,6 @@ Item {
                                   || loadFailedDialog.visible
                                   || intentChooserDialog.visible
                                   || intentInstallDialog.visible
-    // The toast on screen, padded for its shadow, or an empty rect: the shell
-    // shows only this part of the overlay over the apps while no dialog is up.
-    readonly property rect toastRect: {
-        const toast = intentSwitchedToast.visible ? intentSwitchedToast
-                    : intentBlockedToast.visible ? intentBlockedToast
-                    : linkFailedToast.visible ? linkFailedToast : null
-        if (!toast) return Qt.rect(0, 0, 0, 0)
-        const pad = Theme.spacing.medium
-        return Qt.rect(toast.x - pad, toast.y - pad, toast.width + 2 * pad, toast.height + 2 * pad)
-    }
     property string sidebarTooltipText: ""
     property real   sidebarTooltipY:    0
 
@@ -196,69 +186,6 @@ Item {
         displayNameLookup: _dialogDeps.displayNameLookup
     }
 
-    LogosToast {
-        id: linkFailedToast
-        objectName: "linkFailedToast"
-        parent: root
-        // Bottom right, clear of the content's own controls; full width less
-        // the margins on a phone (#612).
-        anchors.right: root.right
-        anchors.rightMargin: Theme.spacing.large
-        anchors.bottom: root.bottom
-        anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(root.width - Theme.spacing.large * 2, 400)
-        severity: LogosNotice.Error
-        title: qsTr("Link could not be opened")
-    }
-
-    // A remembered choice answered a request without the chooser (#612).
-    // Shown every time: an app switch without a click needs saying.
-    LogosToast {
-        id: intentSwitchedToast
-        objectName: "intentSwitchedToast"
-        parent: root
-        // Bottom right, clear of the content's own controls; full width less
-        // the margins on a phone (#612).
-        anchors.right: root.right
-        anchors.rightMargin: Theme.spacing.large
-        anchors.bottom: root.bottom
-        anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(root.width - Theme.spacing.large * 2, 400)
-        severity: LogosNotice.Info
-        duration: 6000
-    }
-
-    // A block refused a request (#612), once per app and intent a session:
-    // later ones show in History alone. Its link opens the rule.
-    LogosToast {
-        id: intentBlockedToast
-        objectName: "intentBlockedToast"
-        parent: root
-        anchors.right: root.right
-        anchors.rightMargin: Theme.spacing.large
-        anchors.bottom: root.bottom
-        anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(root.width - Theme.spacing.large * 2, 400)
-        severity: LogosNotice.Info
-        duration: 6000
-        title: qsTr("Blocked")
-
-        // The rule the link opens.
-        property string intent
-        property string requester
-
-        actions: [
-            LogosLink {
-                objectName: "intentBlockedToast.manage"
-                text: qsTr("Manage in Settings › Intents")
-                onActivated: {
-                    backend.showIntentRule(intentBlockedToast.intent, intentBlockedToast.requester)
-                    intentBlockedToast.hide()
-                }
-            }
-        ]
-    }
-
     LogosToolTip {
         id: sidebarTip
         parent: root
@@ -274,29 +201,6 @@ Item {
     Connections {
         target: backend
         ignoreUnknownSignals: true
-
-        function onIntentSwitched(providerLabel, intent, requesterLabel) {
-            // One pass, unlike chained arg(): a name that reads "%2" stays as it is.
-            const fill = (template, values) => template.replace(/%([1-9])/g,
-                (match, n) => n <= values.length ? values[n - 1] : match);
-            intentBlockedToast.hide()
-            intentSwitchedToast.show(qsTr("Switching to %1").arg(providerLabel),
-                                     fill(qsTr("To answer %1 for %2. Change this in Settings › Intents."),
-                                          [intent, requesterLabel]));
-        }
-
-        function onIntentBlocked(requesterLabel, intent, requester) {
-            const fill = (template, values) => template.replace(/%([1-9])/g,
-                (match, n) => n <= values.length ? values[n - 1] : match);
-            intentSwitchedToast.hide()
-            intentBlockedToast.intent = intent
-            intentBlockedToast.requester = requester
-            intentBlockedToast.show(undefined, fill(qsTr("%1 asked to %2."), [requesterLabel, intent]))
-        }
-
-        function onLinkFailed(reason) {
-            linkFailedToast.show(undefined, reason);
-        }
 
         function onIntentInstallOffered(intent, candidates, details) {
             intentInstallDialog.openWith(intent, candidates, details);

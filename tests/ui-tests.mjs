@@ -3218,11 +3218,13 @@ test("intents: a blocked requester is refused without a chooser until revoked", 
     await answered("the blocked request ends cancelled");
     assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].outcome"), "blocked", "history entry");
     // The first refusal says so, once; the run is one History entry.
-    assertEq(await evalOn(app, overlay.id, "intentBlockedToast.visible"), true, "the blocked toast");
-    assertEq(await evalOn(app, overlay.id, "intentBlockedToast.message"),
-             "Intent Requester asked to test.solo.", "the toast names the app and the intent");
+    // In the one toast stack, as Basecamp's, with Manage.
+    const toastsRoot = await findByObjectName(app.inspector, "notificationToasts");
+    const blockedToast = "(function(){ for (let i = 0; i < toasts.count; ++i) { const t = toasts.get(i); if (t.app === '' && t.title === 'Blocked') return t.body + '|' + t.actionText } return '' })()";
+    assertEq(await evalOn(app, toastsRoot.id, blockedToast),
+             "Intent Requester asked to test.solo.|Manage", "the toast names the app and the intent");
     assertEq(await evalOn(app, overlay.id, "backend.intentHistory[0].count"), 2, "the choice and the refusal, one entry");
-    await evalOn(app, overlay.id, "intentBlockedToast.hide()");
+    await evalOn(app, toastsRoot.id, "toasts.clear()");
 
     // Again: refused and counted, no second toast this session.
     await ask();
@@ -3230,7 +3232,7 @@ test("intents: a blocked requester is refused without a chooser until revoked", 
     let sawToast = false;
     const quiet = Date.now() + 1500;
     while (Date.now() < quiet) {
-      if (await evalOn(app, overlay.id, "intentBlockedToast.visible")) sawToast = true;
+      if (await evalOn(app, toastsRoot.id, blockedToast)) sawToast = true;
       await sleep(100);
     }
     if (sawToast) throw new Error("a repeat refusal showed the toast again");

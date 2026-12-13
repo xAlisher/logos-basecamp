@@ -35,7 +35,24 @@ var kWidgets = [
     { id: "nodes",    w: 1, h: 2 }
 ]
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
-function isWidget(id) { return widgetIds().indexOf(id) >= 0 || isTagWidget(id) }
+function isWidget(id) { return widgetIds().indexOf(id) >= 0 || isAddedWidget(id) }
+
+// Widgets home shows only once added from Edit home (saved in `added`),
+// each with the block it starts with.
+var kOptionalWidgets = [
+    { id: "mining",    w: 1, h: 2 },
+    { id: "epoch",     w: 1, h: 2 },
+    { id: "resources", w: 1, h: 2 }
+]
+function optionalWidgetIds() { return kOptionalWidgets.map(function (w) { return w.id }) }
+// Added rather than built in: an optional widget or an Activity tag one.
+function isAddedWidget(id) { return optionalWidgetIds().indexOf(str(id)) >= 0 || isTagWidget(id) }
+// The block an added widget starts with.
+function startBlock(id) {
+    for (var i = 0; i < kOptionalWidgets.length; ++i)
+        if (kOptionalWidgets[i].id === id) return kOptionalWidgets[i]
+    return kNewBlock
+}
 
 // Activity for one tag, added from Edit home: "activity:important" (what is
 // important), "activity:basecamp" (Basecamp's own events) or
@@ -46,7 +63,7 @@ function tagOf(id) { return isTagWidget(id) ? id.slice(kTagPrefix.length) : "" }
 function isActivityWidget(id) { return id === "activity" || isTagWidget(id) }
 // A card a third of the grid wide at most: Activity's and Logos Nodes' rows
 // stretch too far to read wider.
-function isNarrowWidget(id) { return isActivityWidget(id) || id === "nodes" }
+function isNarrowWidget(id) { return isActivityWidget(id) || id === "nodes" || optionalWidgetIds().indexOf(id) >= 0 }
 
 // The widest a card may be at `columns`: an Activity card a third of the
 // grid (wider, its rows stretch too far to read), at least one column.
@@ -264,8 +281,8 @@ function defaultLayout(ids, columns) {
         var start = null
         for (var k = 0; k < kWidgets.length; ++k)
             if (kWidgets[k].id === ids[i]) start = kWidgets[k]
-        // A tag widget (isTagWidget) starts as a new card does.
-        if (!start && isTagWidget(ids[i])) start = kNewBlock
+        // An added widget starts with its own block (startBlock).
+        if (!start && isAddedWidget(ids[i])) start = startBlock(ids[i])
         if (start) blocks.push({ id: ids[i], x: 0, y: 0, w: start.w, h: start.h })
     }
     return compact({ columns: columns, blocks: flow(blocks, columns) })
@@ -326,7 +343,7 @@ function savedOrDefault(saved, columns, ids) {
     var has = base.blocks.map(function (b) { return b.id })
     var missing = ids.filter(function (id) { return has.indexOf(id) < 0 })
     var added = missing.filter(function (id) { return !isLead(id) && !isTop(id) })
-        .map(function (id) { return { id: id, x: 0, y: 0, w: kNewBlock.w, h: kNewBlock.h } })
+        .map(function (id) { var s = startBlock(id); return { id: id, x: 0, y: 0, w: s.w, h: s.h } })
     var out = added.length === 0 ? base
         : compact({ columns: columns, blocks: base.blocks.concat(flow(added, columns, base.blocks)) })
     var leads = missing.filter(isLead)
@@ -491,7 +508,7 @@ function keyResize(layout, id, dw, dh, limits) {
 // What home saves: the widgets it hides and its layouts, one per column
 // count.
 var kVersion = 2
-// `added`: the tag widgets (isTagWidget) home shows, in the order added.
+// `added`: the added widgets (isAddedWidget) home shows, in the order added.
 function settingsOf(hidden, layouts, added) {
     return { version: kVersion, hidden: hidden, layouts: layouts, added: arr(added) }
 }
@@ -543,7 +560,7 @@ function fromSettings(settings) {
         if (isWidget(hidden[i]) && out.hidden.indexOf(hidden[i]) < 0) out.hidden.push(hidden[i])
     var added = arr(settings.added)
     for (var a = 0; a < added.length; ++a)
-        if (isTagWidget(added[a]) && out.added.indexOf(added[a]) < 0) out.added.push(added[a])
+        if (isAddedWidget(added[a]) && out.added.indexOf(added[a]) < 0) out.added.push(added[a])
     var layouts = settings.layouts
     if (layouts && typeof layouts === "object")
         for (var c = 1; c <= kMaxColumns; ++c)

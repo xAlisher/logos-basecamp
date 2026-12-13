@@ -288,4 +288,14 @@ TestCase {
         compare(HomeGrid.maxWidth("nodes", 4), 1)
         compare(HomeGrid.maxWidth("nodes", 1), 1)
     }
+
+    function test_optional_widgets_are_added_with_their_own_block() {
+        verify(HomeGrid.isAddedWidget("mining"))
+        verify(!HomeGrid.isAddedWidget("apps"))
+        const s = HomeGrid.fromSettings(JSON.parse(JSON.stringify(HomeGrid.settingsOf([], {}, ["epoch", "nope"]))))
+        compare(s.added, ["epoch"])
+        const l = HomeGrid.layoutFor({}, 3, ["recent", "epoch"])
+        compare(block(l, "epoch").h, 2)
+        compare(HomeGrid.maxWidth("resources", 3), 1)
+    }
 }

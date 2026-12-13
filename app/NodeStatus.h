@@ -41,25 +41,47 @@ class NodeStatus : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList nodes READ nodes NOTIFY nodesChanged)
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    // The chain, for the Epoch and Mining widgets (NodeStates::timeFrom,
+    // miningFrom): { time: {...}, mining: {...}, busy: "" | "mining" |
+    // "autoClaim" | "claim", error: what the last action's module said }.
+    Q_PROPERTY(QVariantMap chain READ chain NOTIFY chainChanged)
+    // Loaded modules' CPU and memory, heaviest first (NodeStates::resourcesFrom),
+    // from the stats Basecamp already samples every 2 s.
+    Q_PROPERTY(QVariantList resources READ resources NOTIFY resourcesChanged)
 
 public:
     explicit NodeStatus(LogosAPI* api, CoreModuleManager* modules, QObject* parent = nullptr);
 
     QVariantList nodes() const { return m_nodes; }
+    QVariantMap chain() const { return m_chain; }
+    QVariantList resources() const { return m_resources; }
     bool active() const { return m_timer.isActive(); }
     void setActive(bool on);
 
     Q_INVOKABLE void refresh();
     // Stops a node whose `canStop` is true; anything else is refused.
     Q_INVOKABLE bool stop(const QString& id);
+    // Mining (blockchain_module pow_*): refused while the node is not loaded
+    // or another of these is in flight. Claim pays the module's default
+    // target (pow_claim with no address).
+    Q_INVOKABLE bool setMining(bool on);
+    Q_INVOKABLE bool setAutoClaim(bool on);
+    Q_INVOKABLE bool claim();
 
 signals:
     void nodesChanged();
     void activeChanged();
+    void chainChanged();
+    void resourcesChanged();
 
 private:
     void call(const QString& module, const QString& method,
-              std::function<void(const QVariant&)> done);
+              std::function<void(const QVariant&)> done, const QVariantList& args = {});
+    // An action: done(ok, the module's error text).
+    bool act(const QString& busy, const QString& method, const QVariantList& args);
+    void readChain();
+    void readResources();
+    void setChain(const QString& key, const QVariant& value);
     void set(const QString& id, const QVariantMap& fields);
     bool loaded(const QString& module) const;
     void readBlockchain();
@@ -69,6 +91,8 @@ private:
     LogosAPI* m_api;
     CoreModuleManager* m_modules;
     QVariantList m_nodes;
+    QVariantMap m_chain;
+    QVariantList m_resources;
     QSet<QString> m_busy;
     QTimer m_timer;
 };

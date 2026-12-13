@@ -10,11 +10,19 @@ import Logos.Controls
 // leader lottery, PoW mining and epochs, and every event a real node would
 // make worth telling a person goes out the way a real app would send it:
 //
-//   needs you  basecamp.notifications.post  node online / offline,
-//                                           leader rewards ready, claimed
+//   important  basecamp.notifications.post  node online / offline (Open),
+//              + important: true            leader rewards ready (Claim),
+//                                           a claim that failed (Retry),
+//                                           claimed by auto-claim
+//   activity   basecamp.notifications.post  a claim the person made here
 //   feed       basecamp.objects.publish     epoch started, block proposed,
 //                                           mining reward claimed
 //   log only   (this page)                  everything, with the answer
+//
+// The rules (docs/experiments/NOTIFICATIONS.md, "Proposal"): important when the
+// person would want to hear it while elsewhere, an action only when there is
+// something to do, and the outcome posted under the same tag resolves it
+// ("Back online" resolves "lost its peers", "Claimed" resolves "ready").
 //
 // Each event is also a `nodeEvent(name, data)` signal and a console line
 // "node_stub event {json}", so a test or another demo can follow it.
@@ -63,8 +71,9 @@ Rectangle {
     function lgo(v) { return v.toLocaleString(Qt.locale("en_US"), "f", 1) + " LGO" }
 
     // ---- where an event goes --------------------------------------------------
-    // `route`: "needs" (notification), "feed" (published object) or "log".
-    function emitEvent(name, route, data, title, body, level, tag, obj) {
+    // `route`: "important" or "activity" (a notification), "feed" (a published
+    // object) or "log"; `action` the verb of an important one ("" none).
+    function emitEvent(name, route, data, title, body, level, tag, obj, action) {
         const entry = { name: name, route: route, slot: root.slot, epoch: root.epoch,
                         time: Date.now(), title: title, result: route === "log" ? "" : "…" }
         eventLog.insert(0, entry)
@@ -72,10 +81,14 @@ Rectangle {
         root.nodeEvent(name, data)
         console.log("node_stub event " + JSON.stringify({ name: name, slot: root.slot,
                                                          epoch: root.epoch, data: data }))
-        if (route === "needs") {
+        if (route === "important" || route === "activity") {
             root._posted++
-            logos.request("basecamp.notifications.post",
-                ({ title: title, body: body || "", level: level || "info", tag: tag || "" }),
+            const n = { title: title, body: body || "", level: level || "info", tag: tag || "" }
+            if (route === "important") {
+                n.important = true
+                if (action) n.action = action
+            }
+            logos.request("basecamp.notifications.post", n,
                 function (res) { setResult(entry.time, res.ok ? "sent" : res.error) })
         } else if (route === "feed") {
             logos.request("basecamp.objects.publish", ({ objects: [obj] }),
@@ -100,14 +113,14 @@ Rectangle {
     function losePeers() {
         if (state_ !== "online" && state_ !== "catching_up") return
         state_ = "offline"; _stateTicks = 0; peers = 0
-        emitEvent("node.offline", "needs", { height: blockHeight },
+        emitEvent("node.offline", "important", { height: blockHeight },
                   "Your node lost its peers",
                   "It stopped following the chain at block " + blockHeight + ". It keeps trying to reconnect.",
-                  "warning", "node-state")
+                  "warning", "node-state", undefined, qsTr("Open"))
     }
     function goOnline(wasOffline) {
         state_ = "online"; _stateTicks = 0
-        emitEvent("node.online", "needs", { height: blockHeight, peers: peers },
+        emitEvent("node.online", "important", { height: blockHeight, peers: peers },
                   wasOffline ? "Your node is back online" : "Your node is online",
                   "Following the chain at block " + blockHeight + " with " + peers + " peers.",
                   "success", "node-state")
@@ -125,10 +138,10 @@ Rectangle {
                     subtitle: opened > 0 ? opened + " leader reward" + (opened > 1 ? "s" : "") + " became claimable"
                                          : "Slot " + slot, time: Date.now() })
         if (claimableVouchers > 0 && !autoClaimLeader)
-            emitEvent("vouchers.claimable", "needs", { count: claimableVouchers },
+            emitEvent("vouchers.claimable", "important", { count: claimableVouchers },
                       claimableVouchers + " leader reward" + (claimableVouchers > 1 ? "s" : "") + " ready to claim",
-                      "About " + lgo(claimableVouchers * (voucherReward - claimFee)) + " after fees. Open the node to claim.",
-                      "info", "vouchers")
+                      "About " + lgo(claimableVouchers * (voucherReward - claimFee)) + " after fees.",
+                      "info", "vouchers", undefined, qsTr("Claim"))
     }
     function proposeBlock() {
         blocksProposed += 1
@@ -155,16 +168,19 @@ Rectangle {
         onTriggered: {
             root.claiming = false
             if (root.state_ !== "online") {
-                root.emitEvent("vouchers.claim_failed", "needs", { count: count },
+                root.emitEvent("vouchers.claim_failed", "important", { count: count },
                                "A leader reward claim did not land",
                                "Your node went offline before it settled. The rewards are still claimable.",
-                               "warning", "vouchers")
+                               "warning", "vouchers", undefined, qsTr("Retry"))
                 return
             }
             const net = count * (root.voucherReward - root.claimFee)
             root.claimableVouchers -= count
             root.balance += net
-            root.emitEvent("vouchers.claimed", "needs", { count: count, net: net, auto: auto },
+            // Auto-claim happened while the person was elsewhere: important. A
+            // claim they made here, in front of them: activity. Either way the
+            // same tag resolves "ready to claim".
+            root.emitEvent("vouchers.claimed", auto ? "important" : "activity", { count: count, net: net, auto: auto },
                            "Claimed " + count + " leader reward" + (count > 1 ? "s" : ""),
                            "+" + root.lgo(net) + " after fees" + (auto ? ", by auto-claim." : "."),
                            "success", "vouchers")
@@ -290,8 +306,9 @@ Rectangle {
                 font.pixelSize: Theme.typography.secondaryText
                 text: "A simulated node for demos: one epoch is " + root.slotsPerEpoch + " slots ("
                       + Math.round(root.slotsPerEpoch / 4 / root.speed) + " s here). It reports what a real node would: "
-                      + "going online or offline and leader rewards to claim come to Activity as notifications; "
-                      + "epochs, blocks you proposed and mining rewards go to the feed."
+                      + "going online or offline, rewards to claim and claims that fail are important (a toast, a dot, "
+                      + "on top of Activity); epochs, blocks you proposed and mining rewards go to the feed. "
+                      + "Switch to another tab to see the dot: what arrives while you look at this one is seen."
             }
 
             // epoch progress
@@ -418,9 +435,10 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
                     LogosBadge {
-                        text: route === "needs" ? "Needs you" : route === "feed" ? "Feed" : "Log"
-                        color: route === "needs" ? Theme.palette.accentOrange
-                             : route === "feed" ? Theme.palette.info : Theme.palette.textTertiary
+                        text: route === "important" ? "Important" : route === "activity" ? "Activity"
+                            : route === "feed" ? "Feed" : "Log"
+                        color: route === "important" ? Theme.palette.accentOrange
+                             : route === "activity" || route === "feed" ? Theme.palette.info : Theme.palette.textTertiary
                     }
                     ColumnLayout {
                         Layout.fillWidth: true

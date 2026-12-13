@@ -8,7 +8,7 @@ import "Feed.js" as Feed
 // The Activity panel: one place for what happened (docs/experiments/
 // NOTIFICATIONS.md). The tab bar's Activity button opens it on the window's
 // right edge under the tab bar; at phone width the one bar's Activity button
-// opens it as the page above the bar. Two tiers (AppFeed): "needs you", the
+// opens it as the page above the bar. Two tiers (AppFeed): Important, the
 // unread notifications apps posted (the button's badge counts them), and under
 // it October's sidebar in feed mode (basecamp-experiments#44): a search, pills,
 // and what apps published, the notifications already read, and Basecamp's own
@@ -33,7 +33,7 @@ Rectangle {
         root.notificationItems
         return backend.homeFeed ? backend.homeFeed(200) : ({ rows: [], total: 0 })
     }
-    readonly property var needsYou: Feed.needsYou(root.notificationItems)
+    readonly property var important: Feed.pinned(root.notificationItems)
     readonly property var hostRows: Feed.hostRows(activityLog.entries)
     readonly property var rows: Feed.merge(root.feed.rows, root.hostRows)
 
@@ -60,8 +60,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: Theme.spacing.large
         title: qsTr("Activity")
-        calmText: qsTr("Nothing needs you right now.")
-        needsYou: root.needsYou
+        important: root.important
         rows: root.rows
         total: root.feed.total + root.hostRows.length
         apps: backend.launcherApps || []
@@ -75,12 +74,12 @@ Rectangle {
             // Close first: opening the sender moves the window's focus.
             root.closeRequested()
             if (row.source === "notification")
-                root.notificationCenter.activate(row.ref)   // opens its app, reads it
+                root.notificationCenter.activate(row.ref)   // opens its app; seen, not done
             else if (row.source === "object")
                 backend.onAppLauncherClicked(row.app)       // its app; the object itself needs a host hook
         }
-        onMarkedRead: row => root.notificationCenter.markRead(row.ref)
-        onAllMarkedRead: root.notificationCenter.markAllRead()
+        onDone: row => root.notificationCenter.done(row.ref)
+        onAllDone: root.notificationCenter.doneAll()
         onDismissed: row => root.notificationCenter.dismiss(row.ref)
     }
 }

@@ -15,8 +15,11 @@ import Basecamp.Icons
 //   typeText  what the row is ("Transaction", "Notification")
 //   isNew     a dot on the tile: new since the person last looked
 //   timeText  "5 min ago"
-//   dismissText  what ✕ on a notification says: "Dismiss" in "needs you" (it
-//             moves down into the feed), "Remove" on a feed row (it goes)
+//   dismissText  what ✕ on a notification says: "Dismiss" on a pinned one (it
+//             is done and moves down into the feed), "Remove" on a feed row (it goes)
+//   pinned    an important one on top of Activity: a tinted background
+//   actionText  its action's verb ("Claim"); "" for none. The button opens
+//             the app, like a click on the row; Basecamp runs nothing itself
 Rectangle {
     id: root
 
@@ -26,11 +29,15 @@ Rectangle {
     property bool isNew: false
     property string timeText: ""
     property string dismissText: qsTr("Remove")
+    property bool pinned: false
+    property string actionText: ""
 
     // A click: open the app (the view decides). Not for Basecamp's rows.
     signal activated()
     // ✕ on an app's notification (dismissText says what it does).
     signal dismissed()
+    // The action button: open the app to do it.
+    signal actionTriggered()
 
     readonly property bool fromBasecamp: row.source === "basecamp"
     readonly property bool notification: row.source === "notification"
@@ -39,7 +46,11 @@ Rectangle {
     implicitHeight: Math.max(content.implicitHeight + Theme.spacing.medium * 2,
                              Theme.touch ? Theme.size.touchTarget : 0)
     radius: Theme.spacing.radiusLarge
-    color: hover.hovered && !fromBasecamp ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
+    // Pinned: the row's own colour with a touch of the accent, so it reads in
+    // either theme and keeps the text's contrast.
+    color: root.pinned ? Qt.tint(hover.hovered ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary,
+                                 Qt.alpha(Theme.palette.primary, 0.16))
+         : hover.hovered && !fromBasecamp ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
 
     Accessible.role: fromBasecamp ? Accessible.StaticText : Accessible.Button
     Accessible.name: root.sourceLabel + ": " + (root.row.title || "") + (root.isNew ? ", " + qsTr("new") : "")
@@ -155,6 +166,15 @@ Rectangle {
                 maximumLineCount: 3
                 elide: Text.ElideRight
             }
+        }
+
+        LogosButton {
+            objectName: root.objectName + ".action"
+            visible: root.actionText !== ""
+            Layout.alignment: Qt.AlignVCenter
+            text: root.actionText
+            variant: LogosButton.Variant.Primary
+            onClicked: root.actionTriggered()
         }
 
         LogosIconButton {

@@ -9,17 +9,19 @@ import Logos.Theme
 // Settings → Notifications: which apps may tell you something happened
 // (docs/experiments/NOTIFICATIONS.md), and whether Basecamp hands them to the
 // desktop while it is in the background. An app is listed when its manifest
-// declares basecamp.notifications.post; off removes what it posted and drops
-// what it posts next, without telling the app.
+// declares basecamp.notifications.post, with what it may do: All (important
+// ones pinned, toasts, the dot; and activity), Activity only (its important
+// ones arrive as activity), Off (what it posted goes, what comes next is
+// dropped). The app is never told.
 // Data in, signals out.
 Item {
     id: root
 
-    // [{ name, displayName, icon, enabled }]
+    // [{ name, displayName, icon, mode: "all" | "activity" | "off" }]
     property var apps: []
     property bool desktop: true
 
-    signal appEnabledRequested(string app, bool enabled)
+    signal appModeRequested(string app, string mode)
     signal desktopRequested(bool on)
 
     LogosScrollView {
@@ -45,7 +47,7 @@ Item {
                 }
                 LogosText {
                     Layout.fillWidth: true
-                    text: qsTr("What apps tell you: it waits at the top of Activity until you have seen it. Turning an app off removes what it posted and drops what comes next.")
+                    text: qsTr("What apps tell you. Important: a toast and a dot, kept on top of Activity until you have seen it, or done it when it asks something of you. Activity: a line in the feed. Each app may send both, only activity, or nothing.")
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.textSecondary
                     wrapMode: Text.Wrap
@@ -96,11 +98,19 @@ Item {
                         title: modelData.displayName || modelData.name
                         iconSource: modelData.icon || ""
                         showSeparator: index < root.apps.length - 1
-                        accessory: LogosSwitch {
-                            objectName: "notifications.switch." + appRow.modelData.name
-                            checked: appRow.modelData.enabled
+                        accessory: LogosComboBox {
+                            objectName: "notifications.mode." + appRow.modelData.name
+                            implicitWidth: Math.min(150, appRow.width / 2)
+                            textRole: "text"
+                            valueRole: "key"
+                            model: [
+                                { key: "all", text: qsTr("All") },
+                                { key: "activity", text: qsTr("Activity only") },
+                                { key: "off", text: qsTr("Off") }
+                            ]
+                            currentIndex: Math.max(0, ["all", "activity", "off"].indexOf(appRow.modelData.mode))
                             Accessible.name: qsTr("Notifications from %1").arg(appRow.title)
-                            onToggled: root.appEnabledRequested(appRow.modelData.name, checked)
+                            onActivated: index => root.appModeRequested(appRow.modelData.name, model[index].key)
                         }
                     }
                 }

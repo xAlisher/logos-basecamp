@@ -104,7 +104,7 @@ private slots:
         QVERIFY(!f.switcherOpen());
     }
 
-    void oneActivityButtonItsBadgeCountsWhatNeedsYou()
+    void oneActivityButtonItsBadgeCountsNewImportant()
     {
         // The bell is merged into Activity (docs/experiments/NOTIFICATIONS.md).
         Fixture f(1280);
@@ -112,9 +112,9 @@ private slots:
         QWidget* activity = f.area.activityButton();
         QCOMPARE(activity->accessibleName(), QStringLiteral("Activity"));
         f.area.setActivityCount(1);
-        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 1 needs you"));
+        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 1 new important"));
         f.area.setActivityCount(3);
-        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 3 need you"));
+        QCOMPARE(activity->accessibleName(), QStringLiteral("Activity, 3 new important"));
         // The phone bar's button, where the bell was, says the same.
         f.area.resize(390, 700);
         settle();
@@ -122,7 +122,7 @@ private slots:
         QVERIFY(phone != activity);
         QVERIFY(phone->isVisible());
         QCOMPARE(phone->objectName(), QStringLiteral("basecampium.compactActivity"));
-        QCOMPARE(phone->accessibleName(), QStringLiteral("Activity, 3 need you"));
+        QCOMPARE(phone->accessibleName(), QStringLiteral("Activity, 3 new important"));
         QSignalSpy clicked(&f.area, &TabArea::activityClicked);
         static_cast<QToolButton*>(phone)->click();
         QCOMPARE(clicked.count(), 1);

@@ -1340,7 +1340,7 @@ void MainContainer::setActivityOpen(bool on)
         m_activityWidget->hide();
     }
     m_tabArea->setActivityOpen(on);
-    // Open, it shows what needs you: no toasts on top of it.
+    // Open, it shows what is important: no toasts on top of it.
     if (m_toastWidget && m_toastWidget->rootObject())
         m_toastWidget->rootObject()->setProperty("panelOpen", on);
     noteActivitySeen();
@@ -1386,7 +1386,7 @@ void MainContainer::noteActivitySeen()
 }
 
 // ── Notifications ───────────────────────────────────────────────────────────
-// What apps posted: Activity's "needs you" tier while unread (the panel's top,
+// What apps posted: Activity's Important while pinned (the panel's top,
 // the button's badge, toasts, tab dots), its feed once read. The host keeps
 // them (NotificationCenter); the shell only shows them.
 
@@ -1396,7 +1396,7 @@ void MainContainer::setupNotifications()
         ? m_host->backendObject()->property("notifications").value<QObject*>()
         : nullptr;
     if (!m_notifications || !m_tabArea)
-        return;   // a host without notifications: nothing needs you, no toasts
+        return;   // a host without notifications: nothing to pin, no toasts
 
     // Toasts: a translucent view sized to its content. Never hidden and never
     // zero tall (a view that doesn't render does no layout, so the next toast

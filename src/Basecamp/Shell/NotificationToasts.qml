@@ -4,7 +4,7 @@ import QtQuick
 
 import Logos.Theme
 
-// Toasts for what apps post (Activity's "needs you" tier; published objects
+// Toasts for what apps post (important ones only; published objects
 // never toast: only NotificationCenter.posted makes one), over the page: top right under the tab bar (up to
 // three, newest on top), or one at a time above the one bar at phone width.
 // Its own translucent view, sized to this item (MainContainer::placeToasts);
@@ -22,7 +22,7 @@ Item {
     property int availableWidth: 1000
     // The current tab's app: its calm toasts are not shown (it is in front).
     property string currentApp: ""
-    // The Activity panel is open: it shows what needs you, no toasts on top of it.
+    // The Activity panel is open: it shows what is important, no toasts on top of it.
     property bool panelOpen: false
 
     readonly property int cardWidth: compact ? Math.max(200, availableWidth - Theme.spacing.large * 2) : 360
@@ -68,7 +68,7 @@ Item {
             while (toasts.count > root.maxToasts) toasts.remove(toasts.count - 1)
         }
         function onItemsChanged() {
-            // Read or dismissed: it no longer needs you, its toast goes with it.
+            // Read or dismissed: its toast goes with it.
             const live = {}
             for (const n of root.center.items) if (!n.read) live[n.id] = true
             for (let i = toasts.count - 1; i >= 0; --i)
@@ -97,7 +97,7 @@ Item {
                 raised: true
                 notification: ({ id: nid, app: toast.app, level: level, title: title, body: body, icon: icon, read: false })
                 sender: root.appOf(toast.app)
-                // A toast leaves; the notification still needs you in Activity.
+                // A toast leaves; the notification stays on top of Activity.
                 onDismissed: root.removeId(nid)
                 onActivated: root.center.activate(nid)
 

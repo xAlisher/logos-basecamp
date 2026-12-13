@@ -44,7 +44,7 @@ Rectangle {
     signal intentRevokeRequested(string intent, string requester)
     signal intentRevokeAllRequested()
     signal intentHistoryClearRequested()
-    signal notificationAppEnabledRequested(string app, bool enabled)
+    signal notificationAppModeRequested(string app, string mode)
     signal notificationsDesktopRequested(bool on)
 
     signal trustedPublisherRemoveRequested(string keyName)
@@ -216,7 +216,7 @@ Rectangle {
                 id: notificationsView
                 apps:    root.notificationApps
                 desktop: root.notificationsDesktop
-                onAppEnabledRequested: (app, enabled) => root.notificationAppEnabledRequested(app, enabled)
+                onAppModeRequested: (app, mode) => root.notificationAppModeRequested(app, mode)
                 onDesktopRequested: on => root.notificationsDesktopRequested(on)
             }
 

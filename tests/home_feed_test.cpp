@@ -2,7 +2,7 @@
 //
 // Home's feed (app/HomeFeed, docs/experiments/OBJECTS.md "Feed"), driven with
 // the real stores: newest first across objects and read notifications (unread
-// ones are Activity's "needs you" tier, not feed rows), the 200 cap
+// ones are Activity's pinned Important, not feed rows), the 200 cap
 // with the total kept, retracting or dismissing removes a row, what the rate
 // caps refuse never shows, and every row names its app from the host only.
 
@@ -31,9 +31,10 @@ QVariantMap obj(const QString& key, qint64 time, const QString& title = QStringL
 
 QVariantMap batch(const QVariantList& objects) { return { { QStringLiteral("objects"), objects } }; }
 
+// An important one: pinned on top until seen, then a feed row.
 QVariantMap note(const QString& title, const QString& tag = {})
 {
-    QVariantMap n{ { QStringLiteral("title"), title } };
+    QVariantMap n{ { QStringLiteral("title"), title }, { QStringLiteral("important"), true } };
     if (!tag.isEmpty()) n[QStringLiteral("tag")] = tag;
     return n;
 }
@@ -87,8 +88,8 @@ private slots:
         m_now -= 2000;   // the notification lands between the two objects
         QVERIFY(!center.post(kRadio, note(QStringLiteral("New station"))).isEmpty());
         m_now += 2000;
-        QCOMPARE(rowsOf(feed(store, center)).size(), 2);   // unread: needs you, not here
-        center.markAllRead();
+        QCOMPARE(rowsOf(feed(store, center)).size(), 2);   // pinned on top, not here
+        center.doneAll();
 
         const QVariantMap f = feed(store, center);
         const QVariantList rows = rowsOf(f);
@@ -178,15 +179,15 @@ private slots:
             QCOMPARE(store.publish(kWallet, batch({ obj(QStringLiteral("k%1").arg(i), m_now) })), QString());
         // The 21st request in the window is refused, and its object is not in the feed.
         QCOMPARE(store.publish(kWallet, batch({ obj(QStringLiteral("over"), m_now) })), QStringLiteral("failed"));
-        for (int i = 0; i < NotificationCenter::kRatePerMinute; ++i)
+        for (int i = 0; i < NotificationCenter::kPostsPerMinute; ++i)
             QVERIFY(!center.post(kRadio, note(QStringLiteral("n%1").arg(i))).isEmpty());
         QString error;
         QVERIFY(center.post(kRadio, note(QStringLiteral("over")), &error).isEmpty());
         QCOMPARE(error, QStringLiteral("failed"));
-        center.markAllRead();
+        center.doneAll();
 
         const QVariantMap f = feed(store, center);
-        QCOMPARE(f.value(QStringLiteral("total")).toInt(), ObjectStore::kRateRequests + NotificationCenter::kRatePerMinute);
+        QCOMPARE(f.value(QStringLiteral("total")).toInt(), ObjectStore::kRateRequests + NotificationCenter::kPostsPerMinute);
         for (const QVariant& v : rowsOf(f)) {
             const QVariantMap r = v.toMap();
             QVERIFY(r.value(QStringLiteral("ref")).toString() != ObjectStore::idFor(kWallet, QStringLiteral("over")));
@@ -211,7 +212,7 @@ private slots:
         n[QStringLiteral("app")] = kWallet;
         n[QStringLiteral("icon")] = QStringLiteral("file:///wallet.png");
         QVERIFY(!center.post(kRadio, n).isEmpty());
-        center.markAllRead();
+        center.doneAll();
         QCOMPARE(rowsOf(feed(store, center)).size(), 2);
 
         for (const QVariant& v : rowsOf(feed(store, center))) {
@@ -238,13 +239,13 @@ private slots:
         ObjectStore store;
         NotificationCenter center;
         clocks(store, center);
-        // Same tag: one, replaced. Unread, it needs you: not a feed row.
+        // Same tag: one, replaced. Important and not seen, it is pinned: not a feed row.
         QVERIFY(!center.post(kRadio, note(QStringLiteral("Sync failed"), QStringLiteral("sync"))).isEmpty());
         const QString id = center.post(kRadio, note(QStringLiteral("Synced"), QStringLiteral("sync")));
         QVERIFY(!id.isEmpty());
         QCOMPARE(rowsOf(feed(store, center)).size(), 0);
-        // Read (dismissed from "needs you", clicked, or its tab looked at):
-        // a normal row of the feed, not new.
+        // Seen (clicked, or its tab looked at) or done (✕ on top): a normal
+        // row of the feed, not new.
         center.markRead(id);
         QVariantList rows = rowsOf(feed(store, center));
         QCOMPARE(rows.size(), 1);
@@ -261,8 +262,26 @@ private slots:
         // A muted app posts nothing the feed could show, read or not.
         center.setMuted(kRadio, true);
         QVERIFY(!center.post(kRadio, note(QStringLiteral("Quiet"))).isEmpty());
-        center.markAllRead();
+        center.doneAll();
         QCOMPARE(rowsOf(feed(store, center)).size(), 0);
+    }
+
+    // Activity goes straight into the feed; an action stays on top until done.
+    void activityIsARowAndAnActionStaysPinned()
+    {
+        ObjectStore store;
+        NotificationCenter center;
+        clocks(store, center);
+        QVERIFY(!center.post(kRadio, { { QStringLiteral("title"), QStringLiteral("Epoch 3") } }).isEmpty());
+        QCOMPARE(rowsOf(feed(store, center)).size(), 1);
+        QVERIFY(!rowsOf(feed(store, center)).first().toMap().value(QStringLiteral("unseen")).toBool());
+        QVariantMap claim = note(QStringLiteral("Reward to claim"), QStringLiteral("vouchers"));
+        claim[QStringLiteral("action")] = QStringLiteral("Claim");
+        const QString id = center.post(kRadio, claim);
+        center.markAppRead(kRadio);
+        QCOMPARE(rowsOf(feed(store, center)).size(), 1);   // seen, still to do
+        center.done(id);
+        QCOMPARE(rowsOf(feed(store, center)).size(), 2);
     }
 
     void switchedOffAppLeavesTheFeed()

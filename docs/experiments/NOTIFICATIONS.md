@@ -10,22 +10,23 @@ Alisher on 2026-12-11.
 
 **Why.** One place for "what happened": a person had two icons, two panels and, on home, three
 cards (Feed, Notifications, Activity) showing overlapping things, and every notification twice.
-**Tiers keep urgency meaningful**: what needs the person (an unread notification) sits on top
-and is the only thing the badge counts; everything else (what apps publish, notifications
-already read, Basecamp's own events) is the feed below it, which never lights the badge. A
+**Tiers keep urgency meaningful**: what is important (an app said so, and it is not seen or not
+done yet) sits on top and is the only thing the badge counts; everything else (what apps
+publish, activity, notifications seen or done, Basecamp's own events) is the feed below it,
+which never lights the badge (since 2026-12-13, see the decision below). A
 badge that counted feed rows would always be on and would stop meaning anything.
 
 | Tier | What | Written by | Badge | Toast / desktop |
 |---|---|---|---|---|
-| **Needs you** | unread notifications | apps, `basecamp.notifications.post` | counts them | yes |
-| **Feed** | published objects, read notifications, Basecamp's events | apps (`basecamp.objects.publish`), the host (`src/ActivityLog`) | never | never |
+| **Important** | pinned notifications | apps, `basecamp.notifications.post` + `important: true` | counts the ones not seen | yes |
+| **Feed** | published objects, activity, notifications seen or done, Basecamp's events | apps (`basecamp.objects.publish`), the host (`src/ActivityLog`) | never | never |
 
-The app contract is unchanged (🛡️ G7): `post` is the needs-you tier, `publish` / `retract`
-the feed. October had Basecamp post its own notices to the bell (the crash notice with
-**Reopen**); here those are feed rows marked as Basecamp's, so "needs you" only ever holds
-what an app said.
+The app contract (🛡️ G7): `post` with `important` is the top tier, `post` without it and
+`publish` / `retract` the feed. October had Basecamp post its own notices to the bell (the crash
+notice with **Reopen**); here those are feed rows marked as Basecamp's, so the top only ever
+holds what an app said.
 
-## Proposal (2026-12-13): important or activity, and actions
+## Decision (2026-12-13): important or activity, and actions
 
 Asked by Alisher on 2026-12-13 after trying Node (demo): "Needs you" was the wrong word (a
 transaction that went through is worth telling, but asks nothing of you), and the dot depended
@@ -89,7 +90,10 @@ person just did in your app in front of them, reminders to come back (ADR-047).
 
 Settled forward, not silently: the contract below gains `important` and `action`; until now
 every post was important, and after this an app that sends neither is activity. Every demo and
-test app here moves with it (🛡️ G7: both sides together).
+test app moved with it (🛡️ G7: both sides together): Node (demo) (`demos/node_stub`), Station
+Finder (`tests/fixtures/intents/notify_demo`), and Stub Wallet and Stub Chat
+(basecamp-experiments, `experiments/objects-stubs`, branch `notifications-importance`).
+Built and checked 2026-12-13 (unit and QML tests; a headless run with all four apps).
 
 ## Contract: `basecamp.notifications.post` (🛡️ G7)
 
@@ -98,11 +102,13 @@ anyone ships against it.
 
 - **Declare** in the app's `metadata.json`: `"uses": [{ "intent": "basecamp.notifications.post" }]`.
   Undeclared → `not_declared` (the broker's own gate).
-- **Request** `{ title, body?, level?, tag? }`:
+- **Request** `{ title, body?, level?, tag?, important?, action? }`:
   - `title` string, 1 to 80 chars after trimming;
   - `body` string, ≤ 300;
   - `level` one of `info` (default), `success`, `warning`, `error`;
-  - `tag` string, ≤ 64. Same app + tag replaces the earlier one.
+  - `tag` string, ≤ 64. Same app + tag replaces the earlier one (and so resolves it);
+  - `important` bool, default `false` (activity);
+  - `action` string, ≤ 24, a verb; only with `important: true`, else `bad_request`.
   - Unknown keys are ignored (an older Basecamp stays compatible with a newer app).
 - **Answer** `ok` + `{ id }`. Errors in the host vocabulary: `bad_request` (shape or limits),
   `failed` (over the rate), `not_declared`, `unavailable` (no Basecamp to take it).
@@ -116,13 +122,16 @@ anyone ships against it.
 ## Host-only fields (🛡️ G1)
 
 Set by Basecamp, never read from the request: `app` (the requester the broker attests; an
-app's backend is shown as its app), `icon` (that app's package icon), `id`, `time`, `read`.
+app's backend is shown as its app), `icon` (that app's package icon), `id`, `time`, `read`
+(seen), `open` (an action not done), `pinned`. `important` as stored is Basecamp's answer, not
+the app's: the person's setting and the rate can turn it into activity.
 A request carrying `app`, `icon` or `id` is not an error; those keys are ignored. Text is plain
 (`Text.PlainText` in every view, escaped for the desktop), no links, images or markup.
 
 ## Limits
 
-5 per app per minute (then `failed`), the newest 50 kept, in memory only (gone after a restart).
+Per app per minute: 5 important (more arrive as activity), 30 in all (then `failed`). The newest
+50 kept, in memory only (gone after a restart).
 Everything stays on this device.
 
 ## Real events only (ADR-047)
@@ -135,31 +144,32 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 
 - **Activity button** in the tab bar (desktop, tablet), right of the tabs; at phone width in the
   one bar where the bell was, between the app pill and the apps count. Its badge is the number of
-  unread notifications ("needs you"), nothing else; no badge when nothing needs you.
+  important notifications not seen yet, nothing else; no badge when there are none.
 - **Activity panel**: the button opens it on the right edge under the tab bar, 400 px (phone: the
-  page above the one bar). A press outside, Esc or Back closes it. On top **Needs you · N**: the
-  unread notifications, newest first, each with ✕ (**Dismiss**: it is read and moves down into
-  the feed as a normal row) and **Dismiss all**; "Nothing needs you right now." when empty. Under
-  it **Earlier**: the feed with one row of pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a
-  read notification has ✕ (**Remove**: gone). Opening the panel reads nothing: only ✕, Dismiss
-  all, a click or the app's own tab do.
-- **Home**: one Activity card with the same two tiers, compact (no search or pills; the "needs
-  you" heading only shows while something does).
-- **Toasts**: only for the needs-you tier (`posted`), never for a published object. Top right
-  under the bar, up to 3, newest on top; phone: one, above the bar. `info` and `success` go after
-  6 s (not while pointed at); `warning` and `error` stay until closed. Not shown for the app whose
-  tab is in front, unless warning or error, nor while the panel is open. A toast goes when its
-  notification is read anywhere; ✕ on a toast only closes the toast (it still needs you).
-- **Tab dot** on the icon of a tab whose app has unread notifications. Looking at the tab (current,
-  Basecamp in front) reads them: they move into the feed.
-- **Clicking** a notification (toast, panel, home card, desktop) opens its app and reads it: it
-  stays in the feed as what happened (it used to be removed).
+  page above the one bar). A press outside, Esc or Back closes it. On top **Important · N**: the
+  pinned notifications, newest first, tinted, a dot on the ones not seen yet, the action's button
+  where there is one (it opens the app), and ✕ (**Dismiss**: done, it moves down into the feed)
+  and **Dismiss all**. Nothing pinned: no heading. Under it **Earlier**: the feed with one row of
+  pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a notification has ✕
+  (**Remove**: gone). Opening the panel sees nothing: ✕, Dismiss all, a click or the app's own
+  tab do.
+- **Home**: one Activity card with the same two tiers, compact (no pills).
+- **Toasts**: only for important ones (`posted`), never for activity or a published object. Top
+  right under the bar, up to 3, newest on top; phone: one, above the bar. `info` and `success` go
+  after 6 s (not while pointed at); `warning` and `error` stay until closed. Not shown for the app
+  whose tab is in front, unless warning or error, nor while the panel is open. A toast goes when
+  its notification is seen anywhere; ✕ on a toast only closes the toast.
+- **Tab dot** on the icon of a tab whose app has important ones not seen yet. Looking at the tab
+  (current, Basecamp in front) sees them: info moves into the feed, one with an action stays
+  pinned without its dot.
+- **Clicking** a notification or its action (toast, panel, home card, desktop) opens its app and
+  sees it; an action stays pinned until done.
 - **Desktop**: while Basecamp is in the background, also to the desktop's notification centre
-  (Linux, `org.freedesktop.Notifications`), "<App>: <title>", for the needs-you tier only. Back in
-  Basecamp, or read or removed there, the desktop copies are withdrawn. Settings › Notifications ›
+  (Linux, `org.freedesktop.Notifications`), "<App>: <title>", important ones only. Back in
+  Basecamp, or seen or removed there, the desktop copies are withdrawn. Settings › Notifications ›
   **Show on the desktop**.
-- **Settings › Notifications**: every installed app that declares the intent, with a switch.
-  Off removes what it posted and drops what comes next; remembered.
+- **Settings › Notifications**: every installed app that declares the intent, with **All**,
+  **Activity only** or **Off**; remembered. Off removes what it posted and drops what comes next.
 - **A switched-off app's notifications do not land in the feed either** (decided 2026-12-11).
   The switch means "this app stops telling me things"; a notification kept quietly in the feed
   would still be the app talking, and the app still gets `ok` (it must not learn the setting).
@@ -170,17 +180,23 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 
 | Part | File |
 |---|---|
-| Store, limits, mutes | `app/NotificationCenter.{h,cpp}`, `tests/notification_center_test.cpp` |
+| Store, weights, seen vs done, limits, mutes, quiet | `app/NotificationCenter.{h,cpp}` (`isPinned`, `markRead`, `done`, `doneAll`, `setQuiet`), `tests/notification_center_test.cpp` |
 | Intent | `app/ShellIntents.h` (`kNotificationsPostIntent`, `kServiceIntents`), `MainUIBackend::postNotification`, `IntentsModuleHost` (no attention wait) |
-| Apps for Settings | `IntentRegistry::modulesUsing`, `backend.notificationApps`, `setNotificationsEnabled` |
+| Apps for Settings | `IntentRegistry::modulesUsing`, `backend.notificationApps` (`mode`), `setNotificationsMode` |
 | Desktop hand-off | `app/DesktopNotifier.{h,cpp}` (Linux, when Qt6::DBus is found) |
 | Activity button, badge, tab dots | `src/TabArea` (`ActivityButton`, `setActivityCount`, `setAttention`), `tests/tab_area_test.cpp` |
-| Panel, home card (two tiers) | `src/Basecamp/Shell/ActivityPanel.qml`, `AppFeed.qml`, `Feed.js` (`needsYou`), `NewTabPage.qml`; `tests/qml/tst_Feed.qml` |
+| Panel, home card (two tiers) | `src/Basecamp/Shell/ActivityPanel.qml`, `AppFeed.qml`, `FeedRow.qml` (tint, action), `Feed.js` (`pinned`), `NewTabPage.qml`; `tests/qml/tst_Feed.qml` |
 | Toasts | `src/Basecamp/Shell/NotificationToasts.qml`, `NotificationCard.qml`, `MainContainer::setupNotifications`; `tests/qml/tst_Notifications.qml` |
-| Read vs removed | `NotificationCenter::markRead` / `markAllRead` (needs you → feed), `dismiss` (gone), `activate` (open + read); `app/HomeFeed` skips unread ones |
+| Seen, done, removed | `NotificationCenter::markRead` / `markAppRead` (seen), `done` / `doneAll` (pinned → feed), `dismiss` (gone), `activate` (open + seen); `app/HomeFeed` skips pinned ones |
 | Settings page | `src/Basecamp/Settings/NotificationsView.qml` |
 
 ## Open
+
+- Asking the first time an app sends something important ("Allow Node to send important
+  notifications?"), as iOS does; today the per-app setting is the only gate.
+- The action reaching the app: the button opens the app; telling it which notification (so it
+  can jump to the claim) needs a route in the request.
+- Snooze ("remind me in an hour") for pinned ones.
 
 - A backend (C++) poster: today a backend can request it through intents_module; nothing else.
 - macOS and Windows desktop hand-off.

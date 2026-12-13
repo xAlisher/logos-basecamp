@@ -70,7 +70,7 @@ Rectangle {
     // lighter under the pointer, the icon white then (or while `lit`).
     component BarButton: Rectangle {
         id: bb
-        property alias iconSource: bbIcon.iconSource
+        property alias iconSource: bbGlyph.source
         property string label: ""
         property bool lit: false
         signal clicked()
@@ -83,10 +83,19 @@ Rectangle {
             id: bbIcon
             anchors.fill: parent
             flat: true
-            // At rest the ✕'s grey; white on hover.
-            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textTertiary
             Accessible.name: bb.label
             onClicked: bb.clicked()
+        }
+        // The glyph is drawn here: tinting Basecamp's grey icons
+        // darkens them, so at rest it is the asset's own grey (the ✕'s),
+        // brightened to white on hover.
+        LogosIcon {
+            id: bbGlyph
+            anchors.centerIn: parent
+            width: bbIcon.iconSize
+            height: bbIcon.iconSize
+            color: Theme.palette.text
+            brightness: bbIcon.isActive || bb.lit ? 1.0 : 0
         }
         LogosToolTip {
             text: bb.label
@@ -374,18 +383,20 @@ Rectangle {
         const perLine = root.perLine(inner)
         const lines = id === "recent" ? 1 : Math.max(1, Math.ceil(root.shownApps.length / perLine))
         const content = labelMeasure.implicitHeight + root.labelGap(id)
-            + lines * root.tileHeight(id) + root.cardPadding(id) * 2
+            + lines * root.tileHeight(id) + root.cardPaddingV(id) * 2
         return Math.max(1, Math.ceil((content + root.gap) / root.pitchY))
     }
     // Recent apps sits in one row: a tighter card and tiles.
-    function cardPadding(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.medium }
-    function tileHeight(id) { return id === "recent" ? root.recentIconSize + 20 : root.tileSize + 48 }
-    function labelGap(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.tiny }
+    function cardPadding(id) { return Theme.spacing.medium }
+    // Recent apps' card is one row: less room above and below than the sides.
+    function cardPaddingV(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.medium }
+    // A tile as All apps draws it; in Recent apps' one row without the room
+    // under the name.
+    function tileHeight(id) { return id === "recent" ? root.tileSize + 36 : root.tileSize + 48 }
+    function labelGap(id) { return Theme.spacing.tiny }
     // Tiles across `inner` px: as many as fit at minPitch, spread to fill it.
     readonly property int minPitch: 108
     function perLine(inner) { return Math.max(1, Math.floor(inner / root.minPitch)) }
-    // Recent apps' icons: a little smaller, so its title has room in one row.
-    readonly property int recentIconSize: 56
     SectionLabel { id: labelMeasure; visible: false; text: "Ag" }
     readonly property var notificationCenter: backend.notifications || null
     readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
@@ -825,7 +836,10 @@ Rectangle {
 
         Loader {
             anchors.fill: parent
-            anchors.margins: root.cardPadding(card.wid)
+            anchors.leftMargin: root.cardPadding(card.wid)
+            anchors.rightMargin: root.cardPadding(card.wid)
+            anchors.topMargin: root.cardPaddingV(card.wid)
+            anchors.bottomMargin: root.cardPaddingV(card.wid)
             enabled: !root.editing
             clip: true
             sourceComponent: card.wid === "welcome" ? welcomeWidget
@@ -1082,7 +1096,7 @@ Rectangle {
         id: tile
 
         required property var app
-        // Recent apps' one-row strip: no room above the icon.
+        // In Recent apps' one row: no room under the name.
         property bool compact: false
         readonly property string artwork: app.artwork || ""
         readonly property bool loading: (backend.loadingModules || []).indexOf(app.key) >= 0
@@ -1102,13 +1116,12 @@ Rectangle {
             Behavior on opacity { NumberAnimation { duration: 120 } }
         }
 
-        readonly property int iconSize: compact ? root.recentIconSize : root.tileSize
         Item {
             id: art
-            width: tile.iconSize
-            height: tile.iconSize
+            width: root.tileSize
+            height: root.tileSize
             anchors.horizontalCenter: parent.horizontalCenter
-            y: tile.compact ? 0 : tile.hovered ? 8 : 12
+            y: tile.hovered ? 8 : 12
             Behavior on y { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
             // The shell's own apps: their glyph on a plate.
@@ -1137,7 +1150,7 @@ Rectangle {
                 fallbackColor: Theme.palette.surfaceRaised
                 insetArtwork: !tile.app.fullBleed
                 interactive: false
-                tileSize: tile.iconSize
+                tileSize: root.tileSize
             }
 
             BusyIndicator {
@@ -1151,7 +1164,7 @@ Rectangle {
 
         LogosText {
             anchors.top: art.bottom
-            anchors.topMargin: tile.compact ? Theme.spacing.tiny : Theme.spacing.small
+            anchors.topMargin: Theme.spacing.small
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width - 2
             horizontalAlignment: Text.AlignHCenter

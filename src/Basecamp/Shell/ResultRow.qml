@@ -51,7 +51,8 @@ AbstractButton {
              : row.hovered || row.activeFocus || row.highlighted ? Theme.palette.backgroundMuted : "transparent"
         // The arrow keys' row carries the focus ring too: a fill alone was
         // barely visible.
-        border.width: row.activeFocus || row.highlighted ? Theme.size.focusWidth : 0
+        // As the focused search field: 1 px, primary.
+        border.width: row.activeFocus || row.highlighted ? Theme.size.borderWidth : 0
         border.color: Theme.palette.primary
     }
 

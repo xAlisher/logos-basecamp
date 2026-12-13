@@ -50,28 +50,22 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: Theme.spacing.medium
         implicitHeight: titleText.implicitHeight
-        // The title, centred, with a small grey ALPHA raised after it.
+        // The title, centred, with a small grey ALPHA raised after it; one
+        // text, so ALPHA follows "Basecamp" when the title wraps on a phone.
         LogosText {
             id: titleText
             objectName: "newTab.welcome.title"
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(implicitWidth, parent.width - (Theme.size.touchTarget + alphaMark.implicitWidth) * 2)
-            text: qsTr("Welcome to Basecamp")
+            width: Math.min(implicitWidth, parent.width - Theme.size.touchTarget * 2)
+            textFormat: Text.RichText
+            // (Raised text is drawn smaller: the size makes up for it.)
+            text: qsTr("Welcome to Basecamp") + "<span style=\"font-size:" + Math.round(Theme.typography.secondaryText * 1.5)
+                  + "px; font-weight:500; color:" + Theme.palette.textTertiary
+                  + "; vertical-align:super\">&nbsp;&nbsp;" + qsTr("ALPHA") + "</span>"
             horizontalAlignment: Text.AlignHCenter
             font.pixelSize: Theme.typography.titleText
             font.weight: Theme.typography.weightBold
             wrapMode: Text.Wrap
-        }
-        LogosText {
-            id: alphaMark
-            objectName: "newTab.welcome.alpha"
-            anchors.left: titleText.right
-            anchors.leftMargin: Theme.spacing.small
-            anchors.top: titleText.top
-            text: qsTr("ALPHA")
-            color: Theme.palette.textTertiary
-            font.pixelSize: Theme.typography.secondaryText
-            font.weight: Theme.typography.weightMedium
         }
         LogosIconButton {
             objectName: "newTab.welcome.close"

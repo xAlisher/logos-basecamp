@@ -36,7 +36,7 @@ var kWidgets = [
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
 function isWidget(id) { return widgetIds().indexOf(id) >= 0 }
 
-var kRowHeight = 120
+var kRowHeight = 140
 var kMinRows = 2
 var kMaxColumns = 4
 // A widget shown since the layout was saved.
@@ -44,7 +44,7 @@ var kNewBlock = { w: 1, h: 3 }
 
 // Welcome's rows for a grid of `columns`: its steps sit side by side from
 // two columns on and stack (full-width buttons) on one.
-var kWelcomeRows = { 1: 7, 2: 4, 3: 3, 4: 3 }
+var kWelcomeRows = { 1: 6, 2: 4, 3: 3, 4: 3 }
 
 // The block a widget always has on `columns` ({ x, w, h }), or null when it
 // is free to move and resize: Welcome spans the grid at its own height.

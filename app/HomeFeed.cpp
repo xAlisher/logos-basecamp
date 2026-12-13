@@ -48,7 +48,7 @@ QVariantMap rowForNotification(const QVariantMap& n)
 }
 
 QVariantMap build(const QVariantList& objects, const QVariantList& notifications, int max,
-                  const std::function<QString(const QString&)>& appOf)
+                  const std::function<QString(const QString&)>& appOf, qint64 clearedAt)
 {
     QList<QVariantMap> rows;
     rows.reserve(objects.size() + notifications.size());
@@ -65,6 +65,10 @@ QVariantMap build(const QVariantList& objects, const QVariantList& notifications
             continue;
         rows << rowForNotification(n);
     }
+    if (clearedAt > 0)
+        rows.erase(std::remove_if(rows.begin(), rows.end(), [clearedAt](const QVariantMap& r) {
+            return r.value(QStringLiteral("time")).toLongLong() <= clearedAt;
+        }), rows.end());
     std::sort(rows.begin(), rows.end(), [](const QVariantMap& a, const QVariantMap& b) {
         const qint64 ta = a.value(QStringLiteral("time")).toLongLong();
         const qint64 tb = b.value(QStringLiteral("time")).toLongLong();

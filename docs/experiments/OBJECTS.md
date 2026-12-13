@@ -65,7 +65,7 @@ row each:
 
 A pinned notification (important, not seen, or with an action not done) is not a feed row: it
 is the Important tier above the feed; the ones not seen yet are the only thing the Activity
-badge counts. Seeing it (a click, its app's tab) or doing it (✕, Dismiss all, the app posting the
+badge counts. Seeing it (a click, its app's tab) or doing it (✕, Clear, the app posting the
 outcome under the same tag) brings it down into the feed; activity goes straight there; ✕ on its
 feed row removes it ([NOTIFICATIONS.md](NOTIFICATIONS.md)). This is
 October's #31 ("every notification the shell receives also appears in the home feed") with #31's
@@ -88,7 +88,9 @@ list rather than copying it. Published objects never toast and never count on th
   width where the bell was): Important on top, then October's sidebar in feed mode (no search), one row of
   pills over the feed, with **Basecamp's own events merged in** (installs, updates, apps that
   stopped, offline), newest first. Pills: All, Basecamp, then each type apps used, with counts.
-  *Clear Basecamp events* clears only those (apps' rows are theirs to retract).
+  **Clear** next to Earlier empties the feed: Basecamp's events go, and what apps published or
+  posted before that moment is left out from then on (remembered; nothing is deleted, objects
+  stay in search). New rows show. (Was *Clear Basecamp events*, which cleared only those.)
 
 **A row** (`FeedRow.qml`): the app's tile and name, the type, how long ago, the title and
 subtitle as plain text, a dot when it is new on this visit, ✕ on a notification (Dismiss in needs

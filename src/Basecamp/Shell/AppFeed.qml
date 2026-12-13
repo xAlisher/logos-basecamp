@@ -11,7 +11,7 @@ import "Feed.js" as Feed
 
 // Activity (docs/experiments/NOTIFICATIONS.md, OBJECTS.md "Feed"), in two
 // tiers. On top, Important: the pinned notifications apps posted, each with
-// ✕ (read: it moves down into the feed) and Dismiss all. Under it the feed:
+// ✕ (done: it moves down into the feed) and Clear. Under it the feed:
 // what apps published, the notifications already read and, where the view
 // passes them, Basecamp's own events, newest first, a row each (FeedRow).
 // Data in, signals out: the host owns the rows (backend.homeFeed,
@@ -24,7 +24,6 @@ import "Feed.js" as Feed
 //   newIds      row id -> true: new on this visit (a dot)
 //   filterable  one row of filter pills over the feed, the rest under More (the panel, #44)
 //   closable    a close button (the panel)
-//   clearText   a link that asks to clear (Basecamp's events); "" for none
 ColumnLayout {
     id: root
 
@@ -37,7 +36,6 @@ ColumnLayout {
     property string emptyText: qsTr("Nothing yet. What your apps tell you shows up here, newest first; what is important stays on top until you have seen it.")
     property bool filterable: false
     property bool closable: false
-    property string clearText: ""
     // Rows drawn at once; Show more adds a page.
     property int pageSize: 30
     property int shown: pageSize
@@ -116,13 +114,6 @@ ColumnLayout {
             color: root.closable ? Theme.palette.text : Theme.palette.textSecondary
             elide: Text.ElideRight
         }
-        LogosLink {
-            objectName: root.objectName + ".clear"
-            visible: root.clearText !== ""
-            text: root.clearText
-            underline: false
-            onActivated: root.clearRequested()
-        }
         LogosIconButton {
             objectName: root.objectName + ".close"
             visible: root.closable
@@ -183,7 +174,7 @@ ColumnLayout {
                     LogosLink {
                         objectName: root.objectName + ".important.all"
                         visible: root.important.length > 1
-                        text: qsTr("Dismiss all")
+                        text: qsTr("Clear")
                         underline: false
                         onActivated: root.allDone()
                     }
@@ -208,11 +199,25 @@ ColumnLayout {
                 }
             }
 
-            TierLabel {
-                objectName: root.objectName + ".feedLabel"
-                visible: root.important.length > 0 && root.rows.length > 0
-                topPadding: Theme.spacing.small
-                text: qsTr("Earlier")
+            // Earlier, and Clear: the feed empties (Basecamp's events go, the
+            // rest is left out from now on; new rows show).
+            RowLayout {
+                visible: root.rows.length > 0
+                width: parent.width
+                spacing: Theme.spacing.small
+                TierLabel {
+                    objectName: root.objectName + ".feedLabel"
+                    Layout.fillWidth: true
+                    topPadding: root.important.length > 0 ? Theme.spacing.small : 0
+                    text: qsTr("Earlier")
+                }
+                LogosLink {
+                    objectName: root.objectName + ".clear"
+                    Layout.alignment: Qt.AlignBottom
+                    text: qsTr("Clear")
+                    underline: false
+                    onActivated: root.clearRequested()
+                }
             }
 
             // One row: All and the biggest pills that fit, then More with the

@@ -72,7 +72,7 @@ are gone there, so they are not ported.
   bell was for. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
 - **Search, as an address bar (2026-12-11).** Wider than a phone (600 px and up) the search
   sits in one row with icon buttons for Applications, Package Manager and Settings, then Edit
-  home (no row of its own any more). Placeholder: "Search apps and your items". Typing opens a
+  home (no row of its own any more). Placeholder: "Search Basecamp". Typing opens a
   dropdown under it, over the page, which is not redrawn: the apps that match first (Running,
   Open or Install, #32; matched words marked, #46), then a few things apps published (their
   app's tile and name), at most 8 rows, then "Show all results for '…'", the full results page

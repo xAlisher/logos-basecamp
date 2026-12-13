@@ -1001,7 +1001,7 @@ TabArea::TabArea(QWidget* newTabPage, QWidget* parent)
     // On home the pill is the search: the page above shows what matches.
     m_pillSearch = new QLineEdit(pill);
     m_pillSearch->setObjectName(QStringLiteral("basecampium.barSearch"));
-    m_pillSearch->setPlaceholderText(tr("Search apps and your items"));
+    m_pillSearch->setPlaceholderText(tr("Search Basecamp"));
     m_pillSearch->setAccessibleName(tr("Search apps"));
     m_pillSearch->setFrame(false);
     m_pillSearch->setVisible(false);

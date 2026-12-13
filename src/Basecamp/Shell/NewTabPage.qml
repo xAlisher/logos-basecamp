@@ -66,6 +66,33 @@ Rectangle {
     readonly property int pitch: 112
 
     // The shell's own apps, as tiles beside the installed ones.
+    // A square on the search row, as tall as the search: grey, a little
+    // lighter under the pointer, the icon white then (or while `lit`).
+    component BarButton: Rectangle {
+        id: bb
+        property alias iconSource: bbIcon.iconSource
+        property string label: ""
+        property bool lit: false
+        signal clicked()
+        implicitWidth: search.height
+        implicitHeight: search.height
+        radius: Theme.spacing.radiusMedium
+        color: bbIcon.isActive || bb.lit ? Theme.palette.backgroundMuted : Theme.palette.backgroundButton
+        LogosIconButton {
+            id: bbIcon
+            anchors.fill: parent
+            flat: true
+            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textTertiary
+            Accessible.name: bb.label
+            onClicked: bb.clicked()
+        }
+        LogosToolTip {
+            text: bb.label
+            placement: LogosToolTip.Bottom
+            visible: bbIcon.hovered
+        }
+    }
+
     readonly property var systemApps: [
         { key: "sys:applications", label: qsTr("Applications"),    glyph: BasecampIcons.dashboard },
         { key: "sys:packages",     label: qsTr("Package Manager"), glyph: BasecampIcons.modules },
@@ -471,7 +498,7 @@ Rectangle {
                 objectName: "newTab.search"
                 focus: !root.searchInBar
                 Layout.fillWidth: true
-                placeholderText: qsTr("Search apps and your items")
+                placeholderText: qsTr("Search Basecamp")
                 onSubmitted: {
                     if (root.dropdownShown) d.enterCurrent()
                     else root.openFirst()
@@ -522,27 +549,21 @@ Rectangle {
 
             Repeater {
                 model: root.systemApps
-                delegate: LogosIconButton {
-                    id: sysButton
+                delegate: BarButton {
                     required property var modelData
                     objectName: "newTab.bar." + modelData.key.slice(4)
                     iconSource: modelData.glyph
-                    iconColor: Theme.palette.text
-                    size: Theme.size.touchTarget
-                    flat: true
-                    Accessible.name: modelData.label
+                    label: modelData.label
                     onClicked: root.open(modelData)
-                    LogosToolTip {
-                        text: sysButton.modelData.label
-                        placement: LogosToolTip.Bottom
-                        visible: sysButton.hovered
-                    }
                 }
             }
 
-            LogosButton {
+            // Edit home: the layout icon, lit while editing.
+            BarButton {
                 objectName: "newTab.edit"
-                text: root.editing ? qsTr("Done") : qsTr("Edit home")
+                iconSource: BasecampIcons.layout
+                lit: root.editing
+                label: root.editing ? qsTr("Done editing home") : qsTr("Edit home")
                 onClicked: root.editing = !root.editing
             }
         }
@@ -654,10 +675,14 @@ Rectangle {
                 spacing: Theme.spacing.small
                 layoutDirection: Qt.RightToLeft
 
-                LogosButton {
+                BarButton {
                     objectName: "newTab.edit.phone"
                     visible: root.searchInBar
-                    text: root.editing ? qsTr("Done") : qsTr("Edit home")
+                    implicitWidth: Theme.size.touchTarget
+                    implicitHeight: Theme.size.touchTarget
+                    iconSource: BasecampIcons.layout
+                    lit: root.editing
+                    label: root.editing ? qsTr("Done editing home") : qsTr("Edit home")
                     onClicked: root.editing = !root.editing
                 }
                 Repeater {
@@ -886,15 +911,19 @@ Rectangle {
             const action = a.state === "running" || a.state === "installed" ? "open"
                          : a.state === "available" ? "install" : checking ? "checking" : "unavailable"
             return { id: id, title: title, text: text, app: app, appTitle: a.title || fallbackTitle,
-                     repositoryUrl: a.repositoryUrl || "", action: action }
+                     repositoryUrl: a.repositoryUrl || "", action: action,
+                     icon: a.icon || "", fullBleed: a.fullBleed === true, glyph: false }
         }
         return [
             step("node", qsTr("Run a node"), qsTr("Get your first test tokens by running a node."),
                  "blockchain_ui", qsTr("Blockchain")),
             step("chat", qsTr("Chat privately"), qsTr("Encrypted one-to-one chat, peer to peer."),
                  "chat_ui", qsTr("Chat")),
+            step("storage", qsTr("Keep files"), qsTr("Store and share files, peer to peer."),
+                 "storage_ui", qsTr("Storage")),
             { id: "apps", title: qsTr("Browse apps"), text: qsTr("Install apps from the catalog."),
-              app: "sys:applications", appTitle: qsTr("Applications"), repositoryUrl: "", action: "open" }
+              app: "sys:applications", appTitle: qsTr("Applications"), repositoryUrl: "", action: "open",
+              icon: BasecampIcons.dashboard, glyph: true }
         ]
     }
     function welcomeStep(step) {
@@ -906,7 +935,9 @@ Rectangle {
         WelcomeCard {
             objectName: "newTab.welcome"
             steps: root.welcomeSteps
+            version: backend.buildVersion || ""
             stacked: root.columns === 1
+            paired: root.columns === 2
             Component.onCompleted: root.askCatalog()
             onStepActivated: step => root.welcomeStep(step)
             onDismissed: root.hideWidget("welcome")

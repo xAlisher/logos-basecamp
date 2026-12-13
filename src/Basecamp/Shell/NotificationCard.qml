@@ -125,24 +125,28 @@ Rectangle {
                 onClicked: root.actionTriggered()
             }
         }
-        // When, and ✕ under it, both at the right edge (as in Activity's rows).
+        // ✕ in the top-right corner (its glyph on the card's padding, the
+        // button's touch area reaching past it), the time under it.
         ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 0
+            LogosIconButton {
+                objectName: root.objectName + ".dismiss"
+                Layout.alignment: Qt.AlignRight
+                Layout.rightMargin: -(implicitWidth - iconSize) / 2
+                Layout.topMargin: -(implicitHeight - iconSize) / 2
+                Layout.bottomMargin: -(implicitHeight - iconSize) / 2 + Theme.spacing.tiny
+                iconSource: LogosIcons.close
+                flat: true
+                Accessible.name: qsTr("Dismiss")
+                onClicked: root.dismissed()
+            }
             LogosText {
                 visible: root.timeText !== ""
                 Layout.alignment: Qt.AlignRight
                 text: root.timeText
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
-            }
-            LogosIconButton {
-                objectName: root.objectName + ".dismiss"
-                Layout.alignment: Qt.AlignRight
-                iconSource: LogosIcons.close
-                flat: true
-                Accessible.name: qsTr("Dismiss")
-                onClicked: root.dismissed()
             }
         }
     }

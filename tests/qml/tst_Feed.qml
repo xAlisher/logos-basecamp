@@ -250,10 +250,10 @@ TestCase {
         compare(findChild(feed, "feed.list").count, 2)
         tryVerify(() => findChild(feed, "feed.pill.all") !== null)
         compare(findChild(feed, "feed.pill.all").text, "All  2")
-        // Each pinned row: tinted, new, its app's name, its action, ✕ that is done.
+        // Each pinned row: new, its app's name, its action, ✕ that is done; no
+        // tint (it looks like a feed row; the heading and the dot set it apart).
         const first = findChild(feed, "feed.important.0")
         verify(first.isNew)
-        verify(first.pinned)
         verify(Qt.colorEqual(first.color, findChild(feed, "feed.important.1").color))
         compare(findChild(feed, "feed.important.0.source").text, "Station Finder")
         const action = findChild(feed, "feed.important.0.action")

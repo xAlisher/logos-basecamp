@@ -16,7 +16,6 @@ import Basecamp.Icons
 //   timeText  "5 min ago"
 //   dismissText  what ✕ on a notification says: "Dismiss" on a pinned one (it
 //             is done and moves down into the feed), "Remove" on a feed row (it goes)
-//   pinned    an important one on top of Activity: a tinted background
 //   actionText  its action's verb ("Claim"); "" for none. The button opens
 //             the app, like a click on the row; Basecamp runs nothing itself
 Rectangle {
@@ -27,7 +26,6 @@ Rectangle {
     property bool isNew: false
     property string timeText: ""
     property string dismissText: qsTr("Remove")
-    property bool pinned: false
     property string actionText: ""
 
     // A click: open the app (the view decides). Not for Basecamp's rows.
@@ -44,11 +42,7 @@ Rectangle {
     implicitHeight: Math.max(content.implicitHeight + Theme.spacing.medium * 2,
                              Theme.touch ? Theme.size.touchTarget : 0)
     radius: Theme.spacing.radiusLarge
-    // Pinned: the row's own colour with a touch of the accent, so it reads in
-    // either theme and keeps the text's contrast.
-    color: root.pinned ? Qt.tint(hover.hovered ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary,
-                                 Qt.alpha(Theme.palette.primary, 0.16))
-         : hover.hovered && !fromBasecamp ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
+    color: hover.hovered && !fromBasecamp ? Theme.palette.backgroundTertiary : Theme.palette.backgroundSecondary
 
     Accessible.role: fromBasecamp ? Accessible.StaticText : Accessible.Button
     Accessible.name: root.sourceLabel + ": " + (root.row.title || "") + (root.isNew ? ", " + qsTr("new") : "")
@@ -167,25 +161,29 @@ Rectangle {
             }
         }
 
-        // When, and ✕ under it, both at the right edge.
+        // ✕ in the top-right corner (its glyph on the card's padding, the
+        // button's touch area reaching past it), the time under it.
         ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 0
+            LogosIconButton {
+                objectName: root.objectName + ".dismiss"
+                visible: root.notification
+                Layout.alignment: Qt.AlignRight
+                Layout.rightMargin: -(implicitWidth - iconSize) / 2
+                Layout.topMargin: -(implicitHeight - iconSize) / 2
+                Layout.bottomMargin: -(implicitHeight - iconSize) / 2 + Theme.spacing.tiny
+                iconSource: LogosIcons.close
+                flat: true
+                Accessible.name: root.dismissText
+                onClicked: root.dismissed()
+            }
             LogosText {
                 visible: root.timeText !== ""
                 Layout.alignment: Qt.AlignRight
                 text: root.timeText
                 color: Theme.palette.textTertiary
                 font.pixelSize: Theme.typography.secondaryText
-            }
-            LogosIconButton {
-                objectName: root.objectName + ".dismiss"
-                visible: root.notification
-                Layout.alignment: Qt.AlignRight
-                iconSource: LogosIcons.close
-                flat: true
-                Accessible.name: root.dismissText
-                onClicked: root.dismissed()
             }
         }
     }

@@ -62,11 +62,12 @@ are gone there, so they are not ported.
 **Added on `exp-0.4/polish`**
 - **Notifications, merged into Activity (2026-12-11).** Apps post through
   `basecamp.notifications.post`. There is no bell: the Activity button (tab bar; the phone bar,
-  where the bell was) has a badge counting the unread notifications, and its panel shows them on
-  top as **Needs you** (✕ or Dismiss all reads them and they move down into the feed), over the
-  feed of what apps published, read notifications and Basecamp's own events. Toasts and desktop
-  notifications only for the needs-you tier, a dot on an app's tab, Settings › Notifications with
-  a switch per app. Why: one place for "what happened", and tiers keep urgency meaningful (the
+  where the bell was) has a badge counting the important notifications not seen yet, and its panel
+  pins the important ones on top as **Important** (tinted, with the app's action; ✕ or Dismiss all
+  is done and they move down into the feed), over the feed of what apps published, activity,
+  notifications seen or done and Basecamp's own events. Toasts and desktop notifications only for
+  important ones, a dot on an app's tab, Settings › Notifications with All, Activity only or Off
+  per app ([NOTIFICATIONS.md](NOTIFICATIONS.md), decision of 2026-12-13). Why: one place for "what happened", and tiers keep urgency meaningful (the
   badge never counts feed rows). This finishes October #31 ("no bell") without losing what the
   bell was for. Spec: [NOTIFICATIONS.md](NOTIFICATIONS.md).
 - **Search, as an address bar (2026-12-11).** Wider than a phone (600 px and up) the search
@@ -108,7 +109,7 @@ are gone there, so they are not ported.
 | What | Why |
 |---|---|
 | The ⋮ bottom sheet, "Reopen closed tab" in menus | Replaced in the later line (#33). Ctrl+Shift+T still reopens. |
-| Basecamp's own notices as notifications (the crash notice with Reopen) | Feed rows marked as Basecamp's: "needs you" is only what apps post. |
+| Basecamp's own notices as notifications (the crash notice with Reopen) | Feed rows marked as Basecamp's: the Important tier is only what apps post. |
 | Do not disturb, actions on notifications | Not in the brief; one more contract each (G7). Clicking a notification opens its app. |
 | The `search` role, ObjectSearch's live results, kept results (#27), saved-search modules, Settings › Search, the 15 typed cards | Need app roles or a host hook 0.4.1 doesn't have, or are follow-ups; see [OBJECTS.md](OBJECTS.md). |
 | Opening an object inside its app | Needs a host hook (an intent to the publisher); a click opens the app. |

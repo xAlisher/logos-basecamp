@@ -4,7 +4,7 @@ import QtTest
 // Directory import, not `import Basecamp.Shell` — see tst_IntentInstallDialog.
 import "../../src/Basecamp/Shell"
 
-// Toasts: only for Activity's "needs you" tier (what apps posted, unread),
+// Toasts: only for important notifications (what apps posted, pinned),
 // never for what apps publish. Data in, signals out; the host's
 // NotificationCenter is faked by a plain object with the same surface. The
 // two tiers themselves are tests/qml/tst_Feed.qml.
@@ -96,7 +96,7 @@ TestCase {
         post(note("n1", "radio_ui", "warning"))
         post(note("n2", "radio_ui", "warning"))
         compare(t.count, 2)
-        // Read in Activity (or its tab looked at): it no longer needs you.
+        // Read in Activity (or its tab looked at): its toast goes.
         fakeCenter.items = fakeCenter.items.map(n => Object.assign({}, n, { read: n.id === "n1" }))
         fakeCenter.itemsChanged()
         compare(t.count, 1)

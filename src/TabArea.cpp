@@ -72,8 +72,8 @@ public:
     {
         if (n == m_count) return;
         m_count = n;
-        setAccessibleName(n == 1 ? QObject::tr("Activity, 1 needs you")
-                          : n > 1 ? QObject::tr("Activity, %1 need you").arg(n)
+        setAccessibleName(n == 1 ? QObject::tr("Activity, 1 new important")
+                          : n > 1 ? QObject::tr("Activity, %1 new important").arg(n)
                                   : QObject::tr("Activity"));
         update();
     }

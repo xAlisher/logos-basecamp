@@ -1701,6 +1701,7 @@ QVariantList MainUIBackend::notificationApps() const
     if (!m_intentRegistry || !m_notifications)
         return out;
     const QStringList muted = m_notifications->mutedApps();
+    const QStringList quiet = m_notifications->quietApps();
     for (const QString& name : m_intentRegistry->modulesUsing(kNotificationsPostIntent)) {
         // An app's backend may declare it too; the person sees the app.
         const QString app = m_uiPluginManager->appOfBackend(name).isEmpty()
@@ -1713,16 +1714,21 @@ QVariantList MainUIBackend::notificationApps() const
             { QStringLiteral("name"), app },
             { QStringLiteral("displayName"), displayNameFor(app) },
             { QStringLiteral("icon"), m_uiPluginManager->pluginIconUrl(app) },
-            { QStringLiteral("enabled"), !muted.contains(app) },
+            // "all" (important and activity), "activity" (activity only) or "off".
+            { QStringLiteral("mode"), muted.contains(app) ? QStringLiteral("off")
+                                      : quiet.contains(app) ? QStringLiteral("activity") : QStringLiteral("all") },
         };
     }
     return out;
 }
 
-void MainUIBackend::setNotificationsEnabled(const QString& app, bool enabled)
+void MainUIBackend::setNotificationsMode(const QString& app, const QString& mode)
 {
-    if (m_notifications)
-        m_notifications->setMuted(app, !enabled);
+    if (!m_notifications || !(mode == QLatin1String("all") || mode == QLatin1String("activity")
+                              || mode == QLatin1String("off")))
+        return;
+    m_notifications->setMuted(app, mode == QLatin1String("off"));
+    m_notifications->setQuiet(app, mode == QLatin1String("activity"));
 }
 
 // ── Objects for search ──────────────────────────────────────────────────────

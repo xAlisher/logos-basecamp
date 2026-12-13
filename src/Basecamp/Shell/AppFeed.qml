@@ -10,14 +10,14 @@ import Logos.Icons
 import "Feed.js" as Feed
 
 // Activity (docs/experiments/NOTIFICATIONS.md, OBJECTS.md "Feed"), in two
-// tiers. On top, "needs you": the unread notifications apps posted, each with
+// tiers. On top, Important: the pinned notifications apps posted, each with
 // ✕ (read: it moves down into the feed) and Dismiss all. Under it the feed:
 // what apps published, the notifications already read and, where the view
 // passes them, Basecamp's own events, newest first, a row each (FeedRow).
 // Data in, signals out: the host owns the rows (backend.homeFeed,
 // NotificationCenter), the shell its ActivityLog.
-//   needsYou    unread notifications as rows (Feed.needsYou)
-//   calmText    said under "Needs you" when nothing does; "" hides the tier then
+//   important   pinned notifications as rows (Feed.pinned): important ones not
+//               seen yet, or with an action not done; on top, tinted
 //   rows        feed rows, newest first (app/HomeFeed.h; Feed.hostRows)
 //   total       how many the host had before its cap (200)
 //   apps        backend.launcherApps: each row's app name and icon
@@ -28,14 +28,13 @@ import "Feed.js" as Feed
 ColumnLayout {
     id: root
 
-    property var needsYou: []
-    property string calmText: ""
+    property var important: []
     property var rows: []
     property int total: rows.length
     property var apps: []
     property var newIds: ({})
     property string title: qsTr("Activity")
-    property string emptyText: qsTr("Nothing yet. When an app needs you, it shows up here first. What your apps publish, a payment or a message, follows, newest first.")
+    property string emptyText: qsTr("Nothing yet. What your apps tell you shows up here, newest first; what is important stays on top until you have seen it.")
     property bool filterable: false
     property bool closable: false
     property string clearText: ""
@@ -46,9 +45,9 @@ ColumnLayout {
     signal activated(var row)
     // ✕ on a read notification in the feed: remove it.
     signal dismissed(var row)
-    // ✕ on one that needs you: read, it moves down into the feed.
-    signal markedRead(var row)
-    signal allMarkedRead()
+    // ✕ on a pinned one: done, it moves down into the feed.
+    signal done(var row)
+    signal allDone()
     signal clearRequested()
     signal closeRequested()
 
@@ -65,7 +64,7 @@ ColumnLayout {
     spacing: Theme.spacing.small
 
     // Anything at all in either tier.
-    readonly property bool anything: root.needsYou.length > 0 || root.rows.length > 0
+    readonly property bool anything: root.important.length > 0 || root.rows.length > 0
 
     component TierLabel: LogosText {
         font.pixelSize: Theme.typography.secondaryText
@@ -164,62 +163,56 @@ ColumnLayout {
             spacing: Theme.spacing.small
             bottomPadding: Theme.spacing.small
             // The list keeps contentY when its header grows or shrinks, which
-            // would hide what needs you above the top: unless the person
+            // would hide what is pinned above the top: unless the person
             // scrolled away from the top, the view stays at the top.
             onHeightChanged: if (list.pinnedTop) Qt.callLater(list.positionViewAtBeginning)
 
             Column {
-                objectName: root.objectName + ".needsYou"
+                objectName: root.objectName + ".important"
                 width: parent.width
                 spacing: Theme.spacing.tiny
-                visible: root.needsYou.length > 0 || (root.calmText !== "" && root.anything)
+                visible: root.important.length > 0
                 RowLayout {
                     width: parent.width
                     spacing: Theme.spacing.small
                     TierLabel {
-                        objectName: root.objectName + ".needsYou.label"
+                        objectName: root.objectName + ".important.label"
                         Layout.fillWidth: true
-                        text: root.needsYou.length > 0 ? qsTr("Needs you · %1").arg(root.needsYou.length) : qsTr("Needs you")
+                        text: qsTr("Important · %1").arg(root.important.length)
                     }
                     LogosLink {
-                        objectName: root.objectName + ".needsYou.all"
-                        visible: root.needsYou.length > 1
+                        objectName: root.objectName + ".important.all"
+                        visible: root.important.length > 1
                         text: qsTr("Dismiss all")
                         underline: false
-                        onActivated: root.allMarkedRead()
+                        onActivated: root.allDone()
                     }
                 }
-                LogosText {
-                    objectName: root.objectName + ".needsYou.calm"
-                    visible: root.needsYou.length === 0
-                    width: parent.width
-                    text: root.calmText
-                    color: Theme.palette.textTertiary
-                    font.pixelSize: Theme.typography.secondaryText
-                    wrapMode: Text.Wrap
-                }
                 Repeater {
-                    model: root.needsYou
+                    model: root.important
                     delegate: FeedRow {
                         required property var modelData
                         required property int index
-                        objectName: root.objectName + ".needsYou." + index
+                        objectName: root.objectName + ".important." + index
                         width: parent ? parent.width : 0
                         row: modelData
                         source: root.sourceOf(modelData.app)
                         typeText: root.typeText(modelData.type)
-                        isNew: true
+                        isNew: modelData.unseen === true
+                        pinned: true
+                        actionText: modelData.action || ""
                         timeText: root.ago(modelData.time)
                         dismissText: qsTr("Dismiss")
                         onActivated: root.activated(modelData)
-                        onDismissed: root.markedRead(modelData)
+                        onActionTriggered: root.activated(modelData)
+                        onDismissed: root.done(modelData)
                     }
                 }
             }
 
             TierLabel {
                 objectName: root.objectName + ".feedLabel"
-                visible: root.needsYou.length > 0 || (root.calmText !== "" && root.anything)
+                visible: root.important.length > 0 && root.rows.length > 0
                 topPadding: Theme.spacing.small
                 text: qsTr("Earlier")
             }

@@ -14,7 +14,7 @@ import "Feed.js" as Feed
 
 // Basecamp's home (the "Basecamp" tab): search, and under it a grid of
 // widgets: Welcome, Recent apps, Activity and All apps (see Widgets below). Activity
-// is the panel's two tiers, compact: what needs you (unread notifications),
+// is the panel's two tiers, compact: what is important (pinned notifications),
 // then the feed of what apps published, read notifications and Basecamp's own
 // events, newest first (docs/experiments/NOTIFICATIONS.md, OBJECTS.md "Feed").
 // Applications, Package Manager and Settings are listed like any app.
@@ -342,7 +342,7 @@ Rectangle {
     // ── Activity (SHELL-OBJECTS-SPEC §7, NOTIFICATIONS.md) ──────────────
     // The feed: what apps published and the notifications already read,
     // newest first, at most 200 (the host's cap; `total` is how many there
-    // were), with Basecamp's own events merged in. Above it what needs you.
+    // were), with Basecamp's own events merged in. Above it what is important.
     // Rows new on this visit keep a dot (feedNew) after home marks them seen;
     // a visit ends when home is left (`looking`, set by the shell).
     property bool looking: true
@@ -354,7 +354,7 @@ Rectangle {
         if (root.activityHidden || !backend.homeFeed) return { rows: [], total: 0 }
         return backend.homeFeed(200)
     }
-    readonly property var needsYou: Feed.needsYou(root.notificationItems)
+    readonly property var important: Feed.pinned(root.notificationItems)
     readonly property var hostRows: Feed.hostRows(root.activity)
     readonly property bool feedShown: root.looking && !root.fullPage && !root.activityHidden
     function noteFeedSeen() {
@@ -975,7 +975,7 @@ Rectangle {
         id: activityWidget
         AppFeed {
             objectName: "newTab.activity"
-            needsYou: root.needsYou
+            important: root.important
             rows: Feed.merge(root.feed.rows, root.hostRows)
             total: root.feed.total + root.hostRows.length
             apps: root.apps
@@ -983,8 +983,8 @@ Rectangle {
             clearText: root.hostRows.length > 0 ? qsTr("Clear Basecamp events") : ""
             onClearRequested: activityLog.clear()
             onActivated: row => root.openFeedRow(row)
-            onMarkedRead: row => root.notificationCenter.markRead(row.ref)
-            onAllMarkedRead: root.notificationCenter.markAllRead()
+            onDone: row => root.notificationCenter.done(row.ref)
+            onAllDone: root.notificationCenter.doneAll()
             onDismissed: row => root.notificationCenter.dismiss(row.ref)
         }
     }

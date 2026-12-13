@@ -1,5 +1,7 @@
 #include "HomeFeed.h"
 
+#include "NotificationCenter.h"
+
 #include <QList>
 #include <algorithm>
 
@@ -58,8 +60,8 @@ QVariantMap build(const QVariantList& objects, const QVariantList& notifications
     }
     for (const QVariant& v : notifications) {
         const QVariantMap n = v.toMap();
-        // Unread: "needs you", above the feed, not in it.
-        if (s(n, "id").isEmpty() || s(n, "app").isEmpty() || !n.value(QStringLiteral("read")).toBool())
+        // Pinned (important, not seen or not done): on top, not in the feed.
+        if (s(n, "id").isEmpty() || s(n, "app").isEmpty() || NotificationCenter::isPinned(n))
             continue;
         rows << rowForNotification(n);
     }

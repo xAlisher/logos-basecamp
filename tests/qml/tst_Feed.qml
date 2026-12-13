@@ -6,7 +6,7 @@ import "../../src/Basecamp/Shell"
 import "../../src/Basecamp/Shell/Feed.js" as Feed
 
 // Activity, on home and in the panel (docs/experiments/NOTIFICATIONS.md,
-// OBJECTS.md "Feed"): the "needs you" tier over the feed, who a row came from
+// OBJECTS.md "Feed"): the pinned Important tier over the feed, who a row came from
 // (never what an app says it is), new on this visit, Basecamp's events merged
 // in and marked, the pills and search, paging and the cap. The host side (ordering, the 200 cap, retract, rate caps) is
 // tests/home_feed_test.cpp.
@@ -47,7 +47,7 @@ TestCase {
                       row("o:c", "object", "objects_demo", "account", 1)]
         let marked = []
         let map = Feed.visit({}, rows, refs => marked = marked.concat(refs))
-        compare(marked, ["a"], "only objects are marked; notifications are read in needs you")
+        compare(marked, ["a"], "only objects are marked; notifications are seen on top of Activity")
         verify(map["o:a"] && map["n:b"] && !map["o:c"])
         // Seen now: the next step keeps the dots and marks nothing.
         const after = rows.map(r => Object.assign({}, r, { unseen: r.source === "notification" }))
@@ -199,100 +199,110 @@ TestCase {
         verify(!more.visible)
     }
 
-    // ── Needs you: unread notifications, above the feed ──
+    // ── Important: pinned notifications, above the feed ──
 
-    function test_needs_you_is_the_unread_notifications_as_rows() {
-        const items = [
-            { id: "n3", app: "notify_demo", title: "New station", body: "Parallel Society", level: "info",
-              icon: "file:///s.png", time: 30, read: false },
-            { id: "n2", app: "notify_demo", title: "Old one", body: "", level: "info", icon: "", time: 20, read: true },
-            { id: "n1", app: "", title: "No app", body: "", level: "info", icon: "", time: 10, read: false },
-            null ]
-        const rows = Feed.needsYou(items)
-        compare(rows.length, 1, "read ones are the feed's; one with no app is nobody's")
-        compare(rows[0], { id: "n:n3", source: "notification", ref: "n3", app: "notify_demo", type: "notification",
-                           title: "New station", subtitle: "Parallel Society", icon: "file:///s.png",
-                           iconFullBleed: false, time: 30, unseen: true, level: "info" })
-        compare(Feed.needsYou(undefined), [])
+    function pinnedItem(id, extra) {
+        return Object.assign({ id: id, app: "notify_demo", title: id, body: "", level: "info", icon: "",
+                               time: Date.now(), important: true, action: "", read: false, open: false,
+                               pinned: true }, extra || {})
     }
 
-    SignalSpy { id: readSpy; signalName: "markedRead" }
-    SignalSpy { id: readAllSpy; signalName: "allMarkedRead" }
+    function test_pinned_are_the_important_rows_with_their_action() {
+        const items = [
+            pinnedItem("n4", { title: "Reward to claim", body: "2 vouchers", icon: "file:///s.png", time: 40,
+                               action: "Claim", read: true, open: true }),
+            pinnedItem("n3", { title: "Back online", time: 30 }),
+            { id: "n2", app: "notify_demo", title: "Epoch 3", body: "", level: "info", icon: "", time: 20,
+              important: false, action: "", read: true, open: false, pinned: false },
+            pinnedItem("n1", { app: "", time: 10 }),
+            null ]
+        const rows = Feed.pinned(items)
+        compare(rows.length, 2, "activity is the feed's; one with no app is nobody's")
+        compare(rows[0], { id: "n:n4", source: "notification", ref: "n4", app: "notify_demo", type: "notification",
+                           title: "Reward to claim", subtitle: "2 vouchers", icon: "file:///s.png",
+                           iconFullBleed: false, time: 40, unseen: false, level: "info", action: "Claim" })
+        verify(rows[1].unseen, "not seen yet: its dot")
+        compare(Feed.pinned(undefined), [])
+    }
 
-    function test_two_tiers_and_needs_you_reads_rather_than_removes() {
-        const needs = Feed.needsYou([
-            { id: "n2", app: "notify_demo", title: "New station", body: "", level: "info", icon: "", time: Date.now(), read: false },
-            { id: "n1", app: "notify_demo", title: "Sync failed", body: "", level: "error", icon: "", time: Date.now() - 5000, read: false }])
+    SignalSpy { id: doneSpy; signalName: "done" }
+    SignalSpy { id: allDoneSpy; signalName: "allDone" }
+
+    function test_two_tiers_and_dismiss_is_done_not_removed() {
+        const top = Feed.pinned([
+            pinnedItem("n2", { title: "Reward to claim", action: "Claim" }),
+            pinnedItem("n1", { title: "Sync failed", level: "error", time: Date.now() - 5000 })])
         const rows = [row("o:1", "object", "objects_demo", "transaction", Date.now() - 1000),
                       row("n:0", "notification", "notify_demo", "notification", Date.now() - 9000)]
         const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
-                                           { needsYou: needs, rows: rows, apps: apps, filterable: true,
-                                             calmText: "Nothing needs you right now." })
-        readSpy.target = feed; readSpy.clear()
-        readAllSpy.target = feed; readAllSpy.clear()
+                                           { important: top, rows: rows, apps: apps, filterable: true })
+        doneSpy.target = feed; doneSpy.clear()
+        allDoneSpy.target = feed; allDoneSpy.clear()
         dismissedSpy.target = feed; dismissedSpy.clear()
         activatedSpy.target = feed; activatedSpy.clear()
-        tryVerify(() => findChild(feed, "feed.needsYou.1") !== null)
-        verify(findChild(feed, "feed.needsYou").visible)
-        tryVerify(() => findChild(feed, "feed.needsYou.label").mapToItem(feed, 0, 0).y >= 0, 1000,
-                  "what needs you is on screen, not scrolled above the list")
-        compare(findChild(feed, "feed.needsYou.label").text, "Needs you · 2")
-        verify(!findChild(feed, "feed.needsYou.calm").visible)
+        tryVerify(() => findChild(feed, "feed.important.1") !== null)
+        verify(findChild(feed, "feed.important").visible)
+        tryVerify(() => findChild(feed, "feed.important.label").mapToItem(feed, 0, 0).y >= 0, 1000,
+                  "what is pinned is on screen, not scrolled above the list")
+        compare(findChild(feed, "feed.important.label").text, "Important · 2")
         verify(findChild(feed, "feed.feedLabel").visible)
-        // The feed under it holds only its own rows (the pills count them, not what needs you).
+        // The feed under it holds only its own rows (the pills count them, not the pinned).
         compare(findChild(feed, "feed.list").count, 2)
         tryVerify(() => findChild(feed, "feed.pill.all") !== null)
         compare(findChild(feed, "feed.pill.all").text, "All  2")
-        // Each needs-you row: new, its app's name, ✕ that reads it.
-        const top = findChild(feed, "feed.needsYou.0")
-        verify(top.isNew)
-        compare(findChild(feed, "feed.needsYou.0.source").text, "Station Finder · Notification")
-        const x = findChild(feed, "feed.needsYou.0.dismiss")
+        // Each pinned row: tinted, new, its app's name, its action, ✕ that is done.
+        const first = findChild(feed, "feed.important.0")
+        verify(first.isNew)
+        verify(first.pinned)
+        verify(Qt.colorEqual(first.color, findChild(feed, "feed.important.1").color))
+        compare(findChild(feed, "feed.important.0.source").text, "Station Finder · Notification")
+        const action = findChild(feed, "feed.important.0.action")
+        verify(action.visible)
+        compare(action.text, "Claim")
+        verify(!findChild(feed, "feed.important.1.action").visible, "no action, no button")
+        action.clicked()
+        compare(activatedSpy.count, 1, "the action opens the app")
+        compare(activatedSpy.signalArguments[0][0].ref, "n2")
+        const x = findChild(feed, "feed.important.0.dismiss")
         compare(x.Accessible.name, "Dismiss")
         x.clicked()
-        compare(readSpy.count, 1)
-        compare(readSpy.signalArguments[0][0].ref, "n2")
-        compare(dismissedSpy.count, 0, "dismissing from needs you never removes it")
-        findChild(feed, "feed.needsYou.all").activated("")
-        compare(readAllSpy.count, 1)
-        findChild(feed, "feed.needsYou.1").forceActiveFocus()
+        compare(doneSpy.count, 1)
+        compare(doneSpy.signalArguments[0][0].ref, "n2")
+        compare(dismissedSpy.count, 0, "dismissing a pinned one never removes it")
+        findChild(feed, "feed.important.all").activated("")
+        compare(allDoneSpy.count, 1)
+        findChild(feed, "feed.important.1").forceActiveFocus()
         keyClick(Qt.Key_Return)
-        compare(activatedSpy.count, 1)
-        compare(activatedSpy.signalArguments[0][0].ref, "n1")
-        // Read: the host moves it down; the tier says nothing needs you.
-        feed.needsYou = []
-        verify(findChild(feed, "feed.needsYou.calm").visible)
-        compare(findChild(feed, "feed.needsYou.label").text, "Needs you")
-        verify(!findChild(feed, "feed.needsYou.all").visible)
+        compare(activatedSpy.count, 2)
+        compare(activatedSpy.signalArguments[1][0].ref, "n1")
+        // Done: the host moves them down; the top says nothing.
+        feed.important = []
+        verify(!findChild(feed, "feed.important").visible)
+        verify(!findChild(feed, "feed.feedLabel").visible)
     }
 
     function test_empty_states_say_what_comes() {
-        const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
-                                           { apps: apps, calmText: "Nothing needs you right now." })
+        const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem, { apps: apps })
         tryVerify(() => findChild(feed, "feed.empty") !== null)
         // Nothing at all: one line, no tier labels.
         verify(findChild(feed, "feed.empty").visible)
-        verify(findChild(feed, "feed.empty").text.indexOf("When an app needs you") >= 0)
-        verify(!findChild(feed, "feed.needsYou").visible)
+        verify(findChild(feed, "feed.empty").text.indexOf("stays on top until you have seen it") >= 0)
+        verify(!findChild(feed, "feed.important").visible)
         verify(!findChild(feed, "feed.feedLabel").visible)
-        // Something needs you, nothing else yet.
-        feed.needsYou = Feed.needsYou([{ id: "n1", app: "notify_demo", title: "Hi", body: "", level: "info",
-                                         icon: "", time: Date.now(), read: false }])
-        verify(findChild(feed, "feed.needsYou").visible)
+        // Something important, nothing else yet.
+        feed.important = Feed.pinned([pinnedItem("n1", { title: "Hi" })])
+        verify(findChild(feed, "feed.important").visible)
         verify(findChild(feed, "feed.empty").text.indexOf("Nothing else yet") === 0)
         // The tier grew on top of the list: it is on screen, not scrolled above it,
         // also when it grows again.
-        tryVerify(() => findChild(feed, "feed.needsYou.label").mapToItem(feed, 0, 0).y >= 0, 1000)
-        feed.needsYou = feed.needsYou.concat(Feed.needsYou([{ id: "n2", app: "notify_demo", title: "Two", body: "",
-                                                             level: "info", icon: "", time: Date.now(), read: false }]))
-        feed.needsYou = feed.needsYou.concat(Feed.needsYou([{ id: "n3", app: "notify_demo", title: "Three", body: "",
-                                                             level: "info", icon: "", time: Date.now(), read: false }]))
-        tryVerify(() => findChild(feed, "feed.needsYou.label").mapToItem(feed, 0, 0).y >= 0, 1000)
-        // Home's card (no calm text): with nothing needing you the tier hides.
+        tryVerify(() => findChild(feed, "feed.important.label").mapToItem(feed, 0, 0).y >= 0, 1000)
+        feed.important = feed.important.concat(Feed.pinned([pinnedItem("n2"), pinnedItem("n3")]))
+        tryVerify(() => findChild(feed, "feed.important.label").mapToItem(feed, 0, 0).y >= 0, 1000)
+        // Nothing pinned: the tier hides.
         const card = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
                                            { apps: apps, rows: [row("o:1", "object", "objects_demo", "transaction", 1)] })
-        tryVerify(() => findChild(card, "feed.needsYou") !== null)
-        verify(!findChild(card, "feed.needsYou").visible)
+        tryVerify(() => findChild(card, "feed.important") !== null)
+        verify(!findChild(card, "feed.important").visible)
         verify(!findChild(card, "feed.feedLabel").visible)
     }
 }

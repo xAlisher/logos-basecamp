@@ -52,7 +52,7 @@ function sourceOf(app, apps) {
 // unseen. Kept for the whole visit, so a row keeps its dot after the view
 // marks it seen. Returns { map, added }: `added` the store ids (`ref`) of
 // objects newly in the map, for the view to mark seen; `map` is `newIds`
-// itself when nothing was added. Notifications are read in "needs you".
+// itself when nothing was added. Notifications are seen on top of Activity.
 function addUnseen(newIds, rows) {
     rows = arr(rows)
     var added = [], addedIds = []
@@ -86,20 +86,21 @@ function hostRows(entries) {
     return out
 }
 
-// Activity's "needs you" tier: the unread notifications apps posted
-// (NotificationCenter.items: { id, app, title, body, level, icon, time, read }),
-// newest first as the host keeps them, as rows of the feed's shape
-// (app/HomeFeed rowForNotification). Read ones are the host feed's rows.
-function needsYou(items) {
+// Activity's top: the pinned notifications apps posted
+// (NotificationCenter.items: { id, app, title, body, level, icon, time,
+// important, action, read, open, pinned }), newest first as the host keeps
+// them, as rows of the feed's shape (app/HomeFeed rowForNotification) plus
+// `action`. `unseen`: its dot. The rest are the host feed's rows.
+function pinned(items) {
     items = arr(items)
     var out = []
     for (var i = 0; i < items.length; ++i) {
         var n = items[i]
-        if (!n || n.read === true || str(n.id).length === 0 || str(n.app).length === 0) continue
+        if (!n || n.pinned !== true || str(n.id).length === 0 || str(n.app).length === 0) continue
         out.push({ id: "n:" + n.id, source: "notification", ref: str(n.id), app: str(n.app),
                    type: "notification", title: str(n.title), subtitle: str(n.body), icon: str(n.icon),
                    iconFullBleed: false, time: typeof n.time === "number" ? n.time : 0,
-                   unseen: true, level: str(n.level) })
+                   unseen: n.read !== true, level: str(n.level), action: str(n.action) })
     }
     return out
 }

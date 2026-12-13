@@ -191,7 +191,7 @@ public:
     QVariantList launcherApps() const;
     QObject* notifications() const;
     QVariantList notificationApps() const;
-    Q_INVOKABLE void setNotificationsEnabled(const QString& app, bool enabled);
+    Q_INVOKABLE void setNotificationsMode(const QString& app, const QString& mode);
     // Home's typed search (docs/experiments/OBJECTS.md): the objects apps
     // published that match `query`, best first (ObjectRanker), at most `max`,
     // narrowed by `filter` { types?, apps? }.

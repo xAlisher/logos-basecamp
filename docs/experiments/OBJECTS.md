@@ -63,9 +63,11 @@ row each:
   `notification` row, and
 - Basecamp's own events (`src/ActivityLog`), marked as Basecamp's.
 
-An unread notification is not a feed row: it is the "needs you" tier above the feed, the only
-thing the Activity badge counts. Dismissing it there (✕, Dismiss all), clicking it, or looking at
-its app's tab reads it and it comes down into the feed; ✕ on its feed row removes it. This is
+A pinned notification (important, not seen, or with an action not done) is not a feed row: it
+is the Important tier above the feed; the ones not seen yet are the only thing the Activity
+badge counts. Seeing it (a click, its app's tab) or doing it (✕, Dismiss all, the app posting the
+outcome under the same tag) brings it down into the feed; activity goes straight there; ✕ on its
+feed row removes it ([NOTIFICATIONS.md](NOTIFICATIONS.md)). This is
 October's #31 ("every notification the shell receives also appears in the home feed") with #31's
 removal of the bell done too, but tiered, so urgency stays meaningful. The feed reads the host's
 list rather than copying it. Published objects never toast and never count on the badge.
@@ -73,7 +75,7 @@ list rather than copying it. Published objects never toast and never count on th
 **Where.**
 
 - **Home: one Activity card**, second on the grid (after Recent apps; the top right corner from
-  two columns up), one column at phone width: needs you, then the feed with Basecamp's events
+  two columns up), one column at phone width: Important, then the feed with Basecamp's events
   merged in, compact (no search or pills). It replaces home's Feed, Notifications and Activity
   cards. Edit home moves, resizes and hides it like any widget.
 - **Saved home layouts** (settings version 1, with the three old cards) migrate on reading
@@ -83,7 +85,7 @@ list rather than copying it. Published objects never toast and never count on th
   It is hidden only if all three were. A layout saved before the Feed existed keeps the old
   Activity card's place. Broken saves are cleaned as before, never trusted (`tst_HomeGrid`).
 - **Activity panel** (the Activity button: tab bar on desktop and tablet, the one bar at phone
-  width where the bell was): needs you on top, then October's sidebar in feed mode (no search), one row of
+  width where the bell was): Important on top, then October's sidebar in feed mode (no search), one row of
   pills over the feed, with **Basecamp's own events merged in** (installs, updates, apps that
   stopped, offline), newest first. Pills: All, Basecamp, then each type apps used, with counts.
   *Clear Basecamp events* clears only those (apps' rows are theirs to retract).
@@ -108,8 +110,8 @@ rows use a mark no app tile can take.
 
 **New and seen.** An object's row is new while it is unseen (`seen`). Home and the panel mark the
 objects they show as seen (`backend.markObjectsSeen`) and keep the dot for the rest of the visit
-(October's `newIds`); the visit ends when home is left or the panel closes. Every needs-you row
-carries the dot. The Activity badge counts only needs you: an app publishing, or a Basecamp
+(October's `newIds`); the visit ends when home is left or the panel closes. Every pinned row not
+seen yet carries the dot. The Activity badge counts only those: an app publishing, or a Basecamp
 event, never lights it (Basecamp's events no longer have a dot of their own).
 
 **Limits.** The host gives at most 200 rows (`HomeFeed::kMaxRows`) and how many there were; the
@@ -125,8 +127,8 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 |---|---|
 | Feed model (`app/HomeFeed`, both stores, newest first, 200 cap with total) | ported, `home_feed_test` (ordering, cap, retract, rate caps, provenance, read notifications come down, switch off, seen, no progress) |
 | Home Activity card (two tiers), Show more, "Showing N of M", new dots kept per visit | ported, `tst_Feed`, `tst_HomeGrid` (incl. the version 1 layout migration) |
-| Activity sidebar in feed mode (#44): search, pills, feed | search dropped (12-13), pills in one row with More; ported into the Activity panel under "needs you", with Basecamp's events merged in and marked |
-| Notifications in the feed (#31) | ported, tiered: unread on top ("needs you"), read in the feed, a read of the host's list (not a copy into the store): not in typed search |
+| Activity sidebar in feed mode (#44): search, pills, feed | search dropped (12-13), pills in one row with More; ported into the Activity panel under Important, with Basecamp's events merged in and marked |
+| Notifications in the feed (#31) | ported, tiered: important on top until seen or done, the rest in the feed, a read of the host's list (not a copy into the store): not in typed search |
 | "N new since 14:48" header | **not ported**: the dots say it per row; a header needs a "last looked" time kept per profile |
 | Typed cards per type (transaction amount, status chip, View / Join / Reply buttons) | **not ported**: one row for every type; actions need the host hook below |
 | Card actions (`raiseRequested` → the publisher) | **not ported**: needs the same host hook as opening an object; a click opens the app |

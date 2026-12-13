@@ -8,6 +8,7 @@ namespace {
 // The person's per-app choice outlives the session, like the shell's other
 // preferences.
 constexpr const char* kMutedKey = "Notifications/muted";
+constexpr const char* kQuietKey = "Notifications/quiet";
 constexpr const char* kDesktopKey = "Notifications/desktop";
 
 const QStringList kLevels = { QStringLiteral("info"), QStringLiteral("success"),
@@ -18,6 +19,11 @@ bool isString(const QVariant& v)
     return v.metaType().id() == QMetaType::QString;
 }
 
+bool flag(const QVariantMap& n, const char* key)
+{
+    return n.value(QLatin1String(key)).toBool();
+}
+
 } // namespace
 
 NotificationCenter::NotificationCenter(QObject* parent)
@@ -25,6 +31,8 @@ NotificationCenter::NotificationCenter(QObject* parent)
 {
     const QStringList muted = QSettings().value(QLatin1String(kMutedKey)).toStringList();
     m_muted = QSet<QString>(muted.begin(), muted.end());
+    const QStringList quiet = QSettings().value(QLatin1String(kQuietKey)).toStringList();
+    m_quiet = QSet<QString>(quiet.begin(), quiet.end());
     m_desktop = QSettings().value(QLatin1String(kDesktopKey), true).toBool();
 }
 
@@ -36,10 +44,17 @@ qint64 NotificationCenter::now() const
 int NotificationCenter::unreadCount() const
 {
     int n = 0;
-    for (const QVariant& v : m_items)
-        if (!v.toMap().value(QStringLiteral("read")).toBool())
+    for (const QVariant& v : m_items) {
+        const QVariantMap m = v.toMap();
+        if (flag(m, "important") && !flag(m, "read"))
             ++n;
+    }
     return n;
+}
+
+bool NotificationCenter::isPinned(const QVariantMap& n)
+{
+    return flag(n, "important") && (!flag(n, "read") || flag(n, "open"));
 }
 
 QStringList NotificationCenter::unreadApps() const
@@ -48,7 +63,7 @@ QStringList NotificationCenter::unreadApps() const
     for (const QVariant& v : m_items) {
         const QVariantMap n = v.toMap();
         const QString app = n.value(QStringLiteral("app")).toString();
-        if (!n.value(QStringLiteral("read")).toBool() && !apps.contains(app))
+        if (flag(n, "important") && !flag(n, "read") && !apps.contains(app))
             apps.append(app);
     }
     return apps;
@@ -57,6 +72,13 @@ QStringList NotificationCenter::unreadApps() const
 QStringList NotificationCenter::mutedApps() const
 {
     QStringList out(m_muted.begin(), m_muted.end());
+    out.sort();
+    return out;
+}
+
+QStringList NotificationCenter::quietApps() const
+{
+    QStringList out(m_quiet.begin(), m_quiet.end());
     out.sort();
     return out;
 }
@@ -70,13 +92,11 @@ void NotificationCenter::setDesktop(bool on)
     emit desktopChanged();
 }
 
-bool NotificationCenter::allow(const QString& app)
+bool NotificationCenter::within(std::deque<qint64>& times, qint64 t, int max)
 {
-    const qint64 t = now();
-    auto& times = m_recent[app];
     while (!times.empty() && t - times.front() >= kRateWindowMs)
         times.pop_front();
-    if (int(times.size()) >= kRatePerMinute)
+    if (int(times.size()) >= max)
         return false;
     times.push_back(t);
     return true;
@@ -98,17 +118,29 @@ QString NotificationCenter::post(const QString& app, const QVariantMap& params, 
     const QVariant body = params.value(QStringLiteral("body"), QString());
     const QVariant level = params.value(QStringLiteral("level"), QStringLiteral("info"));
     const QVariant tag = params.value(QStringLiteral("tag"), QString());
-    if (!isString(title) || !isString(body) || !isString(level) || !isString(tag))
+    const QVariant important = params.value(QStringLiteral("important"), false);
+    const QVariant action = params.value(QStringLiteral("action"), QString());
+    if (!isString(title) || !isString(body) || !isString(level) || !isString(tag)
+        || important.metaType().id() != QMetaType::Bool || !isString(action))
         return fail("bad_request");
     const QString t = title.toString().trimmed();
     const QString b = body.toString().trimmed();
     const QString l = level.toString();
+    const QString a = action.toString().trimmed();
     if (t.isEmpty() || t.size() > kMaxTitle || b.size() > kMaxBody
-        || tag.toString().size() > kMaxTag || !kLevels.contains(l))
+        || tag.toString().size() > kMaxTag || !kLevels.contains(l) || a.size() > kMaxAction)
+        return fail("bad_request");
+    // An action asks something of the person: only an important one has it.
+    if (!a.isEmpty() && !important.toBool())
         return fail("bad_request");
 
-    if (!allow(app))
+    const qint64 at = now();
+    if (!within(m_recent[app], at, kPostsPerMinute))
         return fail("failed");
+    // The app asks; the person's setting and the rate decide (🛡️ G1). Past the
+    // budget an important one is kept as activity, not dropped.
+    const bool imp = important.toBool() && !m_quiet.contains(app)
+                     && within(m_important[app], at, kImportantPerMinute);
 
     const QString id = QStringLiteral("n%1").arg(++m_next);
     if (m_muted.contains(app))
@@ -122,8 +154,13 @@ QString NotificationCenter::post(const QString& app, const QVariantMap& params, 
     n[QStringLiteral("level")] = l;
     n[QStringLiteral("tag")] = tag.toString();
     n[QStringLiteral("icon")] = m_iconFor ? m_iconFor(app) : QString();
-    n[QStringLiteral("time")] = now();
-    n[QStringLiteral("read")] = false;
+    n[QStringLiteral("time")] = at;
+    n[QStringLiteral("important")] = imp;
+    n[QStringLiteral("action")] = imp ? a : QString();
+    // Activity is never "new": nothing to see, nothing to do.
+    n[QStringLiteral("read")] = !imp;
+    n[QStringLiteral("open")] = imp && !a.isEmpty();
+    n[QStringLiteral("pinned")] = imp;
 
     // Same app + tag replaces the earlier one ("3 new stations", not 3 toasts).
     if (!tag.toString().isEmpty()) {
@@ -140,7 +177,8 @@ QString NotificationCenter::post(const QString& app, const QVariantMap& params, 
     while (m_items.size() > kMaxItems)
         m_items.removeLast();
     emit itemsChanged();
-    emit posted(n);
+    if (imp)
+        emit posted(n);
     return id;
 }
 
@@ -155,49 +193,82 @@ void NotificationCenter::dismiss(const QString& id)
     }
 }
 
-void NotificationCenter::markRead(const QString& id)
-{
-    for (QVariant& v : m_items) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("id")).toString() != id)
-            continue;
-        if (m.value(QStringLiteral("read")).toBool())
-            return;
-        m[QStringLiteral("read")] = true;
-        v = m;
-        emit itemsChanged();
-        return;
-    }
-}
-
-void NotificationCenter::markAllRead()
+bool NotificationCenter::update(const std::function<bool(QVariantMap&)>& change)
 {
     bool changed = false;
     for (QVariant& v : m_items) {
         QVariantMap m = v.toMap();
-        if (!m.value(QStringLiteral("read")).toBool()) {
-            m[QStringLiteral("read")] = true;
-            v = m;
-            changed = true;
-        }
+        if (!change(m))
+            continue;
+        m[QStringLiteral("pinned")] = isPinned(m);
+        v = m;
+        changed = true;
     }
     if (changed)
         emit itemsChanged();
+    return changed;
+}
+
+void NotificationCenter::markRead(const QString& id)
+{
+    update([&id](QVariantMap& m) {
+        if (m.value(QStringLiteral("id")).toString() != id || flag(m, "read"))
+            return false;
+        m[QStringLiteral("read")] = true;
+        return true;
+    });
+}
+
+void NotificationCenter::done(const QString& id)
+{
+    update([&id](QVariantMap& m) {
+        if (m.value(QStringLiteral("id")).toString() != id || !isPinned(m))
+            return false;
+        m[QStringLiteral("read")] = true;
+        m[QStringLiteral("open")] = false;
+        return true;
+    });
+}
+
+void NotificationCenter::doneAll()
+{
+    update([](QVariantMap& m) {
+        if (!isPinned(m))
+            return false;
+        m[QStringLiteral("read")] = true;
+        m[QStringLiteral("open")] = false;
+        return true;
+    });
 }
 
 void NotificationCenter::markAppRead(const QString& app)
 {
-    bool changed = false;
-    for (QVariant& v : m_items) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("app")).toString() == app && !m.value(QStringLiteral("read")).toBool()) {
+    update([&app](QVariantMap& m) {
+        if (m.value(QStringLiteral("app")).toString() != app || flag(m, "read"))
+            return false;
+        m[QStringLiteral("read")] = true;
+        return true;
+    });
+}
+
+void NotificationCenter::setQuiet(const QString& app, bool quiet)
+{
+    if (app.isEmpty() || quiet == m_quiet.contains(app))
+        return;
+    if (quiet) {
+        m_quiet.insert(app);
+        update([&app](QVariantMap& m) {
+            if (m.value(QStringLiteral("app")).toString() != app || !isPinned(m))
+                return false;
             m[QStringLiteral("read")] = true;
-            v = m;
-            changed = true;
-        }
+            m[QStringLiteral("open")] = false;
+            return true;
+        });
+    } else {
+        m_quiet.remove(app);
     }
-    if (changed)
-        emit itemsChanged();
+    QSettings().setValue(QLatin1String(kQuietKey), quietApps());
+    emit mutedAppsChanged();
 }
 
 void NotificationCenter::setMuted(const QString& app, bool muted)

@@ -1,8 +1,9 @@
 // srcdeps: NotificationCenter.cpp
 //
 // What apps post (app/NotificationCenter, docs/experiments/NOTIFICATIONS.md):
-// plain text within limits, the sender from the host only, a rate cap, tag
-// replaces, and a muted app answered like any other.
+// plain text within limits, the sender from the host only, activity or
+// important (with an action), seen vs done, rate caps, tag replaces (and
+// resolves), and a muted or quiet app answered like any other.
 
 #include "NotificationCenter.h"
 
@@ -45,7 +46,8 @@ private slots:
                                     { QStringLiteral("body"), QStringLiteral("<b>Parallel</b>") },
                                     { QStringLiteral("app"), QStringLiteral("wallet_ui") },
                                     { QStringLiteral("icon"), QStringLiteral("file:///evil.png") },
-                                    { QStringLiteral("id"), QStringLiteral("n999") } },
+                                    { QStringLiteral("id"), QStringLiteral("n999") },
+                                    { QStringLiteral("important"), true } },
                                   &error);
         QVERIFY(!id.isEmpty());
         QVERIFY(error.isEmpty());
@@ -59,6 +61,10 @@ private slots:
         QCOMPARE(n.value(QStringLiteral("level")).toString(), QStringLiteral("info"));
         QCOMPARE(n.value(QStringLiteral("time")).toLongLong(), qint64(1000));
         QCOMPARE(n.value(QStringLiteral("read")).toBool(), false);
+        QCOMPARE(n.value(QStringLiteral("important")).toBool(), true);
+        QCOMPARE(n.value(QStringLiteral("action")).toString(), QString());
+        QCOMPARE(n.value(QStringLiteral("open")).toBool(), false);
+        QCOMPARE(n.value(QStringLiteral("pinned")).toBool(), true);
         QCOMPARE(posted.count(), 1);
         QCOMPARE(c.unreadCount(), 1);
         QCOMPARE(c.unreadApps(), QStringList{ QStringLiteral("radio_ui") });
@@ -79,6 +85,16 @@ private slots:
                                                        { QStringLiteral("level"), QStringLiteral("urgent") } };
         QTest::newRow("tag too long") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
                                                       { QStringLiteral("tag"), QString(65, QLatin1Char('x')) } };
+        QTest::newRow("important not a bool") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
+                                                              { QStringLiteral("important"), QStringLiteral("yes") } };
+        QTest::newRow("action not a string") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
+                                                             { QStringLiteral("important"), true },
+                                                             { QStringLiteral("action"), 1 } };
+        QTest::newRow("action too long") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
+                                                         { QStringLiteral("important"), true },
+                                                         { QStringLiteral("action"), QString(25, QLatin1Char('x')) } };
+        QTest::newRow("action without important") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
+                                                                  { QStringLiteral("action"), QStringLiteral("Claim") } };
     }
     void badShapesAreRefused()
     {
@@ -98,22 +114,120 @@ private slots:
         QCOMPARE(error, QStringLiteral("bad_request"));
     }
 
-    void fivePerMinutePerApp()
+    // Past five important a minute an app's important ones arrive as
+    // activity; past thirty posts it is refused.
+    void ratesDemoteThenRefuse()
     {
         NotificationCenter c;
         qint64 t = 0;
         c.setClock([&t] { return t; });
-        const QVariantMap p{ { QStringLiteral("title"), QStringLiteral("t") } };
-        for (int i = 0; i < NotificationCenter::kRatePerMinute; ++i)
+        const QVariantMap p{ { QStringLiteral("title"), QStringLiteral("t") }, { QStringLiteral("important"), true },
+                             { QStringLiteral("action"), QStringLiteral("Claim") } };
+        QSignalSpy posted(&c, &NotificationCenter::posted);
+        for (int i = 0; i < NotificationCenter::kImportantPerMinute; ++i)
             QVERIFY(!c.post(QStringLiteral("a"), p).isEmpty());
+        QCOMPARE(posted.count(), NotificationCenter::kImportantPerMinute);
+        QVERIFY(!c.post(QStringLiteral("a"), p).isEmpty());
+        QCOMPARE(posted.count(), NotificationCenter::kImportantPerMinute);   // kept, quietly
+        const QVariantMap demoted = c.items().first().toMap();
+        QCOMPARE(demoted.value(QStringLiteral("important")).toBool(), false);
+        QCOMPARE(demoted.value(QStringLiteral("action")).toString(), QString());
+        QCOMPARE(demoted.value(QStringLiteral("pinned")).toBool(), false);
+        for (int i = NotificationCenter::kImportantPerMinute + 1; i < NotificationCenter::kPostsPerMinute; ++i)
+            QVERIFY(!c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("t") } }).isEmpty());
         QString error;
         QVERIFY(c.post(QStringLiteral("a"), p, &error).isEmpty());
         QCOMPARE(error, QStringLiteral("failed"));
         // Another app has its own budget.
         QVERIFY(!c.post(QStringLiteral("b"), p).isEmpty());
+        QCOMPARE(posted.count(), NotificationCenter::kImportantPerMinute + 1);
         // A minute later, the first may post again.
         t = NotificationCenter::kRateWindowMs;
         QVERIFY(!c.post(QStringLiteral("a"), p).isEmpty());
+        QCOMPARE(posted.count(), NotificationCenter::kImportantPerMinute + 2);
+    }
+
+    // Activity: a line in the record, nothing to see or do.
+    void activityIsQuiet()
+    {
+        NotificationCenter c;
+        QSignalSpy posted(&c, &NotificationCenter::posted);
+        c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("Epoch 3 started") } });
+        QCOMPARE(c.items().size(), 1);
+        const QVariantMap n = c.items().first().toMap();
+        QCOMPARE(n.value(QStringLiteral("important")).toBool(), false);
+        QCOMPARE(n.value(QStringLiteral("read")).toBool(), true);
+        QCOMPARE(n.value(QStringLiteral("pinned")).toBool(), false);
+        QVERIFY(!NotificationCenter::isPinned(n));
+        QCOMPARE(posted.count(), 0);
+        QCOMPARE(c.unreadCount(), 0);
+        QVERIFY(c.unreadApps().isEmpty());
+    }
+
+    // Seen clears the dot; an action stays pinned until done or resolved.
+    void seenIsNotDone()
+    {
+        NotificationCenter c;
+        const QString claim = c.post(QStringLiteral("node"), { { QStringLiteral("title"), QStringLiteral("Reward to claim") },
+                                                               { QStringLiteral("important"), true },
+                                                               { QStringLiteral("action"), QStringLiteral("Claim") },
+                                                               { QStringLiteral("tag"), QStringLiteral("vouchers") } });
+        const QString ok = c.post(QStringLiteral("node"), { { QStringLiteral("title"), QStringLiteral("Back online") },
+                                                            { QStringLiteral("important"), true } });
+        QCOMPARE(c.unreadCount(), 2);
+        c.markAppRead(QStringLiteral("node"));   // its tab opened
+        QCOMPARE(c.unreadCount(), 0);
+        QVERIFY(c.unreadApps().isEmpty());
+        auto item = [&c](const QString& id) {
+            for (const QVariant& v : c.items())
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) return v.toMap();
+            return QVariantMap();
+        };
+        QVERIFY(item(claim).value(QStringLiteral("pinned")).toBool());   // still to do
+        QVERIFY(!item(ok).value(QStringLiteral("pinned")).toBool());     // seen: done
+        c.activate(claim);   // opening the app is not doing it
+        QVERIFY(item(claim).value(QStringLiteral("pinned")).toBool());
+        // The app resolves it under the same tag: the outcome, in the feed.
+        c.post(QStringLiteral("node"), { { QStringLiteral("title"), QStringLiteral("Claimed 2 vouchers") },
+                                         { QStringLiteral("tag"), QStringLiteral("vouchers") } });
+        QVERIFY(item(claim).isEmpty());
+        QCOMPARE(c.items().first().toMap().value(QStringLiteral("pinned")).toBool(), false);
+        // ✕ is done too.
+        const QString retry = c.post(QStringLiteral("wallet"), { { QStringLiteral("title"), QStringLiteral("Transfer failed") },
+                                                                 { QStringLiteral("important"), true },
+                                                                 { QStringLiteral("action"), QStringLiteral("Retry") } });
+        c.markRead(retry);
+        QVERIFY(item(retry).value(QStringLiteral("pinned")).toBool());
+        QSignalSpy changed(&c, &NotificationCenter::itemsChanged);
+        c.done(retry);
+        QVERIFY(!item(retry).value(QStringLiteral("pinned")).toBool());
+        c.done(retry);   // not pinned: nothing to do
+        QCOMPARE(changed.count(), 1);
+    }
+
+    // Activity only: the person's word beats the app's "important".
+    void quietAppsArriveAsActivityAndAreRemembered()
+    {
+        {
+            NotificationCenter c;
+            c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("t") }, { QStringLiteral("important"), true },
+                                          { QStringLiteral("action"), QStringLiteral("Claim") } });
+            c.setQuiet(QStringLiteral("a"), true);
+            QVERIFY(!c.items().first().toMap().value(QStringLiteral("pinned")).toBool());   // what was pinned is done
+            QSignalSpy posted(&c, &NotificationCenter::posted);
+            QString error;
+            QVERIFY(!c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("t") },
+                                                   { QStringLiteral("important"), true } }, &error).isEmpty());
+            QVERIFY(error.isEmpty());
+            QCOMPARE(posted.count(), 0);
+            QCOMPARE(c.items().first().toMap().value(QStringLiteral("important")).toBool(), false);
+            QCOMPARE(c.unreadCount(), 0);
+        }
+        NotificationCenter again;
+        QCOMPARE(again.quietApps(), QStringList{ QStringLiteral("a") });
+        again.setQuiet(QStringLiteral("a"), false);
+        NotificationCenter third;
+        QVERIFY(third.quietApps().isEmpty());
     }
 
     void sameTagReplaces()
@@ -168,8 +282,9 @@ private slots:
     void lookingReadsAndOpeningReads()
     {
         NotificationCenter c;
-        const QString a = c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("t") } });
-        const QString b = c.post(QStringLiteral("b"), { { QStringLiteral("title"), QStringLiteral("t") } });
+        const QVariantMap p{ { QStringLiteral("title"), QStringLiteral("t") }, { QStringLiteral("important"), true } };
+        const QString a = c.post(QStringLiteral("a"), p);
+        const QString b = c.post(QStringLiteral("b"), p);
         c.markAppRead(QStringLiteral("a"));
         QCOMPARE(c.unreadApps(), QStringList{ QStringLiteral("b") });
         QCOMPARE(c.unreadCount(), 1);
@@ -187,11 +302,13 @@ private slots:
         QCOMPARE(c.items().size(), 1);
     }
 
-    void markReadMovesOneOutOfNeedsYou()
+    void markReadSeesOneDoneAllUnpinsAll()
     {
         NotificationCenter c;
-        const QString a = c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("one") } });
-        c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("two") } });
+        const QString a = c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("one") },
+                                                        { QStringLiteral("important"), true } });
+        c.post(QStringLiteral("a"), { { QStringLiteral("title"), QStringLiteral("two") }, { QStringLiteral("important"), true },
+                                      { QStringLiteral("action"), QStringLiteral("Claim") } });
         QSignalSpy changed(&c, &NotificationCenter::itemsChanged);
         c.markRead(a);
         QCOMPARE(changed.count(), 1);
@@ -200,9 +317,11 @@ private slots:
         c.markRead(a);                    // already read: no change
         c.markRead(QStringLiteral("nope"));
         QCOMPARE(changed.count(), 1);
-        c.markAllRead();
+        c.doneAll();
         QCOMPARE(c.unreadCount(), 0);
         QCOMPARE(changed.count(), 2);
+        for (const QVariant& v : c.items())
+            QVERIFY(!v.toMap().value(QStringLiteral("pinned")).toBool());
     }
 
     void desktopIsOnByDefaultAndRemembered()

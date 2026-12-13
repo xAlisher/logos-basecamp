@@ -11,10 +11,9 @@
 //
 //   * every object apps published (ObjectStore, basecamp.objects.publish);
 //   * every notification apps posted (NotificationCenter,
-//     basecamp.notifications.post) once it is READ, as October's #31 put them
-//     in the feed. Unread, a notification is Activity's "needs you" tier
-//     (shown above the feed, counted on the Activity badge), not a feed row;
-//     read (clicked, ✕ there, or its app's tab looked at) it comes down here.
+//     basecamp.notifications.post) that is not pinned: activity at once, an
+//     important one once seen (an action once done). Pinned ones sit above
+//     the feed (counted on the Activity badge while not seen), not in it.
 //     The feed only reads the host's list, so ✕ on its row removes it.
 //
 // Basecamp's own events are not rows here: they are the shell's Activity
@@ -43,8 +42,8 @@ constexpr int kMaxRows = 200;
 QVariantMap rowForObject(const QVariantMap& object, const QString& app);
 QVariantMap rowForNotification(const QVariantMap& notification);
 
-// `objects` (ObjectStore::list order or any) and the read `notifications`
-// (NotificationCenter::items; unread ones are skipped) as rows, newest `time` first, ties by id, at
+// `objects` (ObjectStore::list order or any) and the `notifications`
+// (NotificationCenter::items; pinned ones are skipped) as rows, newest `time` first, ties by id, at
 // most `max` (1..kMaxRows). `appOf` maps a publisher to the app the person
 // knows (identity when empty). Returns { rows, total }: `total` counts every
 // row before the cap.

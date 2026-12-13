@@ -63,8 +63,8 @@ TestCase {
                 { url: "https://mirror.example.net/logos-repo.json", displayName: "Logos", enabled: true }
             ],
             notificationApps: [
-                { name: "radio_ui", displayName: "Radio with a rather long display name", icon: "", enabled: true },
-                { name: "chat_ui", displayName: "Chat", icon: "", enabled: false }
+                { name: "radio_ui", displayName: "Radio with a rather long display name", icon: "", mode: "all" },
+                { name: "chat_ui", displayName: "Chat", icon: "", mode: "activity" }
             ],
             intentRules: [
                 { intent: "wallet.send.with.a.long.intent.name", requester: "chat_ui",
@@ -336,7 +336,7 @@ TestCase {
     readonly property var mustShow: [
         ["dashboard.catalogNames", "dashboard.userDirectory", "dashboard.openUserDirectory"], [], [],
         ["appearance.addButton"],
-        ["notifications.desktopSwitch", "notifications.switch.radio_ui", "notifications.switch.chat_ui"],
+        ["notifications.desktopSwitch", "notifications.mode.radio_ui", "notifications.mode.chat_ui"],
         ["intents.tabs", "intents.revokeAll",
          "intents.revoke.wallet.send.with.a.long.intent.name.chat_ui", "intents.revoke.addressbook.pick.*"],
         ["repositories.refreshButton", "repositories.addButton",

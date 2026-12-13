@@ -168,7 +168,7 @@ private:
     // Tells home and the panel whether they are on screen (the feed's visit).
     void noteActivitySeen();
     // What apps posted (the host's NotificationCenter, null on a host
-    // without it): Activity's badge and "needs you", and toasts over the page.
+    // without it): Activity's badge and its important ones, and toasts over the page.
     QObject* m_notifications = nullptr;
     QQuickWidget* m_toastWidget = nullptr;
     void setupNotifications();

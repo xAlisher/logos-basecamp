@@ -103,6 +103,62 @@ TestCase {
         compare(findChild(t, "notificationToast.0").notification.id, "n2")
     }
 
+    // Basecamp's own notices go to the same stack, as Basecamp's (#612's
+    // intent notices and a failed link; there is no second kind of toast).
+    QtObject {
+        id: fakeHost
+        signal intentSwitched(string providerLabel, string intent, string requesterLabel)
+        signal intentBlocked(string requesterLabel, string intent, string requester)
+        signal linkFailed(string reason)
+        property var shown: null
+        function showIntentRule(intent, requester) { shown = { intent: intent, requester: requester } }
+    }
+    Component {
+        id: hostedToastsComp
+        NotificationToasts { center: fakeCenter; apps: testCase.apps; host: fakeHost }
+    }
+
+    function test_basecamps_notices_share_the_stack_and_its_action_works() {
+        fakeHost.shown = null
+        const t = createTemporaryObject(hostedToastsComp, testCase.Window.window.contentItem)
+        post(note("n1", "radio_ui", "warning"))
+        fakeHost.intentBlocked("Radio", "chat.open", "radio_ui")
+        compare(t.count, 2)
+        const card = findChild(t, "notificationToast.0")
+        verify(card.fromBasecamp)
+        compare(card.senderName, "Basecamp")
+        compare(card.notification.body, "Radio asked to chat.open.")
+        compare(card.actionText, "Manage")
+        // Seen elsewhere changes only the apps' toasts.
+        fakeCenter.items = []
+        fakeCenter.itemsChanged()
+        compare(t.count, 1)
+        // A newer intent notice replaces it; its Manage opens the rule.
+        fakeHost.intentSwitched("Chat", "chat.open", "Radio")
+        compare(t.count, 1)
+        compare(findChild(t, "notificationToast.0").notification.title, "Switching to Chat")
+        fakeHost.intentBlocked("Radio", "chat.open", "radio_ui")
+        const action = findChild(t, "notificationToast.0.action")
+        verify(action && action.visible)
+        mouseClick(action)
+        compare(fakeHost.shown.intent, "chat.open")
+        compare(fakeHost.shown.requester, "radio_ui")
+        compare(t.count, 0)
+        // A failed link is an error: it stays until closed.
+        fakeHost.linkFailed("No app opens it.")
+        compare(findChild(t, "notificationToast.0").notification.level, "error")
+    }
+
+    function test_an_apps_action_shows_on_its_toast_and_opens_the_app() {
+        const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
+        post(Object.assign(note("n1", "radio_ui", "warning"), { action: "Claim" }))
+        const action = findChild(t, "notificationToast.0.action")
+        verify(action && action.visible)
+        compare(action.text, "Claim")
+        mouseClick(action)
+        compare(fakeCenter.activatedId, "n1")
+    }
+
     // What apps publish (basecamp.objects.publish) changes the feed, never
     // toasts: only the center's `posted` makes one.
     QtObject {

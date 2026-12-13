@@ -4,12 +4,16 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 import Logos.Icons
+import Basecamp.Icons
 
-// One notification an app posted: its sender (icon and name, from Basecamp,
-// never from the app's text), the title and body as plain text, when, and a
-// close button. A click anywhere else opens the sender.
-//   notification  { id, app, title, body, level, icon, time, read }
+// One notification: its sender (icon and name, from Basecamp, never from the
+// app's text; Basecamp's own notices show Basecamp's mark), the title and
+// body as plain text, when, the action's button if it has one, and a close
+// button. A click anywhere else opens the sender.
+//   notification  { id, app, title, body, level, icon, time, read }; app ""
+//                 is Basecamp itself
 //   sender        the sender's launcherApps entry (displayName, iconPath)
+//   actionText    the action's verb ("Claim", "Manage"); "" for none
 Rectangle {
     id: root
 
@@ -18,9 +22,15 @@ Rectangle {
     property string timeText: ""
     // A toast: raised over the page; in the list: a row on the panel.
     property bool raised: false
+    property string actionText: ""
 
     signal activated()
     signal dismissed()
+    signal actionTriggered()
+
+    readonly property bool fromBasecamp: (notification.app || "") === ""
+    readonly property string senderName: fromBasecamp ? "Basecamp"
+                                        : (sender.displayName || notification.app || "")
 
     readonly property bool hovered: hover.hovered
     readonly property bool loud: notification.level === "warning" || notification.level === "error"
@@ -32,7 +42,7 @@ Rectangle {
     border.color: Theme.palette.border
 
     Accessible.role: Accessible.Button
-    Accessible.name: (root.sender.displayName || root.notification.app) + ": " + root.notification.title
+    Accessible.name: root.senderName + ": " + root.notification.title
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: root.activated() }
@@ -43,9 +53,27 @@ Rectangle {
         anchors.margins: Theme.spacing.medium
         spacing: Theme.spacing.small
 
-        LogosTile {
+        // Basecamp's own: its mark on a plate, never an app's tile.
+        Rectangle {
+            objectName: root.objectName + ".basecampMark"
+            visible: root.fromBasecamp
             Layout.alignment: Qt.AlignTop
-            label: root.sender.displayName || root.notification.app || ""
+            implicitWidth: Theme.size.controlSmall
+            implicitHeight: Theme.size.controlSmall
+            radius: Theme.spacing.radiusMedium
+            color: Theme.palette.surfaceRaised
+            LogosIcon {
+                anchors.centerIn: parent
+                width: Theme.size.iconSmall
+                height: Theme.size.iconSmall
+                source: BasecampIcons.logo
+                color: Theme.palette.text
+            }
+        }
+        LogosTile {
+            visible: !root.fromBasecamp
+            Layout.alignment: Qt.AlignTop
+            label: root.senderName
             source: root.sender.iconPath || root.notification.icon || ""
             insetArtwork: root.sender.supportsFullBleedIcon !== true
             fallbackColor: Theme.palette.surfaceRaised
@@ -60,7 +88,7 @@ Rectangle {
                 spacing: Theme.spacing.small
                 LogosText {
                     Layout.fillWidth: true
-                    text: root.sender.displayName || root.notification.app || ""
+                    text: root.senderName
                     textFormat: Text.PlainText
                     color: Theme.palette.textSecondary
                     font.pixelSize: Theme.typography.secondaryText
@@ -93,6 +121,14 @@ Rectangle {
                 maximumLineCount: 4
                 elide: Text.ElideRight
             }
+        }
+        LogosButton {
+            objectName: root.objectName + ".action"
+            visible: root.actionText !== ""
+            Layout.alignment: Qt.AlignVCenter
+            text: root.actionText
+            variant: LogosButton.Variant.Primary
+            onClicked: root.actionTriggered()
         }
         LogosIconButton {
             objectName: root.objectName + ".dismiss"

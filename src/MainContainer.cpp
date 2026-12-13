@@ -396,7 +396,6 @@ void MainContainer::setupUi()
             Logos::ThemeManager::followViewWidth(qobject_cast<QQuickItem*>(root));
             connect(root, SIGNAL(overlayActiveChanged(bool)),
                     this, SLOT(onOverlayActiveChanged(bool)));
-            connect(root, SIGNAL(toastRectChanged()), this, SLOT(syncOverlay()));
         });
     m_overlayWidget->setVisible(false);
 
@@ -529,9 +528,8 @@ void MainContainer::onSidebarTooltipRequested(const QString& text, qreal y)
 
 // The overlay draws over the app views only while it has something to show.
 // A dialog takes the whole window and its clicks; a sidebar tooltip shows the
-// whole overlay, and every click passes through to what is under it; a toast
-// alone shows only itself (masked, as the offline toast is) and takes the
-// clicks on it, for its close button and link, and every other click passes.
+// whole overlay, and every click passes through to what is under it. Toasts
+// are not here: they all go to the one stack (NotificationToasts).
 void MainContainer::syncOverlay()
 {
     if (!m_overlayWidget) return;
@@ -539,13 +537,8 @@ void MainContainer::syncOverlay()
     if (!overlayRoot) return;
     const bool dialogUp = overlayRoot->property("anyDialogOpen").toBool();
     const bool tipUp = !overlayRoot->property("sidebarTooltipText").toString().isEmpty();
-    const QRect toast = overlayRoot->property("toastRect").toRectF().toAlignedRect();
-
-    const bool toastAlone = !dialogUp && !tipUp && !toast.isEmpty();
-    m_overlayWidget->setAttribute(Qt::WA_TransparentForMouseEvents, !dialogUp && !toastAlone);
-    if (toastAlone) m_overlayWidget->setMask(QRegion(toast));
-    else m_overlayWidget->clearMask();
-    const bool show = dialogUp || tipUp || !toast.isEmpty();
+    m_overlayWidget->setAttribute(Qt::WA_TransparentForMouseEvents, !dialogUp);
+    const bool show = dialogUp || tipUp;
     m_overlayWidget->setVisible(show);
     if (show) m_overlayWidget->raise();
 }

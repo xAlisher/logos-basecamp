@@ -154,7 +154,12 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
   (**Remove**: gone). Opening the panel sees nothing: ✕, Dismiss all, a click or the app's own
   tab do.
 - **Home**: one Activity card with the same two tiers, compact (no pills).
-- **Toasts**: only for important ones (`posted`), never for activity or a published object. Top
+- **Toasts**: one stack for everything that toasts (decided 2026-12-13): an app's important
+  notifications (`posted`; never activity or a published object), with the action's button when
+  it has one, and Basecamp's own notices, shown with Basecamp's mark: "Switching to <app>" (an
+  intent answered by a remembered choice), "Blocked" (a refused request, once per app and intent
+  a session, with **Manage**, which opens the rule in Settings › Intents) and "Link could not be
+  opened" (an error). Before, those three were separate toasts at the bottom right. Top
   right under the bar, up to 3, newest on top; phone: one, above the bar. `info` and `success` go
   after 6 s (not while pointed at); `warning` and `error` stay until closed. Not shown for the app
   whose tab is in front, unless warning or error, nor while the panel is open. A toast goes when
@@ -185,6 +190,7 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
 | Apps for Settings | `IntentRegistry::modulesUsing`, `backend.notificationApps` (`mode`), `setNotificationsMode` |
 | Desktop hand-off | `app/DesktopNotifier.{h,cpp}` (Linux, when Qt6::DBus is found) |
 | Activity button, badge, tab dots | `src/TabArea` (`ActivityButton`, `setActivityCount`, `setAttention`), `tests/tab_area_test.cpp` |
+| Toasts (apps' and Basecamp's) | `src/Basecamp/Shell/NotificationToasts.qml` (`add`, `notice`), `NotificationCard.qml` (action, Basecamp's mark); `tests/qml/tst_Notifications.qml` |
 | Panel, home card (two tiers) | `src/Basecamp/Shell/ActivityPanel.qml`, `AppFeed.qml`, `FeedRow.qml` (tint, action), `Feed.js` (`pinned`), `NewTabPage.qml`; `tests/qml/tst_Feed.qml` |
 | Toasts | `src/Basecamp/Shell/NotificationToasts.qml`, `NotificationCard.qml`, `MainContainer::setupNotifications`; `tests/qml/tst_Notifications.qml` |
 | Seen, done, removed | `NotificationCenter::markRead` / `markAppRead` (seen), `done` / `doneAll` (pinned → feed), `dismiss` (gone), `activate` (open + seen); `app/HomeFeed` skips pinned ones |

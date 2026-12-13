@@ -16,28 +16,21 @@ import Basecamp.Icons
 // Its x hides it (home's widget grid keeps that; Edit home shows it again).
 // Narrow (`stacked`), the steps stack with full-width buttons.
 //
-// The title says which Basecamp this is ("alpha 0.4.X": this build's major
-// and minor, X while it is experimental). Each step is a tile: its app's
+// The title carries a small grey ALPHA mark. Each step is a tile: its app's
 // icon (Basecamp's own glyph for Applications), what it is for, the button.
 //
 // Data in: `steps` [{ id, title, text, appTitle, icon, fullBleed, glyph,
-// action: "open" | "install" | "checking" | "unavailable" }], `version`
-// (backend.buildVersion), `stacked`. Signals out: stepActivated(step), dismissed().
+// action: "open" | "install" | "checking" | "unavailable" }], `stacked`,
+// `paired`. Signals out: stepActivated(step), dismissed().
 ColumnLayout {
     id: root
 
     property var steps: []
-    property string version: ""
     property bool stacked: false
     // Tiles per row when not stacked: all side by side, or two by two when
     // the card is narrow (`paired`).
     property bool paired: false
 
-    // "0.4.1" -> "alpha 0.4.X"; "" when there is no version.
-    readonly property string versionText: {
-        const m = /^(\d+)\.(\d+)/.exec(root.version)
-        return m ? Stages.fill(qsTr("alpha %1.%2.X"), m[1], m[2]) : ""
-    }
 
     signal stepActivated(var step)
     signal dismissed()
@@ -55,22 +48,30 @@ ColumnLayout {
     // The title and what Basecamp is, centred; ✕ in the corner, over them.
     Item {
         Layout.fillWidth: true
+        Layout.topMargin: Theme.spacing.medium
         implicitHeight: titleText.implicitHeight
+        // The title, centred, with a small grey ALPHA raised after it.
         LogosText {
             id: titleText
             objectName: "newTab.welcome.title"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: Theme.size.touchTarget
-            anchors.rightMargin: Theme.size.touchTarget
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.StyledText
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, parent.width - (Theme.size.touchTarget + alphaMark.implicitWidth) * 2)
             text: qsTr("Welcome to Basecamp")
-                  + (root.versionText !== "" ? " <font color=\"" + Theme.palette.textTertiary + "\">"
-                                               + root.versionText + "</font>" : "")
+            horizontalAlignment: Text.AlignHCenter
             font.pixelSize: Theme.typography.titleText
             font.weight: Theme.typography.weightBold
             wrapMode: Text.Wrap
+        }
+        LogosText {
+            id: alphaMark
+            objectName: "newTab.welcome.alpha"
+            anchors.left: titleText.right
+            anchors.leftMargin: Theme.spacing.small
+            anchors.top: titleText.top
+            text: qsTr("ALPHA")
+            color: Theme.palette.textTertiary
+            font.pixelSize: Theme.typography.secondaryText
+            font.weight: Theme.typography.weightMedium
         }
         LogosIconButton {
             objectName: "newTab.welcome.close"
@@ -102,7 +103,7 @@ ColumnLayout {
         Layout.fillWidth: true
         // The rest of the card: tiles share it.
         Layout.fillHeight: true
-        Layout.topMargin: Theme.spacing.small
+        Layout.topMargin: Theme.spacing.large
         columns: root.stacked ? 1 : root.paired ? 2 : Math.max(1, root.steps.length)
         columnSpacing: Theme.spacing.medium
         rowSpacing: Theme.spacing.small
@@ -164,7 +165,7 @@ ColumnLayout {
                         text: step.modelData.title
                         font.pixelSize: Theme.typography.primaryText
                         font.weight: Theme.typography.weightMedium
-                        wrapMode: Text.Wrap
+                        elide: Text.ElideRight
                     }
                     LogosText {
                         Layout.fillWidth: true
@@ -172,7 +173,21 @@ ColumnLayout {
                         text: step.modelData.text
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
+                        // Always two lines tall, so every tile's parts sit
+                        // at the same heights side by side.
                         wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignTop
+                        // (Stacked, nothing sits beside it: its own height.)
+                        Layout.preferredHeight: root.stacked ? -1 : twoLines.implicitHeight
+                    }
+                    // Measures two lines of a description; not laid out.
+                    LogosText {
+                        id: twoLines
+                        visible: false
+                        text: "x\nx"
+                        font.pixelSize: Theme.typography.secondaryText
                     }
                     LogosButton {
                         objectName: "newTab.welcome.button." + step.modelData.id

@@ -83,7 +83,7 @@ list rather than copying it. Published objects never toast and never count on th
   It is hidden only if all three were. A layout saved before the Feed existed keeps the old
   Activity card's place. Broken saves are cleaned as before, never trusted (`tst_HomeGrid`).
 - **Activity panel** (the Activity button: tab bar on desktop and tablet, the one bar at phone
-  width where the bell was): needs you on top, then October's sidebar in feed mode, a search and
+  width where the bell was): needs you on top, then October's sidebar in feed mode (no search), one row of
   pills over the feed, with **Basecamp's own events merged in** (installs, updates, apps that
   stopped, offline), newest first. Pills: All, Basecamp, then each type apps used, with counts.
   *Clear Basecamp events* clears only those (apps' rows are theirs to retract).
@@ -125,13 +125,13 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 |---|---|
 | Feed model (`app/HomeFeed`, both stores, newest first, 200 cap with total) | ported, `home_feed_test` (ordering, cap, retract, rate caps, provenance, read notifications come down, switch off, seen, no progress) |
 | Home Activity card (two tiers), Show more, "Showing N of M", new dots kept per visit | ported, `tst_Feed`, `tst_HomeGrid` (incl. the version 1 layout migration) |
-| Activity sidebar in feed mode (#44): search, pills, feed | ported into the Activity panel under "needs you", with Basecamp's events merged in and marked |
+| Activity sidebar in feed mode (#44): search, pills, feed | search dropped (12-13), pills in one row with More; ported into the Activity panel under "needs you", with Basecamp's events merged in and marked |
 | Notifications in the feed (#31) | ported, tiered: unread on top ("needs you"), read in the feed, a read of the host's list (not a copy into the store): not in typed search |
 | "N new since 14:48" header | **not ported**: the dots say it per row; a header needs a "last looked" time kept per profile |
 | Typed cards per type (transaction amount, status chip, View / Join / Reply buttons) | **not ported**: one row for every type; actions need the host hook below |
 | Card actions (`raiseRequested` → the publisher) | **not ported**: needs the same host hook as opening an object; a click opens the app |
 | Arrow keys through feed cards (#48) | **not ported**: Tab reaches each row, Enter opens it, Delete dismisses a notification; the search's arrow keys stay on its results |
-| Query marking in feed cards (#46) | **not ported**: the panel's search filters; rows stay plain text |
+| Query marking in feed cards (#46) | **not ported**: the panel has no search (12-13); rows stay plain text |
 
 ## Where it is
 

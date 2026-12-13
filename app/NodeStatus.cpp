@@ -44,8 +44,16 @@ NodeStatus::NodeStatus(LogosAPI* api, CoreModuleManager* modules, QObject* paren
                                 { "loaded", false }, { "state", "off" }, { "detail", QVariantMap() },
                                 { "rln", QString() }, { "rlnMessage", QString() },
                                 { "canStop", false }, { "busy", false } };
+    m_chain = { { "time", QVariantMap{ { "known", false } } }, { "mining", QVariantMap{ { "known", false } } },
+                { "busy", QString() }, { "error", QString() } };
     m_timer.setInterval(kPollMs);
     connect(&m_timer, &QTimer::timeout, this, &NodeStatus::refresh);
+    // Stats arrive every 2 s whether or not anything shows them; they are
+    // only read into `resources` while home shows a widget (active).
+    if (m_modules)
+        connect(m_modules, &CoreModuleManager::coreModulesChanged, this, [this]() {
+            if (active()) readResources();
+        });
 }
 
 void NodeStatus::setActive(bool on)
@@ -62,12 +70,12 @@ bool NodeStatus::loaded(const QString& module) const
 }
 
 void NodeStatus::call(const QString& module, const QString& method,
-                      std::function<void(const QVariant&)> done)
+                      std::function<void(const QVariant&)> done, const QVariantList& args)
 {
     LogosAPIClient* client = m_api ? m_api->getClient(module) : nullptr;
     if (!client) { done(QVariant()); return; }
     QPointer<NodeStatus> self(this);
-    client->invokeRemoteMethodAsync(module, method, QVariantList(),
+    client->invokeRemoteMethodAsync(module, method, args,
         LogosAPIClient::AsyncResultErrorCallback(
             [self, done](QVariant result, const logos::CallError& err) {
                 if (!self) return;
@@ -102,6 +110,87 @@ void NodeStatus::refresh()
     readBlockchain();
     readMessaging();
     readStorage();
+    readChain();
+    readResources();
+}
+
+void NodeStatus::setChain(const QString& key, const QVariant& value)
+{
+    if (m_chain.value(key) == value) return;
+    m_chain.insert(key, value);
+    emit chainChanged();
+}
+
+void NodeStatus::readChain()
+{
+    if (!loaded("blockchain_module")) {
+        setChain("time", QVariantMap{ { "known", false } });
+        setChain("mining", QVariantMap{ { "known", false } });
+        return;
+    }
+    call("blockchain_module", "get_time_info", [this](const QVariant& info) {
+        setChain("time", NodeStates::timeFrom(info));
+    });
+    call("blockchain_module", "pow_status", [this](const QVariant& status) {
+        call("blockchain_module", "pow_claimable_rewards", [this, status](const QVariant& rewards) {
+            setChain("mining", NodeStates::miningFrom(status, rewards));
+        });
+    });
+}
+
+void NodeStatus::readResources()
+{
+    if (!m_modules) return;
+    const QStringList names = m_modules->loadedModules();
+    QMap<QString, QVariantMap> stats;
+    for (const QString& n : names) stats.insert(n, m_modules->moduleStats(n));
+    const QVariantList next = NodeStates::resourcesFrom(names, stats);
+    if (next == m_resources) return;
+    m_resources = next;
+    emit resourcesChanged();
+}
+
+bool NodeStatus::act(const QString& busy, const QString& method, const QVariantList& args)
+{
+    if (!loaded("blockchain_module") || !m_chain.value("busy").toString().isEmpty()) return false;
+    LogosAPIClient* client = m_api ? m_api->getClient("blockchain_module") : nullptr;
+    if (!client) return false;
+    setChain("busy", busy);
+    setChain("error", QString());
+    QPointer<NodeStatus> self(this);
+    client->invokeRemoteMethodAsync("blockchain_module", method, args,
+        LogosAPIClient::AsyncResultErrorCallback(
+            [self](QVariant result, const logos::CallError& err) {
+                if (!self) return;
+                // The module's own words when it refused (G8: not ours).
+                QString error;
+                if (!err.ok()) error = err.message.empty() ? tr("The node did not answer.") : QString::fromStdString(err.message);
+                else {
+                    const QVariantMap r = plain(result).toMap();
+                    if (r.contains("success") && !r.value("success").toBool())
+                        error = r.value("error").toString();
+                }
+                self->setChain("busy", QString());
+                self->setChain("error", error);
+                self->readChain();
+            }),
+        Timeout(kCallMs * 2));
+    return true;
+}
+
+bool NodeStatus::setMining(bool on)
+{
+    return act("mining", on ? "pow_start_mining" : "pow_stop_mining", {});
+}
+
+bool NodeStatus::setAutoClaim(bool on)
+{
+    return act("autoClaim", on ? "pow_start_auto_claim" : "pow_stop_auto_claim", {});
+}
+
+bool NodeStatus::claim()
+{
+    return act("claim", "pow_claim", { QString() });
 }
 
 void NodeStatus::readBlockchain()

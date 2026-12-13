@@ -213,6 +213,9 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/SearchSuggestions.qml
         Basecamp/Shell/WelcomeCard.qml
         Basecamp/Shell/NodesCard.qml
+        Basecamp/Shell/MiningCard.qml
+        Basecamp/Shell/EpochCard.qml
+        Basecamp/Shell/ResourcesCard.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml

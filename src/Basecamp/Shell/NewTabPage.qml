@@ -384,8 +384,8 @@ Rectangle {
     readonly property var addableWidgets: {
         const tags = ["important"].concat(Feed.pills(Feed.merge(root.feed.rows, root.hostRows)).map(p => p.id))
         if (tags.indexOf("basecamp") < 0) tags.splice(1, 0, "basecamp")
-        return root.hiddenWidgets.concat(tags.map(t => HomeGrid.kTagPrefix + t)
-                                         .filter(id => root.saved.added.indexOf(id) < 0))
+        return root.hiddenWidgets.concat(HomeGrid.optionalWidgetIds(), tags.map(t => HomeGrid.kTagPrefix + t))
+            .filter(id => root.saved.added.indexOf(id) < 0)
     }
 
     // Rows a widget's content needs at `w` columns (HomeGrid.layoutFor):
@@ -465,6 +465,9 @@ Rectangle {
              : id === "apps" ? qsTr("All apps")
              : id === "activity" ? qsTr("Activity")
              : id === "nodes" ? qsTr("Logos Nodes")
+             : id === "mining" ? qsTr("Mining")
+             : id === "epoch" ? qsTr("Epoch")
+             : id === "resources" ? qsTr("Resources")
              : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id))) : id
     }
     function save(hidden, layouts, added) {
@@ -482,13 +485,13 @@ Rectangle {
     // A tag widget is added and removed; one of the four is hidden and shown.
     function hideWidget(id) {
         root.focusWidget = ""
-        if (HomeGrid.isTagWidget(id))
+        if (HomeGrid.isAddedWidget(id))
             root.save(root.saved.hidden, root.saved.layouts, root.saved.added.filter(a => a !== id))
         else
             root.save(root.saved.hidden.concat([id]), root.saved.layouts)
     }
     function showWidget(id) {
-        if (HomeGrid.isTagWidget(id))
+        if (HomeGrid.isAddedWidget(id))
             root.save(root.saved.hidden, root.saved.layouts, root.saved.added.concat([id]))
         else
             root.save(root.saved.hidden.filter(h => h !== id), root.saved.layouts)
@@ -891,6 +894,9 @@ Rectangle {
                            : card.wid === "apps" ? appsWidget
                            : card.wid === "activity" ? activityWidget
                            : card.wid === "nodes" ? nodesWidget
+                           : card.wid === "mining" ? miningWidget
+                           : card.wid === "epoch" ? epochWidget
+                           : card.wid === "resources" ? resourcesWidget
                            : HomeGrid.isTagWidget(card.wid) ? tagActivityWidget : null
             onLoaded: if (HomeGrid.isTagWidget(card.wid)) item.tag = HomeGrid.tagOf(card.wid)
         }
@@ -1134,7 +1140,9 @@ Rectangle {
     }
     // Logos Nodes (NodesCard): read while the card is on a home in view.
     readonly property var nodeStatus: backend.nodeStatus || null
-    readonly property bool nodesShown: root.looking && !root.fullPage && root.shownWidgets.indexOf("nodes") >= 0
+    // Every widget NodeStatus feeds: Logos Nodes, Mining, Epoch, Resources.
+    readonly property bool nodesShown: root.looking && !root.fullPage
+        && ["nodes", "mining", "epoch", "resources"].some(id => root.shownWidgets.indexOf(id) >= 0)
     onNodesShownChanged: if (root.nodeStatus) root.nodeStatus.active = root.nodesShown
     Component {
         id: nodesWidget
@@ -1151,6 +1159,37 @@ Rectangle {
             onStopRequested: id => root.nodeStatus.stop(id)
             onOpenRequested: app => root.open({ key: app })
             onInstallRequested: (app, url) => root.installApp(app, url)
+        }
+    }
+    Component {
+        id: miningWidget
+        MiningCard {
+            objectName: "newTab.mining"
+            chain: root.nodeStatus ? root.nodeStatus.chain : ({})
+            nodeOnline: {
+                const n = root.nodeStatus ? root.nodeStatus.nodes.find(x => x.id === "blockchain") : null
+                return !!n && n.state === "running"
+            }
+            onMiningRequested: on => root.nodeStatus.setMining(on)
+            onAutoClaimRequested: on => root.nodeStatus.setAutoClaim(on)
+            onClaimRequested: root.nodeStatus.claim()
+            onOpenRequested: root.open({ key: "blockchain_ui" })
+        }
+    }
+    Component {
+        id: epochWidget
+        EpochCard {
+            objectName: "newTab.epoch"
+            time: root.nodeStatus ? root.nodeStatus.chain.time || ({}) : ({})
+            ticking: root.nodesShown
+        }
+    }
+    Component {
+        id: resourcesWidget
+        ResourcesCard {
+            objectName: "newTab.resources"
+            rows: root.nodeStatus ? root.nodeStatus.resources : []
+            nameOf: name => backend.displayNameFor ? backend.displayNameFor(name) || name : name
         }
     }
     // Activity for one tag: Important is the tier of what is important alone;

@@ -104,7 +104,7 @@ TestCase {
         const search = find(page, "newTab.search")
         const row = find(page, "newTab.searchRow")
         verify(row.visible)
-        compare(search.placeholderText, "Search apps and your items")
+        compare(search.placeholderText, "Search Basecamp")
         verify(!search.shortcutItem.visible, "no Ctrl+K chip: Ctrl+T and Ctrl+L are the keys")
         const edit = find(page, "newTab.edit")
         verify(edit.visible)
@@ -113,6 +113,9 @@ TestCase {
         verify(e.x > s.x + search.width)
         verify(Math.abs((e.y + edit.height / 2) - (s.y + search.height / 2)) < 2)
         verify(!find(page, "newTab.editBar").visible)
+        // Squares as tall as the search.
+        compare(edit.height, search.height)
+        compare(edit.width, edit.height)
         // The icons open Basecamp's own apps.
         for (const [name, key] of [["applications", "sys:applications"], ["packages", "sys:packages"],
                                    ["settings", "sys:settings"]]) {
@@ -189,6 +192,8 @@ TestCase {
         compare(find(page, "newTab.search").text, "wa")
         // A click on a row is the row's.
         keyClick(Qt.Key_Down)
+        // Click once the row is laid out (the dropdown sizes on polish).
+        tryVerify(() => find(page, "newTab.suggestion.wallet_ui").height > 0)
         mouseClick(find(page, "newTab.suggestion.wallet_ui"))
         compare(launched.count, 1)
     }
@@ -197,6 +202,8 @@ TestCase {
         const page = makePage(1280)
         type(page, "wa")
         tryVerify(() => page.dropdownShown)
+        // Click once the row is laid out (the dropdown sizes on polish).
+        tryVerify(() => find(page, "newTab.showAll").height > 0)
         mouseClick(find(page, "newTab.showAll"))
         verify(page.showAll)
         verify(!page.dropdownShown)
@@ -324,7 +331,8 @@ TestCase {
         const node = find(page, "newTab.welcome.button.node")
         const chat = find(page, "newTab.welcome.button.chat")
         verify(chat.mapToItem(card, 0, 0).y > node.mapToItem(card, 0, 0).y, "stacked")
-        compare(node.width, card.width)
+        // Full width of its tile (less the tile's padding).
+        compare(node.width, find(page, "newTab.welcome.step.node").width - Theme.spacing.large * 2)
         verify(node.height >= Theme.size.touchTarget, "button " + node.height)
         const close = find(page, "newTab.welcome.close")
         verify(close.width >= Theme.size.touchTarget && close.height >= Theme.size.touchTarget)

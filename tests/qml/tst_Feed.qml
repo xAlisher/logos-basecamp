@@ -149,13 +149,13 @@ TestCase {
         verify(capped.text.indexOf("45 of 260") >= 0)
     }
 
-    function test_filterable_has_search_and_pills() {
+    function test_filterable_has_pills_and_no_search() {
         const rows = [row("o:1", "object", "objects_demo", "transaction", 3),
                       row("n:2", "notification", "notify_demo", "notification", 2),
                       row("b:0", "basecamp", "", "basecamp", 1)]
         const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
                                            { rows: rows, apps: apps, filterable: true })
-        verify(findChild(feed, "feed.search").visible)
+        compare(findChild(feed, "feed.search"), null, "the panel has no search")
         verify(findChild(feed, "feed.pills").visible)
         const list = findChild(feed, "feed.list")
         compare(list.count, 3)
@@ -170,12 +170,33 @@ TestCase {
         list.itemAtIndex(0).forceActiveFocus()
         verify(list.itemAtIndex(0).border.width > 0, "a row given the focus shows it")
         findChild(feed, "feed.pill.all").clicked()
-        feed.query = "station"
-        compare(list.count, 1)
-        feed.query = "nothing here"
-        compare(list.count, 0)
-        verify(findChild(feed, "feed.empty").visible)
-        compare(findChild(feed, "feed.empty").text, "Nothing matches.")
+        compare(list.count, 3)
+    }
+
+    function test_pills_are_one_row_with_more() {
+        const types = ["account", "asset", "transaction", "message", "post", "community", "contact", "news", "x.chat.conversation"]
+        const rows = []
+        types.forEach((t, i) => { for (let k = 0; k <= i; ++k) rows.push(row("o:" + t + k, "object", "objects_demo", t, rows.length + 1)) })
+        const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
+                                           { rows: rows, apps: apps, filterable: true, width: 320 })
+        const bar = findChild(feed, "feed.pills")
+        tryVerify(() => feed.pillsInRow.length > 0)
+        verify(feed.pillsInRow.length < feed.allPills.length, "some go under More")
+        const more = findChild(feed, "feed.pill.more")
+        verify(more.visible)
+        verify(bar.height <= 44, "one row")
+        compare(feed.pillsInRow[0].id, "", "All comes first")
+        // A pill picked under More takes a place in the row.
+        const hidden = feed.allPills.find(p => !feed.pillsInRow.some(q => q.id === p.id))
+        feed.pill = hidden.id
+        tryVerify(() => feed.pillsInRow.some(q => q.id === hidden.id))
+        verify(bar.height <= 44, "still one row")
+        // An app's own type reads capitalised.
+        compare(feed.pillText("x.chat.conversation"), "Conversation")
+        // Wide: all fit, no More.
+        feed.width = 2000
+        tryVerify(() => feed.pillsInRow.length === feed.allPills.length)
+        verify(!more.visible)
     }
 
     // ── Needs you: unread notifications, above the feed ──
@@ -220,6 +241,7 @@ TestCase {
         verify(findChild(feed, "feed.feedLabel").visible)
         // The feed under it holds only its own rows (the pills count them, not what needs you).
         compare(findChild(feed, "feed.list").count, 2)
+        tryVerify(() => findChild(feed, "feed.pill.all") !== null)
         compare(findChild(feed, "feed.pill.all").text, "All  2")
         // Each needs-you row: new, its app's name, ✕ that reads it.
         const top = findChild(feed, "feed.needsYou.0")

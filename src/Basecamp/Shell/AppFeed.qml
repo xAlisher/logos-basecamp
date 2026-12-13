@@ -22,7 +22,7 @@ import "Feed.js" as Feed
 //   total       how many the host had before its cap (200)
 //   apps        backend.launcherApps: each row's app name and icon
 //   newIds      row id -> true: new on this visit (a dot)
-//   filterable  a search field and pills over the feed (the panel, #44)
+//   filterable  one row of filter pills over the feed, the rest under More (the panel, #44)
 //   closable    a close button (the panel)
 //   clearText   a link that asks to clear (Basecamp's events); "" for none
 ColumnLayout {
@@ -52,15 +52,15 @@ ColumnLayout {
     signal clearRequested()
     signal closeRequested()
 
-    // The filters (filterable): a pill ("" all, "basecamp", a type) and text.
+    // The filter (filterable): a pill, "" all, "basecamp" or a type.
     property string pill: ""
-    property string query: ""
     readonly property var pills: Feed.pills(root.rows)
-    readonly property var shownRows: root.filterable
-        ? Feed.filter(root.rows, root.pill, root.query, r => r.source === "basecamp" ? qsTr("Basecamp") : root.sourceOf(r.app).label) : root.rows
+    readonly property var shownRows: root.filterable ? Feed.filter(root.rows, root.pill, "") : root.rows
+    // All, then the pills, each { id, count }; and which of them fit one row.
+    readonly property var allPills: root.filterable ? [{ id: "", count: root.rows.length }].concat(root.pills) : []
+    property var pillsInRow: []
     onPillsChanged: if (root.pill !== "" && !root.pills.some(p => p.id === root.pill)) root.pill = ""
     onPillChanged: root.shown = root.pageSize
-    onQueryChanged: root.shown = root.pageSize
 
     spacing: Theme.spacing.small
 
@@ -85,12 +85,17 @@ ColumnLayout {
         const parts = String(type).split(".")
         return parts[parts.length - 1]
     }
+    function pillLabel(p) {
+        return (p.id ? root.pillText(p.id) : qsTr("All")) + "  " + p.count
+    }
+
     function pillText(id) {
         if (id === "basecamp") return qsTr("Basecamp")
         const names = { account: qsTr("Accounts"), asset: qsTr("Assets"), transaction: qsTr("Transactions"),
                         message: qsTr("Messages"), post: qsTr("Posts"), community: qsTr("Communities"),
                         contact: qsTr("Contacts"), news: qsTr("News"), notification: qsTr("Notifications") }
-        return names[id] || root.typeText(id)
+        const t = names[id] || root.typeText(id)
+        return t.charAt(0).toUpperCase() + t.slice(1)
     }
     function ago(ms) {
         const s = Math.max(0, Math.floor((Date.now() - ms) / 1000))
@@ -219,29 +224,93 @@ ColumnLayout {
                 text: qsTr("Earlier")
             }
 
-            LogosSearchBar {
-                objectName: root.objectName + ".search"
-                visible: root.filterable && root.rows.length > 0
-                width: parent.width
-                height: Math.max(Theme.size.touchTarget, Theme.size.controlLarge)
-                placeholderText: qsTr("Search activity…")
-                onTextChanged: root.query = text
-            }
-
-            // A pill for all, Basecamp's events, and each type apps used, with how many.
-            Flow {
+            // One row: All and the biggest pills that fit, then More with the
+            // rest. A pill picked under More takes the row's last place.
+            Item {
+                id: pillRow
                 objectName: root.objectName + ".pills"
                 visible: root.filterable && root.pills.length > 1
                 width: parent.width
-                spacing: Theme.spacing.small
-                Repeater {
-                    model: root.filterable ? [{ id: "", count: root.rows.length }].concat(root.pills) : []
-                    delegate: FilterPill {
-                        required property var modelData
-                        objectName: root.objectName + ".pill." + (modelData.id || "all")
-                        text: (modelData.id ? root.pillText(modelData.id) : qsTr("All")) + "  " + modelData.count
-                        checked: root.pill === modelData.id
-                        onClicked: root.pill = modelData.id
+                height: visible ? morePill.implicitHeight : 0
+                onWidthChanged: Qt.callLater(pillRow.fit)
+                Component.onCompleted: Qt.callLater(pillRow.fit)
+                Connections {
+                    target: root
+                    function onAllPillsChanged() { Qt.callLater(pillRow.fit) }
+                    function onPillChanged() { Qt.callLater(pillRow.fit) }
+                }
+
+                // Which pills fit one row (allPills order), keeping the picked
+                // one and room for More when some don't.
+            function fit() {
+                const all = root.allPills
+                const avail = pillRow.width, gap = Theme.spacing.small
+                const w = all.map((p, i) => { const it = measureRepeater.itemAt(i); return it ? it.implicitWidth : 0 })
+                const sum = w.reduce((a, b) => a + b, 0) + gap * Math.max(0, all.length - 1)
+                if (avail <= 0 || sum <= avail) { root.pillsInRow = all; return }
+                const sel = all.findIndex(p => p.id === root.pill)
+                let used = morePill.implicitWidth + (sel >= 0 ? w[sel] + gap : 0)
+                const keep = []
+                for (let i = 0; i < all.length; ++i) {
+                    if (i === sel) continue
+                    if (used + w[i] + gap > avail) break
+                    keep.push(i)
+                    used += w[i] + gap
+                }
+                if (sel >= 0) keep.push(sel)
+                keep.sort((a, b) => a - b)
+                root.pillsInRow = keep.map(i => all[i])
+            }
+
+                // Measures every pill, never shown.
+                Row {
+                    id: measure
+                    visible: false
+                    Repeater {
+                        id: measureRepeater
+                        model: root.allPills
+                        delegate: FilterPill {
+                            required property var modelData
+                            text: root.pillLabel(modelData)
+                        }
+                    }
+                }
+
+                Row {
+                    spacing: Theme.spacing.small
+                    Repeater {
+                        model: root.pillsInRow
+                        delegate: FilterPill {
+                            required property var modelData
+                            objectName: root.objectName + ".pill." + (modelData.id || "all")
+                            text: root.pillLabel(modelData)
+                            checked: root.pill === modelData.id
+                            onClicked: root.pill = modelData.id
+                        }
+                    }
+                    FilterPill {
+                        id: morePill
+                        objectName: root.objectName + ".pill.more"
+                        visible: root.pillsInRow.length < root.allPills.length
+                        text: qsTr("More") + "  ▾"
+                        onClicked: moreMenu.popupUnder(morePill)
+                    }
+                }
+
+                LogosMenu {
+                    id: moreMenu
+                    objectName: root.objectName + ".moreMenu"
+                    margins: Theme.spacing.small
+                    Instantiator {
+                        model: root.allPills.filter(p => !root.pillsInRow.some(q => q.id === p.id))
+                        delegate: LogosMenuItem {
+                            required property var modelData
+                            objectName: root.objectName + ".more." + (modelData.id || "all")
+                            text: root.pillLabel(modelData)
+                            onTriggered: root.pill = modelData.id
+                        }
+                        onObjectAdded: (index, object) => moreMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => moreMenu.removeItem(object)
                     }
                 }
             }

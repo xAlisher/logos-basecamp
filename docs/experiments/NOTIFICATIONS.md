@@ -25,6 +25,72 @@ the feed. October had Basecamp post its own notices to the bell (the crash notic
 **Reopen**); here those are feed rows marked as Basecamp's, so "needs you" only ever holds
 what an app said.
 
+## Proposal (2026-12-13): important or activity, and actions
+
+Asked by Alisher on 2026-12-13 after trying Node (demo): "Needs you" was the wrong word (a
+transaction that went through is worth telling, but asks nothing of you), and the dot depended
+on which tab was in front rather than on the event.
+
+**How the platforms do it.** iOS and macOS: the app picks an interruption level (passive,
+active, time-sensitive, critical) and owns its badge. Android: channels with an importance (min
+to high), and the person can lower any channel. Windows: priority and scenario. Linux
+(freedesktop): urgency low, normal, critical; critical stays until closed. Inboxes (GitHub,
+Slack): read is not done. Three things are common to all of them: **the builder declares how
+much it matters and the person can overrule it**; **important and actionable are separate**;
+**the app clears what it posted once it is handled**, not the screen the person happens to be on.
+
+**What is ours.** Apps are not reviewed by a store, so an app's "important" is a request
+(🛡️ G1): the person, the per-app setting and the rate decide. Our important notifications go
+on to the desktop, so a wrong one is loud twice. The events are money and keys (a failed
+transfer, a voucher to claim, a node offline), and there is no server to push from: only a
+running app can tell or clear anything.
+
+**The rules.**
+
+| The app sends | For | Toast + desktop | Dot + badge | Where | Clears |
+|---|---|---|---|---|---|
+| `post` (default) | activity: worth a line in the record | no | no | the feed, by time | nothing to clear |
+| `post` + `important: true` | worth knowing even when you are elsewhere | yes | yes | **pinned on top, tinted** | seen: its tab opened, its row clicked, ✕ |
+| `post` + `important: true` + `action: "Claim"` | you can do something about it | yes | yes | pinned, tinted, with the button | done: ✕, or the app posts again with the same `tag` (resolved) |
+
+- **Seen is not done.** The dot means *new*: opening the app's tab, clicking the row or the
+  toast clears it. A pinned row with an action stays pinned after it is seen, until the person
+  dismisses it or the app resolves it (posts the outcome under the same `tag`: "Claimed 2
+  vouchers", "Back online"). Info without an action is done once seen and moves into the feed.
+- **The action button opens the app** (like a click on the row). The app shows the thing to act
+  on; Basecamp does not run the app's action itself.
+- `level` (info, success, warning, error) is the tone: colour and icon, and warning or error
+  toasts stay until closed. It no longer decides where a notification goes.
+- **The person decides** (Settings › Notifications, per app): **Important and activity**
+  (default), **Activity only** (its important ones arrive as activity: no toast, no dot, not
+  pinned), **Off** (nothing, as today). The app still gets `ok` either way.
+- **Over budget**, an important one is kept as activity rather than dropped: 5 important per app
+  per minute, 30 in all.
+- **Wording.** No "Needs you". Pinned rows sit on top with a tinted background under
+  **Important · N**; an empty top says nothing. Actions read as verbs on a button.
+
+**For builders, in one paragraph.** Post everything worth a line in the record. Add
+`important: true` if the person would want to hear it even while in another app or outside
+Basecamp: a transfer confirmed or failed, a node going offline, a reward ready, a direct message.
+Add `action` only when there is something to do, and say it in one verb ("Claim", "Retry",
+"Reply"). Give anything that can change a `tag`, and post the outcome under the same tag when it
+is handled. Never important: progress (epoch started, block proposed, syncing), anything the
+person just did in your app in front of them, reminders to come back (ADR-047).
+
+| Example | important | action | tag | resolved by |
+|---|---|---|---|---|
+| Transfer confirmed | yes | — | `tx-<id>` | (done when seen) |
+| Transfer failed | yes | Retry | `tx-<id>` | the retry confirming, same tag |
+| Leader reward to claim | yes | Claim | `vouchers` | "Claimed N", same tag |
+| Node offline | yes (warning) | Open | `node-state` | "Back online", same tag |
+| Node back online | yes | — | `node-state` | — |
+| New direct message | yes | Reply | `chat-<peer>` | reading it in the app |
+| Epoch started, block proposed | no | — | — | — |
+
+Settled forward, not silently: the contract below gains `important` and `action`; until now
+every post was important, and after this an app that sends neither is activity. Every demo and
+test app here moves with it (🛡️ G7: both sides together).
+
 ## Contract: `basecamp.notifications.post` (🛡️ G7)
 
 A new `basecamp.*` intent between independently shipped apps and Basecamp. Settle it before

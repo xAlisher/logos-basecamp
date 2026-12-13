@@ -15,6 +15,9 @@ Item {
     readonly property int sidebarSettings:   ShellSection.Settings
     readonly property int sidebarPackages:   ShellSection.PackageManager
 
+    // Settings at Repositories (home's Manage repositories, via MainContainer).
+    function showRepositories() { settingsView.showRepositories() }
+
     Connections {
         target: backend
         function onRepositoryOperationCompleted(operation, url, success, error) {

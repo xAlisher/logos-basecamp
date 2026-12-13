@@ -46,14 +46,9 @@ Rectangle {
 
     color: Theme.palette.background
 
-    // The edge against the page it covers.
-    Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: Theme.size.borderWidth
-        color: Theme.palette.border
-    }
+    // A border all round (a lone left edge ran into the tab bar's line).
+    border.width: Theme.size.borderWidth
+    border.color: Theme.palette.border
 
     AppFeed {
         objectName: "activityPanel.feed"

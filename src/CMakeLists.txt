@@ -231,6 +231,7 @@ qt_add_qml_module(basecamp_icons_qml
         Basecamp/Icons/tent.png
         Basecamp/Icons/workspace.svg
         Basecamp/Icons/close.svg
+        Basecamp/Icons/search.svg
         Basecamp/Icons/layout.svg
         Basecamp/Icons/to-tab.svg
         Basecamp/Icons/activity.svg

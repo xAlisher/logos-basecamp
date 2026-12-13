@@ -77,12 +77,13 @@ Rectangle {
         implicitWidth: search.height
         implicitHeight: search.height
         radius: Theme.spacing.radiusMedium
-        color: bbIcon.isActive || bb.lit ? Theme.palette.backgroundMuted : Theme.palette.backgroundButton
+        // Raised at rest, sinks on hover (the other way round read as disabled).
+        color: bbIcon.isActive || bb.lit ? Theme.palette.backgroundButton : Theme.palette.backgroundMuted
         LogosIconButton {
             id: bbIcon
             anchors.fill: parent
             flat: true
-            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textTertiary
+            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textSecondary
             Accessible.name: bb.label
             onClicked: bb.clicked()
         }
@@ -362,7 +363,24 @@ Rectangle {
         typeof homeStore !== "undefined" && homeStore ? homeStore.layout : ""))
     readonly property var hiddenWidgets: saved.hidden
     readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns,
-        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0))
+        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0), root.fitRows)
+
+    // Rows a widget's content needs at `w` columns (HomeGrid.layoutFor):
+    // Recent apps one line of tiles, All apps every app; 0 for the others.
+    function fitRows(id, w) {
+        if (id !== "recent" && id !== "apps") return 0
+        const inner = w * root.pitchX - root.gap - root.cardPadding(id) * 2
+        const perLine = Math.max(1, Math.floor(inner / root.pitch))
+        const lines = id === "recent" ? 1 : Math.max(1, Math.ceil(root.shownApps.length / perLine))
+        const content = labelMeasure.implicitHeight + root.labelGap(id)
+            + lines * root.tileHeight(id) + root.cardPadding(id) * 2
+        return Math.max(1, Math.ceil((content + root.gap) / root.pitchY))
+    }
+    // Recent apps sits in one row: a tighter card and tiles.
+    function cardPadding(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.medium }
+    function tileHeight(id) { return id === "recent" ? root.tileSize + 20 : root.tileSize + 48 }
+    function labelGap(id) { return id === "recent" ? 0 : Theme.spacing.tiny }
+    SectionLabel { id: labelMeasure; visible: false; text: "Ag" }
     readonly property var notificationCenter: backend.notifications || null
     readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
 
@@ -455,7 +473,8 @@ Rectangle {
         for (const e of root.activity) {
             if (e.kind === "installed" && byName[e.app] && !seen[e.app]) { out.push(appTile(byName[e.app])); seen[e.app] = true }
         }
-        return out.slice(0, 6).concat(systemApps)
+        // As many as fill a line; the widget shows what fits.
+        return out.slice(0, 24).concat(systemApps)
     }
 
     // A press outside the search and its dropdown closes the dropdown and
@@ -499,6 +518,8 @@ Rectangle {
                 focus: !root.searchInBar
                 Layout.fillWidth: true
                 placeholderText: qsTr("Search Basecamp")
+                // The phone bar's magnifier, on desktop too.
+                iconSource: BasecampIcons.search
                 onSubmitted: {
                     if (root.dropdownShown) d.enterCurrent()
                     else root.openFirst()
@@ -738,7 +759,7 @@ Rectangle {
         required property var block
         readonly property string wid: block.id
         readonly property bool held: dragging.id === wid
-        readonly property var limits: HomeGrid.sizeLimits(block, root.columns, gridArea.columnWidth, root.gap)
+        readonly property var limits: HomeGrid.sizeLimits(block, root.columns, gridArea.columnWidth, root.gap, root.fitRows)
 
         objectName: "newTab.widget." + wid
         x: held ? dragging.startX + (dragging.mode === "move" ? mover.activeTranslation.x : 0)
@@ -749,7 +770,7 @@ Rectangle {
                ? Math.max(gridArea.columnWidth, dragging.startW + sizer.activeTranslation.x)
                : block.w * root.pitchX - root.gap
         height: held && dragging.mode === "resize"
-                ? Math.max(HomeGrid.kMinRows * root.pitchY - root.gap, dragging.startH + sizer.activeTranslation.y)
+                ? Math.max(card.limits.minH * root.pitchY - root.gap, dragging.startH + sizer.activeTranslation.y)
                 : block.h * root.pitchY - root.gap
         z: held ? 2 : activeFocus ? 1 : 0
         Behavior on x { enabled: !card.held; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -787,7 +808,7 @@ Rectangle {
 
         Loader {
             anchors.fill: parent
-            anchors.margins: Theme.spacing.medium
+            anchors.margins: root.cardPadding(card.wid)
             enabled: !root.editing
             clip: true
             sourceComponent: card.wid === "welcome" ? welcomeWidget
@@ -945,20 +966,23 @@ Rectangle {
     Component {
         id: recentWidget
         Column {
-            spacing: Theme.spacing.tiny
+            spacing: root.labelGap("recent")
             SectionLabel {
                 objectName: "newTab.recentLabel"
                 text: qsTr("Recent apps")
             }
-            Flow {
+            // One line: as many as fit across.
+            Row {
+                id: recentRow
                 objectName: "newTab.recent"
                 width: parent.width
                 Repeater {
-                    model: root.recentApps
+                    model: root.recentApps.slice(0, Math.max(1, Math.floor(recentRow.width / root.pitch)))
                     delegate: Tile {
                         required property var modelData
                         objectName: "newTab.recent." + modelData.key
                         app: modelData
+                        compact: true
                     }
                 }
             }
@@ -968,9 +992,21 @@ Rectangle {
         id: appsWidget
         ColumnLayout {
             spacing: Theme.spacing.tiny
-            SectionLabel {
-                objectName: "newTab.appsLabel"
-                text: qsTr("All apps")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacing.medium
+                SectionLabel {
+                    objectName: "newTab.appsLabel"
+                    text: qsTr("All apps")
+                }
+                LogosLink {
+                    objectName: "newTab.manageRepositories"
+                    text: qsTr("Manage repositories")
+                    underline: false
+                    font.pixelSize: Theme.typography.secondaryText
+                    onActivated: root.openSystemApp("sys:repositories")
+                }
+                Item { Layout.fillWidth: true }
             }
             LogosText {
                 visible: root.apps.length === 0
@@ -980,27 +1016,22 @@ Rectangle {
                 font.pixelSize: Theme.typography.secondaryText
                 wrapMode: Text.Wrap
             }
-            Flickable {
+            // Every app: the card is as tall as they need (fitRows).
+            Flow {
+                id: allApps
+                objectName: "newTab.grid"
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentHeight: allApps.height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Flow {
-                    id: allApps
-                    objectName: "newTab.grid"
-                    width: parent.width
-                    Repeater {
-                        model: root.shownApps
-                        delegate: Tile {
-                            required property var modelData
-                            objectName: "newTab.app." + modelData.key
-                            app: modelData
-                        }
+                Repeater {
+                    model: root.shownApps
+                    delegate: Tile {
+                        required property var modelData
+                        objectName: "newTab.app." + modelData.key
+                        app: modelData
                     }
                 }
             }
+            // The card's spare height (its rows round up) goes under the apps.
+            Item { Layout.fillHeight: true }
         }
     }
     Component {
@@ -1032,11 +1063,13 @@ Rectangle {
         id: tile
 
         required property var app
+        // Recent apps' one-row strip: no room above the icon.
+        property bool compact: false
         readonly property string artwork: app.artwork || ""
         readonly property bool loading: (backend.loadingModules || []).indexOf(app.key) >= 0
 
         width: root.pitch
-        height: root.tileSize + 48
+        height: root.tileHeight(compact ? "recent" : "")
         hoverEnabled: true
         Accessible.name: tile.app.label
         onClicked: root.open(tile.app)
@@ -1055,7 +1088,7 @@ Rectangle {
             width: root.tileSize
             height: root.tileSize
             anchors.horizontalCenter: parent.horizontalCenter
-            y: tile.hovered ? 8 : 12
+            y: tile.compact ? 0 : tile.hovered ? 8 : 12
             Behavior on y { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
             // The shell's own apps: their glyph on a plate.
@@ -1098,7 +1131,7 @@ Rectangle {
 
         LogosText {
             anchors.top: art.bottom
-            anchors.topMargin: Theme.spacing.small
+            anchors.topMargin: tile.compact ? Theme.spacing.tiny : Theme.spacing.small
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width - 8
             horizontalAlignment: Text.AlignHCenter

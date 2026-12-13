@@ -53,9 +53,10 @@ ColumnLayout {
     property string pill: ""
     readonly property var pills: Feed.pills(root.rows)
     readonly property var shownRows: root.filterable ? Feed.filter(root.rows, root.pill, "") : root.rows
-    // All, then the pills, each { id, count }; and which of them fit one row.
+    // All, then the pills, each { id, count }.
     readonly property var allPills: root.filterable ? [{ id: "", count: root.rows.length }].concat(root.pills) : []
-    property var pillsInRow: []
+    // What the feed sits on: the pill row fades into it at an edge with more.
+    property color backdrop: Theme.palette.background
     onPillsChanged: if (root.pill !== "" && !root.pills.some(p => p.id === root.pill)) root.pill = ""
     onPillChanged: root.shown = root.pageSize
 
@@ -118,6 +119,8 @@ ColumnLayout {
             objectName: root.objectName + ".close"
             visible: root.closable
             iconSource: LogosIcons.close
+            // Brightens on hover, as the tabs' ✕ does.
+            iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
             flat: true
             Accessible.name: qsTr("Close %1").arg(root.title)
             onClicked: root.closeRequested()
@@ -220,94 +223,55 @@ ColumnLayout {
                 }
             }
 
-            // One row: All and the biggest pills that fit, then More with the
-            // rest. A pill picked under More takes the row's last place.
-            Item {
+            // One row of every pill, dragged (or wheeled) sideways; an edge
+            // with more beyond it fades into the backdrop. The picked pill
+            // scrolls into view.
+            ListView {
                 id: pillRow
                 objectName: root.objectName + ".pills"
                 visible: root.filterable && root.pills.length > 1
                 width: parent.width
-                height: visible ? morePill.implicitHeight : 0
-                onWidthChanged: Qt.callLater(pillRow.fit)
-                Component.onCompleted: Qt.callLater(pillRow.fit)
-                Connections {
-                    target: root
-                    function onAllPillsChanged() { Qt.callLater(pillRow.fit) }
-                    function onPillChanged() { Qt.callLater(pillRow.fit) }
-                }
-
-                // Which pills fit one row (allPills order), keeping the picked
-                // one and room for More when some don't.
-            function fit() {
-                const all = root.allPills
-                const avail = pillRow.width, gap = Theme.spacing.small
-                const w = all.map((p, i) => { const it = measureRepeater.itemAt(i); return it ? it.implicitWidth : 0 })
-                const sum = w.reduce((a, b) => a + b, 0) + gap * Math.max(0, all.length - 1)
-                if (avail <= 0 || sum <= avail) { root.pillsInRow = all; return }
-                const sel = all.findIndex(p => p.id === root.pill)
-                let used = morePill.implicitWidth + (sel >= 0 ? w[sel] + gap : 0)
-                const keep = []
-                for (let i = 0; i < all.length; ++i) {
-                    if (i === sel) continue
-                    if (used + w[i] + gap > avail) break
-                    keep.push(i)
-                    used += w[i] + gap
-                }
-                if (sel >= 0) keep.push(sel)
-                keep.sort((a, b) => a - b)
-                root.pillsInRow = keep.map(i => all[i])
-            }
-
-                // Measures every pill, never shown.
-                Row {
-                    id: measure
-                    visible: false
-                    Repeater {
-                        id: measureRepeater
-                        model: root.allPills
-                        delegate: FilterPill {
-                            required property var modelData
-                            text: root.pillLabel(modelData)
-                        }
+                height: visible ? contentItem.childrenRect.height : 0
+                orientation: ListView.Horizontal
+                spacing: Theme.spacing.small
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.allPills
+                delegate: FilterPill {
+                    required property var modelData
+                    required property int index
+                    objectName: root.objectName + ".pill." + (modelData.id || "all")
+                    text: root.pillLabel(modelData)
+                    checked: root.pill === modelData.id
+                    onClicked: {
+                        root.pill = modelData.id
+                        pillRow.positionViewAtIndex(index, ListView.Contain)
                     }
                 }
 
-                Row {
-                    spacing: Theme.spacing.small
-                    Repeater {
-                        model: root.pillsInRow
-                        delegate: FilterPill {
-                            required property var modelData
-                            objectName: root.objectName + ".pill." + (modelData.id || "all")
-                            text: root.pillLabel(modelData)
-                            checked: root.pill === modelData.id
-                            onClicked: root.pill = modelData.id
-                        }
-                    }
-                    FilterPill {
-                        id: morePill
-                        objectName: root.objectName + ".pill.more"
-                        visible: root.pillsInRow.length < root.allPills.length
-                        text: qsTr("More") + "  ▾"
-                        onClicked: moreMenu.popupUnder(morePill)
+                component Fade: Rectangle {
+                    required property bool leftEdge
+                    width: Theme.spacing.xxlarge
+                    height: pillRow.height
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: leftEdge ? root.backdrop : "transparent" }
+                        GradientStop { position: 1; color: leftEdge ? "transparent" : root.backdrop }
                     }
                 }
-
-                LogosMenu {
-                    id: moreMenu
-                    objectName: root.objectName + ".moreMenu"
-                    margins: Theme.spacing.small
-                    Instantiator {
-                        model: root.allPills.filter(p => !root.pillsInRow.some(q => q.id === p.id))
-                        delegate: LogosMenuItem {
-                            required property var modelData
-                            objectName: root.objectName + ".more." + (modelData.id || "all")
-                            text: root.pillLabel(modelData)
-                            onTriggered: root.pill = modelData.id
-                        }
-                        onObjectAdded: (index, object) => moreMenu.insertItem(index, object)
-                        onObjectRemoved: (index, object) => moreMenu.removeItem(object)
-                    }
+                Fade {
+                    objectName: root.objectName + ".pills.fadeRight"
+                    leftEdge: false
+                    parent: pillRow
+                    anchors.right: parent.right
+                    visible: !pillRow.atXEnd
+                }
+                Fade {
+                    objectName: root.objectName + ".pills.fadeLeft"
+                    leftEdge: true
+                    parent: pillRow
+                    anchors.left: parent.left
+                    visible: !pillRow.atXBeginning
                 }
             }
 

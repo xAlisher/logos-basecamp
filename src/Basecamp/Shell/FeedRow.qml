@@ -174,6 +174,8 @@ Rectangle {
                 Layout.topMargin: -(implicitHeight - iconSize) / 2
                 Layout.bottomMargin: -(implicitHeight - iconSize) / 2 + Theme.spacing.tiny
                 iconSource: LogosIcons.close
+                // Brightens on hover, as the tabs' ✕ does.
+                iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
                 flat: true
                 Accessible.name: root.dismissText
                 onClicked: root.dismissed()

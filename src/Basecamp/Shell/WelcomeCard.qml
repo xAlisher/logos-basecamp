@@ -54,6 +54,8 @@ ColumnLayout {
             Layout.topMargin: -Theme.spacing.small
             Layout.rightMargin: -Theme.spacing.small
             iconSource: LogosIcons.close
+            // Brightens on hover, as the tabs' ✕ does.
+            iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
             flat: true
             Accessible.name: qsTr("Hide Welcome")
             onClicked: root.dismissed()

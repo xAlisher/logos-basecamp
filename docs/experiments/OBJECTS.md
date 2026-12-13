@@ -129,7 +129,7 @@ write, `backend.markObjectsSeen(ids)`. No new intent, nothing apps can call.
 |---|---|
 | Feed model (`app/HomeFeed`, both stores, newest first, 200 cap with total) | ported, `home_feed_test` (ordering, cap, retract, rate caps, provenance, read notifications come down, switch off, seen, no progress) |
 | Home Activity card (two tiers), Show more, "Showing N of M", new dots kept per visit | ported, `tst_Feed`, `tst_HomeGrid` (incl. the version 1 layout migration) |
-| Activity sidebar in feed mode (#44): search, pills, feed | search dropped (12-13), pills in one row with More; ported into the Activity panel under Important, with Basecamp's events merged in and marked |
+| Activity sidebar in feed mode (#44): search, pills, feed | search dropped (12-13), pills in one row that scrolls sideways, fading at the edge with more (no More menu, 12-13); ported into the Activity panel under Important, with Basecamp's events merged in and marked |
 | Notifications in the feed (#31) | ported, tiered: important on top until seen or done, the rest in the feed, a read of the host's list (not a copy into the store): not in typed search |
 | "N new since 14:48" header | **not ported**: the dots say it per row; a header needs a "last looked" time kept per profile |
 | Typed cards per type (transaction amount, status chip, View / Join / Reply buttons) | **not ported**: one row for every type; actions need the host hook below |

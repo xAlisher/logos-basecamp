@@ -83,7 +83,8 @@ Rectangle {
             id: bbIcon
             anchors.fill: parent
             flat: true
-            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textSecondary
+            // At rest the ✕'s grey; white on hover.
+            iconColor: isActive || bb.lit ? Theme.palette.text : Theme.palette.textTertiary
             Accessible.name: bb.label
             onClicked: bb.clicked()
         }
@@ -370,7 +371,7 @@ Rectangle {
     function fitRows(id, w) {
         if (id !== "recent" && id !== "apps") return 0
         const inner = w * root.pitchX - root.gap - root.cardPadding(id) * 2
-        const perLine = Math.max(1, Math.floor(inner / root.pitch))
+        const perLine = root.perLine(inner)
         const lines = id === "recent" ? 1 : Math.max(1, Math.ceil(root.shownApps.length / perLine))
         const content = labelMeasure.implicitHeight + root.labelGap(id)
             + lines * root.tileHeight(id) + root.cardPadding(id) * 2
@@ -378,8 +379,13 @@ Rectangle {
     }
     // Recent apps sits in one row: a tighter card and tiles.
     function cardPadding(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.medium }
-    function tileHeight(id) { return id === "recent" ? root.tileSize + 20 : root.tileSize + 48 }
-    function labelGap(id) { return id === "recent" ? 0 : Theme.spacing.tiny }
+    function tileHeight(id) { return id === "recent" ? root.recentIconSize + 20 : root.tileSize + 48 }
+    function labelGap(id) { return id === "recent" ? Theme.spacing.small : Theme.spacing.tiny }
+    // Tiles across `inner` px: as many as fit at minPitch, spread to fill it.
+    readonly property int minPitch: 108
+    function perLine(inner) { return Math.max(1, Math.floor(inner / root.minPitch)) }
+    // Recent apps' icons: a little smaller, so its title has room in one row.
+    readonly property int recentIconSize: 56
     SectionLabel { id: labelMeasure; visible: false; text: "Ag" }
     readonly property var notificationCenter: backend.notifications || null
     readonly property var notificationItems: notificationCenter ? notificationCenter.items : []
@@ -475,6 +481,16 @@ Rectangle {
         }
         // As many as fill a line; the widget shows what fits.
         return out.slice(0, 24).concat(systemApps)
+    }
+
+    // Home's scroll bar, on the window's right edge beside the scrolling area.
+    ScrollBar {
+        id: pageBar
+        objectName: "newTab.scrollBar"
+        anchors.right: parent.right
+        y: mainColumn.y + scroller.y
+        height: scroller.height
+        policy: ScrollBar.AsNeeded
     }
 
     // A press outside the search and its dropdown closes the dropdown and
@@ -598,7 +614,8 @@ Rectangle {
             contentHeight: body.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Its bar is on the window's edge (pageBar), not the column's.
+            ScrollBar.vertical: pageBar
 
         Column {
             id: body
@@ -977,12 +994,13 @@ Rectangle {
                 objectName: "newTab.recent"
                 width: parent.width
                 Repeater {
-                    model: root.recentApps.slice(0, Math.max(1, Math.floor(recentRow.width / root.pitch)))
+                    model: root.recentApps.slice(0, root.perLine(recentRow.width))
                     delegate: Tile {
                         required property var modelData
                         objectName: "newTab.recent." + modelData.key
                         app: modelData
                         compact: true
+                        width: recentRow.width / root.perLine(recentRow.width)
                     }
                 }
             }
@@ -999,6 +1017,7 @@ Rectangle {
                     objectName: "newTab.appsLabel"
                     text: qsTr("All apps")
                 }
+                Item { Layout.fillWidth: true }
                 LogosLink {
                     objectName: "newTab.manageRepositories"
                     text: qsTr("Manage repositories")
@@ -1006,7 +1025,6 @@ Rectangle {
                     font.pixelSize: Theme.typography.secondaryText
                     onActivated: root.openSystemApp("sys:repositories")
                 }
-                Item { Layout.fillWidth: true }
             }
             LogosText {
                 visible: root.apps.length === 0
@@ -1027,6 +1045,7 @@ Rectangle {
                         required property var modelData
                         objectName: "newTab.app." + modelData.key
                         app: modelData
+                        width: allApps.width / root.perLine(allApps.width)
                     }
                 }
             }
@@ -1083,10 +1102,11 @@ Rectangle {
             Behavior on opacity { NumberAnimation { duration: 120 } }
         }
 
+        readonly property int iconSize: compact ? root.recentIconSize : root.tileSize
         Item {
             id: art
-            width: root.tileSize
-            height: root.tileSize
+            width: tile.iconSize
+            height: tile.iconSize
             anchors.horizontalCenter: parent.horizontalCenter
             y: tile.compact ? 0 : tile.hovered ? 8 : 12
             Behavior on y { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -1117,7 +1137,7 @@ Rectangle {
                 fallbackColor: Theme.palette.surfaceRaised
                 insetArtwork: !tile.app.fullBleed
                 interactive: false
-                tileSize: root.tileSize
+                tileSize: tile.iconSize
             }
 
             BusyIndicator {
@@ -1133,7 +1153,7 @@ Rectangle {
             anchors.top: art.bottom
             anchors.topMargin: tile.compact ? Theme.spacing.tiny : Theme.spacing.small
             anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width - 8
+            width: parent.width - 2
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             text: tile.app.label

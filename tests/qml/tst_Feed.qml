@@ -278,7 +278,8 @@ TestCase {
         // Done: the host moves them down; the top says nothing.
         feed.important = []
         verify(!findChild(feed, "feed.important").visible)
-        verify(!findChild(feed, "feed.feedLabel").visible)
+        // The feed keeps its heading: Earlier, and Clear.
+        verify(findChild(feed, "feed.feedLabel").visible)
     }
 
     function test_empty_states_say_what_comes() {
@@ -303,6 +304,12 @@ TestCase {
                                            { apps: apps, rows: [row("o:1", "object", "objects_demo", "transaction", 1)] })
         tryVerify(() => findChild(card, "feed.important") !== null)
         verify(!findChild(card, "feed.important").visible)
-        verify(!findChild(card, "feed.feedLabel").visible)
+        // Earlier with Clear, which asks the host to clear the feed.
+        verify(findChild(card, "feed.feedLabel").visible)
+        let cleared = 0
+        card.clearRequested.connect(() => ++cleared)
+        findChild(card, "feed.clear").activated("")
+        compare(cleared, 1)
+        compare(findChild(card, "feed.important.all").text, "Clear")
     }
 }

@@ -980,8 +980,7 @@ Rectangle {
             total: root.feed.total + root.hostRows.length
             apps: root.apps
             newIds: root.feedNew
-            clearText: root.hostRows.length > 0 ? qsTr("Clear Basecamp events") : ""
-            onClearRequested: activityLog.clear()
+            onClearRequested: { backend.clearFeed(); activityLog.clear() }
             onActivated: row => root.openFeedRow(row)
             onDone: row => root.notificationCenter.done(row.ref)
             onAllDone: root.notificationCenter.doneAll()

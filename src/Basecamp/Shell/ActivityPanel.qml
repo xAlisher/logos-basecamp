@@ -14,7 +14,7 @@ import "Feed.js" as Feed
 // and what apps published, the notifications already read, and Basecamp's own
 // events (activityLog), newest first. Basecamp's rows carry Basecamp's mark and
 // name; an app's row its own tile and name (FeedRow), so neither passes as the
-// other. Looking at the panel never reads a notification: only ✕, Dismiss all,
+// other. Looking at the panel never reads a notification: only ✕, Clear,
 // a click, or the app's own tab do.
 // Context: `backend`, `activityLog`.
 Rectangle {
@@ -67,8 +67,7 @@ Rectangle {
         newIds: root.newIds
         filterable: true
         closable: true
-        clearText: root.hostRows.length > 0 ? qsTr("Clear Basecamp events") : ""
-        onClearRequested: activityLog.clear()
+        onClearRequested: { backend.clearFeed(); activityLog.clear() }
         onCloseRequested: root.closeRequested()
         onActivated: row => {
             // Close first: opening the sender moves the window's focus.

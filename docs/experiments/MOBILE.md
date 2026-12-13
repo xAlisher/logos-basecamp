@@ -63,7 +63,7 @@ are gone there, so they are not ported.
 - **Notifications, merged into Activity (2026-12-11).** Apps post through
   `basecamp.notifications.post`. There is no bell: the Activity button (tab bar; the phone bar,
   where the bell was) has a badge counting the important notifications not seen yet, and its panel
-  pins the important ones on top as **Important** (tinted, with the app's action; ✕ or Dismiss all
+  pins the important ones on top as **Important** (with the app's action; ✕ or Clear
   is done and they move down into the feed), over the feed of what apps published, activity,
   notifications seen or done and Basecamp's own events. Toasts and desktop notifications only for
   important ones, a dot on an app's tab, Settings › Notifications with All, Activity only or Off

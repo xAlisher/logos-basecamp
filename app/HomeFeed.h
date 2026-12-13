@@ -45,10 +45,13 @@ QVariantMap rowForNotification(const QVariantMap& notification);
 // `objects` (ObjectStore::list order or any) and the `notifications`
 // (NotificationCenter::items; pinned ones are skipped) as rows, newest `time` first, ties by id, at
 // most `max` (1..kMaxRows). `appOf` maps a publisher to the app the person
-// knows (identity when empty). Returns { rows, total }: `total` counts every
-// row before the cap.
+// knows (identity when empty). `clearedAt` (ms; 0 for never): the person
+// cleared the feed then, so rows at or before it are left out (nothing is
+// deleted: objects stay in search). Returns { rows, total }: `total` counts
+// every row before the cap.
 QVariantMap build(const QVariantList& objects, const QVariantList& notifications,
                   int max = kMaxRows,
-                  const std::function<QString(const QString&)>& appOf = {});
+                  const std::function<QString(const QString&)>& appOf = {},
+                  qint64 clearedAt = 0);
 
 } // namespace HomeFeed

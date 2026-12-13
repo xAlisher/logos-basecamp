@@ -202,9 +202,13 @@ public:
     // first, at most `max` (≤ 200): { rows, total }. Read again on
     // objectsRevision and on the notifications' itemsChanged.
     Q_INVOKABLE QVariantMap homeFeed(int max = 200) const;
+    // Activity's Clear on the feed: what is in it now leaves it (from now on,
+    // remembered); new rows show. Nothing is deleted (objects stay in search).
+    Q_INVOKABLE void clearFeed();
     // A view showed these objects (ids from the store, a feed row's `ref`).
     Q_INVOKABLE void markObjectsSeen(const QStringList& ids);
     int objectsRevision() const { return m_objectsRevision; }
+    qint64 feedClearedAt() const;
     QVariantList recentlyClosedApps() const;
     QString      currentVisibleApp() const;
     QStringList  loadingModules() const;

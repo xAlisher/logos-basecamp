@@ -1,4 +1,5 @@
 #include "MainUIBackend.h"
+#include <QSettings>
 #include "logos_api_client.h"
 
 #include <QDebug>
@@ -1826,7 +1827,20 @@ QVariantMap MainUIBackend::homeFeed(int max) const
     if (!m_objects || !m_notifications)
         return { { QStringLiteral("rows"), QVariantList() }, { QStringLiteral("total"), 0 } };
     return HomeFeed::build(m_objects->list(), m_notifications->items(), max,
-                           [this](const QString& app) { return appOrSelf(app); });
+                           [this](const QString& app) { return appOrSelf(app); },
+                           feedClearedAt());
+}
+
+qint64 MainUIBackend::feedClearedAt() const
+{
+    return QSettings().value(QStringLiteral("Activity/clearedAt"), 0).toLongLong();
+}
+
+void MainUIBackend::clearFeed()
+{
+    QSettings().setValue(QStringLiteral("Activity/clearedAt"), QDateTime::currentMSecsSinceEpoch());
+    ++m_objectsRevision;
+    emit objectsRevisionChanged();
 }
 
 void MainUIBackend::markObjectsSeen(const QStringList& ids)

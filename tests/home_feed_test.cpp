@@ -284,6 +284,25 @@ private slots:
         QCOMPARE(rowsOf(feed(store, center)).size(), 2);
     }
 
+    // Clear: what is in the feed now leaves it (objects and notifications at
+    // or before the moment), what comes after shows; nothing is deleted.
+    void clearedRowsLeaveAndNewOnesShow()
+    {
+        ObjectStore store;
+        NotificationCenter center;
+        clocks(store, center);
+        QCOMPARE(store.publish(kWallet, batch({ obj(QStringLiteral("a"), m_now - 10) })), QString());
+        QVERIFY(!center.post(kRadio, { { QStringLiteral("title"), QStringLiteral("Epoch 3") } }).isEmpty());
+        const qint64 clearedAt = m_now;
+        QCOMPARE(rowsOf(HomeFeed::build(store.list(), center.items(), HomeFeed::kMaxRows, {}, clearedAt)).size(), 0);
+        m_now += 1000;
+        QCOMPARE(store.publish(kWallet, batch({ obj(QStringLiteral("b"), m_now) })), QString());
+        const QVariantList after = rowsOf(HomeFeed::build(store.list(), center.items(), HomeFeed::kMaxRows, {}, clearedAt));
+        QCOMPARE(after.size(), 1);
+        QCOMPARE(after.first().toMap().value(QStringLiteral("time")).toLongLong(), m_now);
+        QCOMPARE(store.list().size(), 2);   // still there, for search
+    }
+
     void switchedOffAppLeavesTheFeed()
     {
         ObjectStore store;

@@ -97,6 +97,8 @@ class MainUIBackend : public QObject {
     // What apps posted (basecamp.notifications.post), for any shell to show:
     // a NotificationCenter. Basecamp's own events are the shell's Activity.
     Q_PROPERTY(QObject* notifications READ notifications CONSTANT)
+    // Home's Logos Nodes widget: the three nodes' state (NodeStatus).
+    Q_PROPERTY(QObject* nodeStatus READ nodeStatus CONSTANT)
     // Apps whose manifest declares basecamp.notifications.post, for Settings:
     // [{ name, displayName, icon, enabled }].
     Q_PROPERTY(QVariantList notificationApps READ notificationApps NOTIFY notificationAppsChanged)
@@ -190,6 +192,7 @@ public:
     // Delegations to UIPluginManager.
     QVariantList launcherApps() const;
     QObject* notifications() const;
+    QObject* nodeStatus() const;
     QVariantList notificationApps() const;
     Q_INVOKABLE void setNotificationsMode(const QString& app, const QString& mode);
     // Home's typed search (docs/experiments/OBJECTS.md): the objects apps
@@ -684,6 +687,7 @@ private:
 
     // LogosAPI — shared with all three managers.
     LogosAPI* m_logosAPI;
+    class NodeStatus* m_nodeStatus = nullptr;
     ICoreRuntime* m_core; // not owned; owned by main()
     bool m_ownsLogosAPI;
 

@@ -31,7 +31,8 @@ var kWidgets = [
     { id: "welcome",  w: 4, h: 2, top: true },
     { id: "recent",   w: 2, h: 1 },
     { id: "activity", w: 1, h: 4, lead: true },
-    { id: "apps",     w: 2, h: 3 }
+    { id: "apps",     w: 2, h: 3 },
+    { id: "nodes",    w: 1, h: 2 }
 ]
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
 function isWidget(id) { return widgetIds().indexOf(id) >= 0 || isTagWidget(id) }
@@ -43,11 +44,14 @@ var kTagPrefix = "activity:"
 function isTagWidget(id) { return /^activity:[A-Za-z0-9_.-]{1,64}$/.test(str(id)) }
 function tagOf(id) { return isTagWidget(id) ? id.slice(kTagPrefix.length) : "" }
 function isActivityWidget(id) { return id === "activity" || isTagWidget(id) }
+// A card a third of the grid wide at most: Activity's and Logos Nodes' rows
+// stretch too far to read wider.
+function isNarrowWidget(id) { return isActivityWidget(id) || id === "nodes" }
 
 // The widest a card may be at `columns`: an Activity card a third of the
 // grid (wider, its rows stretch too far to read), at least one column.
 function maxWidth(id, columns) {
-    return isActivityWidget(id) ? Math.max(1, Math.floor(columns / 3)) : columns
+    return isNarrowWidget(id) ? Math.max(1, Math.floor(columns / 3)) : columns
 }
 
 var kRowHeight = 140

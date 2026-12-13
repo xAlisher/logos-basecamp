@@ -353,7 +353,10 @@ Rectangle {
             }
         }
     }
-    Component.onCompleted: search.textInput.cursorDelegate = calmCursor
+    Component.onCompleted: {
+        search.textInput.cursorDelegate = calmCursor
+        if (root.nodeStatus) root.nodeStatus.active = root.nodesShown
+    }
 
     readonly property var activity: typeof activityLog !== "undefined" && activityLog ? activityLog.entries : []
 
@@ -461,6 +464,7 @@ Rectangle {
              : id === "recent" ? qsTr("Recent apps")
              : id === "apps" ? qsTr("All apps")
              : id === "activity" ? qsTr("Activity")
+             : id === "nodes" ? qsTr("Logos Nodes")
              : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id))) : id
     }
     function save(hidden, layouts, added) {
@@ -886,6 +890,7 @@ Rectangle {
                            : card.wid === "recent" ? recentWidget
                            : card.wid === "apps" ? appsWidget
                            : card.wid === "activity" ? activityWidget
+                           : card.wid === "nodes" ? nodesWidget
                            : HomeGrid.isTagWidget(card.wid) ? tagActivityWidget : null
             onLoaded: if (HomeGrid.isTagWidget(card.wid)) item.tag = HomeGrid.tagOf(card.wid)
         }
@@ -1127,6 +1132,27 @@ Rectangle {
             onDismissed: row => root.notificationCenter.dismiss(row.ref)
         }
     }
+    // Logos Nodes (NodesCard): read while the card is on a home in view.
+    readonly property var nodeStatus: backend.nodeStatus || null
+    readonly property bool nodesShown: root.looking && !root.fullPage && root.shownWidgets.indexOf("nodes") >= 0
+    onNodesShownChanged: if (root.nodeStatus) root.nodeStatus.active = root.nodesShown
+    Component {
+        id: nodesWidget
+        NodesCard {
+            objectName: "newTab.nodes"
+            nodes: root.nodeStatus ? root.nodeStatus.nodes : []
+            apps: {
+                root.appsRevision
+                const out = {}
+                for (const n of nodes)
+                    out[n.app] = typeof homeSearch !== "undefined" && homeSearch ? homeSearch.app(n.app) : ({})
+                return out
+            }
+            onStopRequested: id => root.nodeStatus.stop(id)
+            onOpenRequested: app => root.open({ key: app })
+            onInstallRequested: (app, url) => root.installApp(app, url)
+        }
+    }
     // Activity for one tag: Important is the tier of what is important alone;
     // another tag the feed's rows with it (Feed.filter, the pills' rule).
     Component {
@@ -1138,6 +1164,7 @@ Rectangle {
             objectName: "newTab.activity." + tag
             title: root.widgetTitle(HomeGrid.kTagPrefix + tag)
             clearable: false
+            singleTier: true
             emptyText: tag === "important" ? qsTr("Nothing important. What needs you shows up here until you have seen it.")
                                            : qsTr("Nothing here yet.")
             important: tag === "important" ? root.important : []

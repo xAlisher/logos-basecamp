@@ -1,4 +1,5 @@
 #include "MainUIBackend.h"
+#include "NodeStatus.h"
 #include <QSettings>
 #include "logos_api_client.h"
 
@@ -148,6 +149,7 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     }
 
     m_coreModuleManager = new CoreModuleManager(m_logosAPI, m_core, this);
+    m_nodeStatus = new NodeStatus(m_logosAPI, m_coreModuleManager, this);
     // Only what the package manager installed is integrity-checked: the user
     // modules dir, which standalone mode does not use.
     if (m_hostProfile.useUserModules)
@@ -1694,6 +1696,11 @@ int MainUIBackend::postNotification(const QString& dispatchId, const QVariantMap
 QObject* MainUIBackend::notifications() const
 {
     return m_notifications;
+}
+
+QObject* MainUIBackend::nodeStatus() const
+{
+    return m_nodeStatus;
 }
 
 QVariantList MainUIBackend::notificationApps() const

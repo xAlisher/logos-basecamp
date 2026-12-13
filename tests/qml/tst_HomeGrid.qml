@@ -155,7 +155,7 @@ TestCase {
             { id: "apps", x: 0, y: 7, w: 2, h: 3 } ]))
         compare(s.hidden, [])
         const l = HomeGrid.layoutFor(s.layouts, 2, others())
-        compare(ids(l).sort(), ["activity", "apps", "recent"])
+        compare(ids(l).sort(), ["activity", "apps", "nodes", "recent"])
         compare(block(l, "activity"), { id: "activity", x: 1, y: 0, w: 1, h: 4 }, "keeps the Feed's place")
         verify(noOverlaps(l))
         // The others close up: no hole where Notifications and Activity were.
@@ -285,5 +285,7 @@ TestCase {
         compare(block(l, "activity:basecamp").w, 1)
         compare(HomeGrid.sizeLimits(block(l, "activity"), 4, 300, 12).maxW, 1)
         compare(HomeGrid.maxWidth("apps", 4), 4)
+        compare(HomeGrid.maxWidth("nodes", 4), 1)
+        compare(HomeGrid.maxWidth("nodes", 1), 1)
     }
 }

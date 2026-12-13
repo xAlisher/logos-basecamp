@@ -173,30 +173,31 @@ TestCase {
         compare(list.count, 3)
     }
 
-    function test_pills_are_one_row_with_more() {
+    function test_pills_are_one_row_that_scrolls() {
         const types = ["account", "asset", "transaction", "message", "post", "community", "contact", "news", "x.chat.conversation"]
         const rows = []
         types.forEach((t, i) => { for (let k = 0; k <= i; ++k) rows.push(row("o:" + t + k, "object", "objects_demo", t, rows.length + 1)) })
         const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
                                            { rows: rows, apps: apps, filterable: true, width: 320 })
         const bar = findChild(feed, "feed.pills")
-        tryVerify(() => feed.pillsInRow.length > 0)
-        verify(feed.pillsInRow.length < feed.allPills.length, "some go under More")
-        const more = findChild(feed, "feed.pill.more")
-        verify(more.visible)
+        tryVerify(() => bar.count === feed.allPills.length, 1000, "every pill in the row, no More")
         verify(bar.height <= 44, "one row")
-        compare(feed.pillsInRow[0].id, "", "All comes first")
-        // A pill picked under More takes a place in the row.
-        const hidden = feed.allPills.find(p => !feed.pillsInRow.some(q => q.id === p.id))
-        feed.pill = hidden.id
-        tryVerify(() => feed.pillsInRow.some(q => q.id === hidden.id))
-        verify(bar.height <= 44, "still one row")
+        verify(bar.contentWidth > bar.width, "wider than the panel: it scrolls")
+        compare(findChild(feed, "feed.pill.all").text.indexOf("All"), 0, "All comes first")
+        // More to the right: that edge fades, the left doesn't.
+        verify(findChild(feed, "feed.pills.fadeRight").visible)
+        verify(!findChild(feed, "feed.pills.fadeLeft").visible)
+        // Dragged to the end: the right edge is plain, the left fades.
+        bar.contentX = bar.contentWidth - bar.width
+        tryVerify(() => bar.atXEnd)
+        verify(!findChild(feed, "feed.pills.fadeRight").visible)
+        verify(findChild(feed, "feed.pills.fadeLeft").visible)
         // An app's own type reads capitalised.
         compare(feed.pillText("x.chat.conversation"), "Conversation")
-        // Wide: all fit, no More.
+        // Wide: all fit, nothing fades.
         feed.width = 2000
-        tryVerify(() => feed.pillsInRow.length === feed.allPills.length)
-        verify(!more.visible)
+        tryVerify(() => bar.atXBeginning && bar.atXEnd)
+        verify(!findChild(feed, "feed.pills.fadeRight").visible)
     }
 
     // ── Important: pinned notifications, above the feed ──

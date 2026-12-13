@@ -817,6 +817,8 @@ Rectangle {
                 width: Theme.size.touchTarget
                 height: Theme.size.touchTarget
                 iconSource: LogosIcons.close
+                // Brightens on hover, as the tabs' ✕ does.
+                iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
                 flat: true
                 focusPolicy: Qt.NoFocus
                 Accessible.name: qsTr("Hide %1").arg(root.widgetTitle(card.wid))

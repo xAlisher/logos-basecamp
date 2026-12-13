@@ -19,6 +19,9 @@
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QUrl>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
 #include <QShowEvent>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -141,6 +144,24 @@ protected:
     }
 };
 
+// The tabs' ✕ in a colour (a style sheet can't tint an image): written once
+// per colour to the cache, its path for url().
+QString closeIconFile(const QColor& colour)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/close-%1.svg").arg(colour.name(QColor::HexRgb).mid(1));
+    if (!QFile::exists(path)) {
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">"
+                                   "<path d=\"M4.5 4.5l7 7M11.5 4.5l-7 7\" stroke=\"%1\" stroke-width=\"1.6\" "
+                                   "stroke-linecap=\"round\" fill=\"none\"/></svg>")
+                        .arg(colour.name(QColor::HexRgb)).toUtf8());
+    }
+    return path;
+}
+
 // The bar's look, shared by the main window and torn-off windows.
 QString barStyleSheet()
 {
@@ -165,9 +186,9 @@ QString barStyleSheet()
         "  border-top-left-radius: 8px; border-top-right-radius: 8px; text-align: left; }"
         "QTabBar::tab:hover { background: %3; color: %5; }"
         "QTabBar::tab:selected { background: %2; color: %5; }"
-        "QTabBar::close-button { image: url(:/qt/qml/Basecamp/Icons/Basecamp/Icons/close.svg); subcontrol-position: right;"
+        "QTabBar::close-button { image: url(%8); subcontrol-position: right;"
         "  border-radius: 4px; margin: 2px; }"
-        "QTabBar::close-button:hover { background: %3; }"
+        "QTabBar::close-button:hover { background: %3; image: url(%9); }"
         "QLabel#basecampium\\.tabTitle { color: %4; background: transparent; }"
         "QLabel#basecampium\\.tabTitle[active=\"true\"] { color: %5; }"
         "QTabBar::scroller { width: 24px; }"
@@ -179,7 +200,8 @@ QString barStyleSheet()
         "QLineEdit#basecampium\\.barSearch { background: transparent; border: none; color: %5; font-size: 15px;"
         "  selection-background-color: %6; }"
         "QLabel#basecampium\\.switcherHeader { color: %4; background: transparent; font-size: 13px; }")
-        .arg(css(bar), css(page), css(hover), css(muted), css(text), css(border), css(danger));
+        .arg(css(bar), css(page), css(hover), css(muted), css(text), css(border), css(danger),
+             closeIconFile(muted), closeIconFile(text));
 }
 
 // Frameless windows resize from their edges: start a system resize when a

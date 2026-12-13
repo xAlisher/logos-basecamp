@@ -153,7 +153,7 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
   pinned notifications, newest first (no tint: tried and dropped 2026-12-13, the heading and the dot are enough), a dot on the ones not seen yet, the action's button
   where there is one (it opens the app), and ✕ (**Dismiss**: done, it moves down into the feed)
   and **Clear** (all of them done). Nothing pinned: no heading. Under it **Earlier**: the feed with one row of
-  pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a notification has ✕
+  pills, dragged sideways when they don't fit, the edge with more fading out ([OBJECTS.md](OBJECTS.md#feed)), where a notification has ✕
   (**Remove**: gone). Opening the panel sees nothing: ✕, Clear, a click or the app's own
   tab do.
 - **A row and a toast look the same** (2026-12-13): the sender's tile and name (no kind word

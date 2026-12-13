@@ -74,7 +74,7 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
   page above the one bar). A press outside, Esc or Back closes it. On top **Needs you · N**: the
   unread notifications, newest first, each with ✕ (**Dismiss**: it is read and moves down into
   the feed as a normal row) and **Dismiss all**; "Nothing needs you right now." when empty. Under
-  it **Earlier**: the feed with its search and pills ([OBJECTS.md](OBJECTS.md#feed)), where a
+  it **Earlier**: the feed with one row of pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a
   read notification has ✕ (**Remove**: gone). Opening the panel reads nothing: only ✕, Dismiss
   all, a click or the app's own tab do.
 - **Home**: one Activity card with the same two tiers, compact (no search or pills; the "needs

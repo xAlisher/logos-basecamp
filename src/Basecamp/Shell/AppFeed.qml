@@ -39,6 +39,9 @@ ColumnLayout {
     // Earlier's Clear (empties the whole feed): off where the card shows part
     // of it (an Activity widget for one tag), so it never clears rows unseen.
     property bool clearable: true
+    // A card of one tier only (an Activity widget for one tag): no tier
+    // lines (Important · n, Earlier); its Clear sits on the title line.
+    property bool singleTier: false
     // Rows drawn at once; Show more adds a page.
     property int pageSize: 30
     property int shown: pageSize
@@ -111,6 +114,15 @@ ColumnLayout {
             color: root.closable ? Theme.palette.text : Theme.palette.textSecondary
             elide: Text.ElideRight
         }
+        // One tier: its Clear here. What is important is marked done; the
+        // feed is emptied (clearable).
+        LogosLink {
+            objectName: root.objectName + ".titleClear"
+            visible: root.singleTier && (root.important.length > 0 || (root.clearable && root.rows.length > 0))
+            text: qsTr("Clear")
+            underline: false
+            onActivated: root.important.length > 0 ? root.allDone() : root.clearRequested()
+        }
         LogosIconButton {
             objectName: root.objectName + ".close"
             visible: root.closable
@@ -163,6 +175,7 @@ ColumnLayout {
                 spacing: Theme.spacing.tiny
                 visible: root.important.length > 0
                 RowLayout {
+                    visible: !root.singleTier
                     width: parent.width
                     spacing: Theme.spacing.small
                     TierLabel {
@@ -201,7 +214,7 @@ ColumnLayout {
             // Earlier, and Clear: the feed empties (Basecamp's events go, the
             // rest is left out from now on; new rows show).
             RowLayout {
-                visible: root.rows.length > 0
+                visible: root.rows.length > 0 && !root.singleTier
                 width: parent.width
                 spacing: Theme.spacing.small
                 TierLabel {

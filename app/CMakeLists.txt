@@ -363,6 +363,8 @@ set(PROJECT_SOURCES
     intents/IntentsModuleHost.cpp
     UIPluginPresenter.cpp
     CoreModuleManager.cpp
+    NodeStatus.cpp
+    NodeStates.cpp
     CoreDependencyLoader.cpp
     RecentlyClosedStore.cpp
     OnboardingState.cpp

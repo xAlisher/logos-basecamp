@@ -153,3 +153,17 @@ function visit(newIds, rows, markSeen) {
     if (r.added.length > 0 && typeof markSeen === "function") markSeen(r.added)
     return r.map
 }
+
+// A tag's name (a pill, an Activity widget): "important", "basecamp" or a
+// type, the plural of a known one or an app's own type's last part.
+function tagText(id) {
+    id = str(id)
+    if (id === "important") return qsTr("Important")
+    if (id === "basecamp") return qsTr("Basecamp")
+    var names = { account: qsTr("Accounts"), asset: qsTr("Assets"), transaction: qsTr("Transactions"),
+                  message: qsTr("Messages"), post: qsTr("Posts"), community: qsTr("Communities"),
+                  contact: qsTr("Contacts"), news: qsTr("News"), notification: qsTr("Notifications") }
+    var parts = id.split(".")
+    var t = names[id] || parts[parts.length - 1]
+    return t.charAt(0).toUpperCase() + t.slice(1)
+}

@@ -372,8 +372,18 @@ Rectangle {
     readonly property var saved: HomeGrid.fromSettings(HomeGrid.parse(
         typeof homeStore !== "undefined" && homeStore ? homeStore.layout : ""))
     readonly property var hiddenWidgets: saved.hidden
-    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns,
-        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0), root.fitRows)
+    // Home's widgets: the four unless hidden, then the tag widgets added.
+    readonly property var shownWidgets:
+        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0).concat(saved.added)
+    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns, root.shownWidgets, root.fitRows)
+    // What Edit home's Add widget offers: the hidden ones, then Activity for
+    // each tag the feed has (Important and Basecamp first) not on home yet.
+    readonly property var addableWidgets: {
+        const tags = ["important"].concat(Feed.pills(Feed.merge(root.feed.rows, root.hostRows)).map(p => p.id))
+        if (tags.indexOf("basecamp") < 0) tags.splice(1, 0, "basecamp")
+        return root.hiddenWidgets.concat(tags.map(t => HomeGrid.kTagPrefix + t)
+                                         .filter(id => root.saved.added.indexOf(id) < 0))
+    }
 
     // Rows a widget's content needs at `w` columns (HomeGrid.layoutFor):
     // Recent apps one line of tiles, All apps every app; 0 for the others.
@@ -413,15 +423,24 @@ Rectangle {
     readonly property var feed: {
         backend.objectsRevision
         root.notificationItems
-        if (root.activityHidden || !backend.homeFeed) return { rows: [], total: 0 }
+        // Read while an Activity card is on home, or Edit home lists its tags.
+        if ((root.activityHidden && root.saved.added.length === 0 && !root.editing) || !backend.homeFeed)
+            return { rows: [], total: 0 }
         return backend.homeFeed(200)
     }
     readonly property var important: Feed.pinned(root.notificationItems)
     readonly property var hostRows: Feed.hostRows(root.activity)
-    readonly property bool feedShown: root.looking && !root.fullPage && !root.activityHidden
+    readonly property bool feedShown: root.looking && !root.fullPage
+    // The feed rows an Activity card on home shows: all of them with
+    // Activity, else those of the tags added. Only they are seen.
+    readonly property var shownFeedRows: {
+        if (!root.activityHidden) return root.feed.rows
+        const tags = root.saved.added.map(HomeGrid.tagOf).filter(t => t !== "important")
+        return root.feed.rows.filter(r => tags.some(t => Feed.filter([r], t, "").length > 0))
+    }
     function noteFeedSeen() {
-        if (root.feedShown)
-            root.feedNew = Feed.visit(root.feedNew, root.feed.rows, refs => backend.markObjectsSeen(refs))
+        if (root.feedShown && root.shownFeedRows.length > 0)
+            root.feedNew = Feed.visit(root.feedNew, root.shownFeedRows, refs => backend.markObjectsSeen(refs))
     }
     onFeedChanged: Qt.callLater(root.noteFeedSeen)
     onFeedShownChanged: root.noteFeedSeen()
@@ -441,11 +460,13 @@ Rectangle {
         return id === "welcome" ? qsTr("Welcome")
              : id === "recent" ? qsTr("Recent apps")
              : id === "apps" ? qsTr("All apps")
-             : id === "activity" ? qsTr("Activity") : id
+             : id === "activity" ? qsTr("Activity")
+             : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id))) : id
     }
-    function save(hidden, layouts) {
+    function save(hidden, layouts, added) {
         if (typeof homeStore !== "undefined" && homeStore)
-            homeStore.layout = JSON.stringify(HomeGrid.settingsOf(hidden, layouts))
+            homeStore.layout = JSON.stringify(HomeGrid.settingsOf(hidden, layouts,
+                                                                  added === undefined ? root.saved.added : added))
     }
     // `next` becomes the layout for this column count.
     function commit(next) {
@@ -454,12 +475,19 @@ Rectangle {
         layouts[String(root.columns)] = next
         root.save(root.saved.hidden, layouts)
     }
+    // A tag widget is added and removed; one of the four is hidden and shown.
     function hideWidget(id) {
         root.focusWidget = ""
-        root.save(root.saved.hidden.concat([id]), root.saved.layouts)
+        if (HomeGrid.isTagWidget(id))
+            root.save(root.saved.hidden, root.saved.layouts, root.saved.added.filter(a => a !== id))
+        else
+            root.save(root.saved.hidden.concat([id]), root.saved.layouts)
     }
     function showWidget(id) {
-        root.save(root.saved.hidden.filter(h => h !== id), root.saved.layouts)
+        if (HomeGrid.isTagWidget(id))
+            root.save(root.saved.hidden, root.saved.layouts, root.saved.added.concat([id]))
+        else
+            root.save(root.saved.hidden.filter(h => h !== id), root.saved.layouts)
     }
     onEditingChanged: if (!editing) focusWidget = ""
 
@@ -719,7 +747,7 @@ Rectangle {
             Flow {
                 id: editBar
                 objectName: "newTab.editBar"
-                visible: !root.fullPage && (root.searchInBar || (root.editing && root.hiddenWidgets.length > 0))
+                visible: !root.fullPage && (root.searchInBar || (root.editing && root.addableWidgets.length > 0))
                 width: body.width
                 spacing: Theme.spacing.small
                 layoutDirection: Qt.RightToLeft
@@ -734,13 +762,25 @@ Rectangle {
                     label: root.editing ? qsTr("Done editing home") : qsTr("Edit home")
                     onClicked: root.editing = !root.editing
                 }
-                Repeater {
-                    model: root.editing ? root.hiddenWidgets : []
-                    delegate: LogosButton {
-                        required property string modelData
-                        objectName: "newTab.show." + modelData
-                        text: qsTr("Add %1").arg(root.widgetTitle(modelData))
-                        onClicked: root.showWidget(modelData)
+                // One Add widget: a menu of the hidden widgets and the tags.
+                LogosButton {
+                    id: addWidget
+                    objectName: "newTab.addWidget"
+                    visible: root.editing && root.addableWidgets.length > 0
+                    text: qsTr("Add widget")
+                    onClicked: addMenu.popupUnder(addWidget)
+                    LogosMenu {
+                        id: addMenu
+                        objectName: "newTab.addMenu"
+                        Repeater {
+                            model: root.addableWidgets
+                            delegate: LogosMenuItem {
+                                required property string modelData
+                                objectName: "newTab.show." + modelData
+                                text: root.widgetTitle(modelData)
+                                onTriggered: root.showWidget(modelData)
+                            }
+                        }
                     }
                 }
             }
@@ -845,7 +885,9 @@ Rectangle {
             sourceComponent: card.wid === "welcome" ? welcomeWidget
                            : card.wid === "recent" ? recentWidget
                            : card.wid === "apps" ? appsWidget
-                           : card.wid === "activity" ? activityWidget : null
+                           : card.wid === "activity" ? activityWidget
+                           : HomeGrid.isTagWidget(card.wid) ? tagActivityWidget : null
+            onLoaded: if (HomeGrid.isTagWidget(card.wid)) item.tag = HomeGrid.tagOf(card.wid)
         }
 
         // Edit home: the card's name on a plate that moves it.
@@ -1036,8 +1078,10 @@ Rectangle {
                     objectName: "newTab.manageRepositories"
                     text: qsTr("Manage repositories")
                     underline: false
-                    font.pixelSize: Theme.typography.secondaryText
                     onActivated: root.openSystemApp("sys:repositories")
+                    // The size of the title beside it (LogosLink has no size
+                    // of its own: a gap in the design system).
+                    Component.onCompleted: labelItem.font.pixelSize = Theme.typography.secondaryText
                 }
             }
             LogosText {
@@ -1077,6 +1121,30 @@ Rectangle {
             apps: root.apps
             newIds: root.feedNew
             onClearRequested: { backend.clearFeed(); activityLog.clear() }
+            onActivated: row => root.openFeedRow(row)
+            onDone: row => root.notificationCenter.done(row.ref)
+            onAllDone: root.notificationCenter.doneAll()
+            onDismissed: row => root.notificationCenter.dismiss(row.ref)
+        }
+    }
+    // Activity for one tag: Important is the tier of what is important alone;
+    // another tag the feed's rows with it (Feed.filter, the pills' rule).
+    Component {
+        id: tagActivityWidget
+        AppFeed {
+            property string tag: ""
+            readonly property var tagRows: tag === "important" ? []
+                : Feed.filter(Feed.merge(root.feed.rows, root.hostRows), tag, "")
+            objectName: "newTab.activity." + tag
+            title: root.widgetTitle(HomeGrid.kTagPrefix + tag)
+            clearable: false
+            emptyText: tag === "important" ? qsTr("Nothing important. What needs you shows up here until you have seen it.")
+                                           : qsTr("Nothing here yet.")
+            important: tag === "important" ? root.important : []
+            rows: tagRows
+            total: tagRows.length
+            apps: root.apps
+            newIds: root.feedNew
             onActivated: row => root.openFeedRow(row)
             onDone: row => root.notificationCenter.done(row.ref)
             onAllDone: root.notificationCenter.doneAll()

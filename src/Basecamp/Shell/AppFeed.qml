@@ -36,6 +36,9 @@ ColumnLayout {
     property string emptyText: qsTr("Nothing yet. What your apps tell you shows up here, newest first; what is important stays on top until you have seen it.")
     property bool filterable: false
     property bool closable: false
+    // Earlier's Clear (empties the whole feed): off where the card shows part
+    // of it (an Activity widget for one tag), so it never clears rows unseen.
+    property bool clearable: true
     // Rows drawn at once; Show more adds a page.
     property int pageSize: 30
     property int shown: pageSize
@@ -87,14 +90,7 @@ ColumnLayout {
         return (p.id ? root.pillText(p.id) : qsTr("All")) + "  " + p.count
     }
 
-    function pillText(id) {
-        if (id === "basecamp") return qsTr("Basecamp")
-        const names = { account: qsTr("Accounts"), asset: qsTr("Assets"), transaction: qsTr("Transactions"),
-                        message: qsTr("Messages"), post: qsTr("Posts"), community: qsTr("Communities"),
-                        contact: qsTr("Contacts"), news: qsTr("News"), notification: qsTr("Notifications") }
-        const t = names[id] || root.typeText(id)
-        return t.charAt(0).toUpperCase() + t.slice(1)
-    }
+    function pillText(id) { return Feed.tagText(id) }
     function ago(ms) {
         const s = Math.max(0, Math.floor((Date.now() - ms) / 1000))
         if (s < 60) return qsTr("just now")
@@ -216,6 +212,7 @@ ColumnLayout {
                 }
                 LogosLink {
                     objectName: root.objectName + ".clear"
+                    visible: root.clearable
                     Layout.alignment: Qt.AlignBottom
                     text: qsTr("Clear")
                     underline: false

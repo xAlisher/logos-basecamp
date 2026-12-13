@@ -119,8 +119,8 @@ TestCase {
     }
 
     function test_saved_settings_are_made_safe() {
-        compare(HomeGrid.fromSettings(null), { hidden: [], layouts: {} })
-        compare(HomeGrid.fromSettings({ version: 3, hidden: ["apps"] }), { hidden: [], layouts: {} })
+        compare(HomeGrid.fromSettings(null), { hidden: [], layouts: {}, added: [] })
+        compare(HomeGrid.fromSettings({ version: 3, hidden: ["apps"] }), { hidden: [], layouts: {}, added: [] })
         compare(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf([], {}))).version, 2)
         const s = HomeGrid.fromSettings({ version: 1, hidden: ["apps", "apps", "evil", 3],
                                           layouts: { "2": { columns: 2, blocks: [] }, "9": {}, "x": 1 } })
@@ -188,7 +188,7 @@ TestCase {
     }
 
     function test_v1_broken_saves_do_not_crash() {
-        compare(HomeGrid.fromSettings({ version: 1 }), { hidden: [], layouts: {} })
+        compare(HomeGrid.fromSettings({ version: 1 }), { hidden: [], layouts: {}, added: [] })
         const s = HomeGrid.fromSettings({ version: 1, hidden: "feed",
                                           layouts: { "2": { blocks: [null, 3, { id: "feed" }] }, "3": null } })
         compare(s.hidden, [])
@@ -264,5 +264,26 @@ TestCase {
         compare([lim.minH, lim.maxH], [1, 1], "no vertical handle range")
         // Without fitRows nothing changes.
         compare(HomeGrid.sizeLimits(r, 4, 200, 12).minH, HomeGrid.kMinRows)
+    }
+
+    function test_tag_widgets_are_saved_added_and_activity_is_a_third_wide() {
+        verify(HomeGrid.isWidget("activity:important"))
+        verify(HomeGrid.isWidget("activity:x.wallet.balance"))
+        verify(!HomeGrid.isWidget("activity:"))
+        verify(!HomeGrid.isWidget("activity:<b>"))
+        compare(HomeGrid.tagOf("activity:basecamp"), "basecamp")
+        const s = HomeGrid.fromSettings(JSON.parse(JSON.stringify(HomeGrid.settingsOf([], {},
+            ["activity:important", "activity:important", "nope", "activity:transaction"]))))
+        compare(s.added, ["activity:important", "activity:transaction"])
+        // An old save has none.
+        compare(HomeGrid.fromSettings({ version: 2, hidden: [], layouts: {} }).added, [])
+        // Activity cards: at most a third of the grid, never under a column.
+        const saved = { "4": { columns: 4, blocks: [{ id: "activity", x: 0, y: 0, w: 4, h: 3 },
+                                                    { id: "activity:basecamp", x: 0, y: 3, w: 3, h: 3 }] } }
+        const l = HomeGrid.layoutFor(saved, 4, ["activity", "activity:basecamp"])
+        compare(block(l, "activity").w, 1)
+        compare(block(l, "activity:basecamp").w, 1)
+        compare(HomeGrid.sizeLimits(block(l, "activity"), 4, 300, 12).maxW, 1)
+        compare(HomeGrid.maxWidth("apps", 4), 4)
     }
 }

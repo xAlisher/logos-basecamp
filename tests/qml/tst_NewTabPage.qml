@@ -88,6 +88,14 @@ TestCase {
         waitForRendering(page)
         return page
     }
+    // Edit home's Add widget menu entry for `id` (menu items are not the
+    // page's children, so findChild cannot reach them).
+    function addEntry(page, id) {
+        const menu = find(page, "newTab.addMenu")
+        for (let i = 0; i < menu.count; ++i)
+            if (menu.itemAt(i) && menu.itemAt(i).objectName === "newTab.show." + id) return menu.itemAt(i)
+        verify(false, "no Add widget entry " + id)
+    }
     function find(page, name) {
         const item = findChild(page, name)
         verify(item, name)
@@ -315,9 +323,12 @@ TestCase {
         verify(!findChild(page, "newTab.widget.welcome"))
         mouseClick(find(page, "newTab.edit"))
         verify(page.editing)
-        const chip = find(page, "newTab.show.welcome")
-        verify(chip.visible)
-        waitForRendering(page)          // the edit bar's Flow has placed the chip
+        const add = find(page, "newTab.addWidget")
+        verify(add.visible)
+        waitForRendering(page)          // the edit bar's Flow has placed it
+        mouseClick(add)
+        const chip = addEntry(page, "welcome")
+        tryVerify(() => chip.visible)
         mouseClick(chip)
         tryVerify(() => JSON.parse(homeStore.layout).hidden.indexOf("welcome") < 0, 2000, "shown again")
         mouseClick(find(page, "newTab.edit"))
@@ -340,6 +351,25 @@ TestCase {
         // Home's scroll bar is on the window's edge, not the column's.
         const bar = find(page, "newTab.scrollBar")
         compare(bar.x + bar.width, page.width)
+    }
+
+    function test_edit_home_adds_an_activity_widget_per_tag() {
+        const page = makePage(1280)
+        page.editing = true
+        const add = find(page, "newTab.addWidget")
+        verify(add.visible)
+        waitForRendering(page)
+        mouseClick(add)
+        const item = addEntry(page, "activity:important")
+        compare(item.text, "Activity: Important")
+        tryVerify(() => item.visible)
+        mouseClick(item)
+        tryVerify(() => homeStore.layout.indexOf("activity:important") >= 0, 2000, "saved: " + homeStore.layout)
+        tryVerify(() => findChild(page, "newTab.widget.activity:important") !== null, 2000,
+                  "shown: " + JSON.stringify(page.shownWidgets) + " " + JSON.stringify(page.layout.blocks.map(b => b.id)))
+        // Removed again from its plate's ✕, as a hidden widget would be.
+        page.hideWidget("activity:important")
+        tryVerify(() => findChild(page, "newTab.widget.activity:important") === null)
     }
 
     function test_welcome_tiles_line_up_side_by_side() {

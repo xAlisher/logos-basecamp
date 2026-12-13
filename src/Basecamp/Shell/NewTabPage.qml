@@ -935,7 +935,6 @@ Rectangle {
         WelcomeCard {
             objectName: "newTab.welcome"
             steps: root.welcomeSteps
-            version: backend.buildVersion || ""
             stacked: root.columns === 1
             paired: root.columns === 2
             Component.onCompleted: root.askCatalog()

@@ -324,6 +324,16 @@ TestCase {
         compare(welcome.y, 0)
     }
 
+    function test_welcome_tiles_line_up_side_by_side() {
+        // A one-line and a two-line description put the buttons at the same height.
+        const page = makePage(1100)
+        const card = find(page, "newTab.welcome")
+        const ids = ["node", "chat", "storage", "apps"]
+        const y = id => find(page, "newTab.welcome.button." + id).mapToItem(card, 0, 0).y
+        for (let i = 1; i < ids.length; ++i)
+            compare(y(ids[i]), y(ids[0]), ids[i] + " button level with " + ids[0])
+    }
+
     function test_welcome_stacks_with_full_width_targets_on_a_phone() {
         const page = makePage(390, 844)
         page.searchInBar = true

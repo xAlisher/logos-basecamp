@@ -12,7 +12,6 @@ import Basecamp.Icons
 // mark and "Basecamp" for the host's. An app's text is plain, never markup.
 //   row       a feed row (app/HomeFeed.h, or Feed.hostRows)
 //   source    { label, icon, fullBleed } (Feed.sourceOf)
-//   typeText  what the row is ("Transaction", "Notification")
 //   isNew     a dot on the tile: new since the person last looked
 //   timeText  "5 min ago"
 //   dismissText  what ✕ on a notification says: "Dismiss" on a pinned one (it
@@ -25,7 +24,6 @@ Rectangle {
 
     property var row: ({})
     property var source: ({})
-    property string typeText: ""
     property bool isNew: false
     property string timeText: ""
     property string dismissText: qsTr("Remove")
@@ -122,35 +120,25 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 0
 
-            RowLayout {
+            LogosText {
+                objectName: root.objectName + ".source"
                 Layout.fillWidth: true
-                spacing: Theme.spacing.tiny
-                LogosText {
-                    objectName: root.objectName + ".source"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 40
-                    text: root.typeText !== "" ? root.sourceLabel + " · " + root.typeText : root.sourceLabel
-                    textFormat: Text.PlainText
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    font.weight: root.fromBasecamp ? Theme.typography.weightMedium : Theme.typography.weightRegular
-                    elide: Text.ElideRight
-                }
-                LogosText {
-                    visible: root.timeText !== ""
-                    text: root.timeText
-                    color: Theme.palette.textTertiary
-                    font.pixelSize: Theme.typography.secondaryText
-                }
+                Layout.minimumWidth: 40
+                text: root.sourceLabel
+                textFormat: Text.PlainText
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                font.weight: root.fromBasecamp ? Theme.typography.weightMedium : Theme.typography.weightRegular
+                elide: Text.ElideRight
             }
             LogosText {
                 objectName: root.objectName + ".title"
                 Layout.fillWidth: true
                 text: root.row.title || ""
                 textFormat: Text.PlainText
-                color: root.row.level === "error" ? Theme.palette.error : Theme.palette.text
+                color: Theme.palette.text
                 font.pixelSize: Theme.typography.primaryText
-                font.weight: root.isNew ? Theme.typography.weightMedium : Theme.typography.weightRegular
+                font.weight: Theme.typography.weightMedium
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -161,30 +149,44 @@ Rectangle {
                 text: root.row.subtitle || ""
                 textFormat: Text.PlainText
                 color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
+                // The same size as the title: one text, the weight tells them apart.
+                font.pixelSize: Theme.typography.primaryText
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
             }
+            // The action, under the text: small and secondary, so the row
+            // stays a row (Basecamp opens the app to do it).
+            LogosButton {
+                objectName: root.objectName + ".action"
+                visible: root.actionText !== ""
+                Layout.topMargin: Theme.spacing.small
+                compact: true
+                text: root.actionText
+                onClicked: root.actionTriggered()
+            }
         }
 
-        LogosButton {
-            objectName: root.objectName + ".action"
-            visible: root.actionText !== ""
-            Layout.alignment: Qt.AlignVCenter
-            text: root.actionText
-            variant: LogosButton.Variant.Primary
-            onClicked: root.actionTriggered()
-        }
-
-        LogosIconButton {
-            objectName: root.objectName + ".dismiss"
-            visible: root.notification
+        // When, and ✕ under it, both at the right edge.
+        ColumnLayout {
             Layout.alignment: Qt.AlignTop
-            iconSource: LogosIcons.close
-            flat: true
-            Accessible.name: root.dismissText
-            onClicked: root.dismissed()
+            spacing: 0
+            LogosText {
+                visible: root.timeText !== ""
+                Layout.alignment: Qt.AlignRight
+                text: root.timeText
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosIconButton {
+                objectName: root.objectName + ".dismiss"
+                visible: root.notification
+                Layout.alignment: Qt.AlignRight
+                iconSource: LogosIcons.close
+                flat: true
+                Accessible.name: root.dismissText
+                onClicked: root.dismissed()
+            }
         }
     }
 }

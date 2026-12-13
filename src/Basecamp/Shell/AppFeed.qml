@@ -197,7 +197,6 @@ ColumnLayout {
                         width: parent ? parent.width : 0
                         row: modelData
                         source: root.sourceOf(modelData.app)
-                        typeText: root.typeText(modelData.type)
                         isNew: modelData.unseen === true
                         pinned: true
                         actionText: modelData.action || ""
@@ -328,7 +327,6 @@ ColumnLayout {
             width: ListView.view.width
             row: modelData
             source: modelData.source === "basecamp" ? ({}) : root.sourceOf(modelData.app)
-            typeText: root.typeText(modelData.type)
             isNew: root.newIds[modelData.id] === true
             timeText: root.ago(modelData.time)
             dismissText: qsTr("Remove")

@@ -43,8 +43,8 @@ class NotificationCenter : public QObject {
 
 public:
     static constexpr int kMaxItems = 50;
-    static constexpr int kMaxTitle = 80;
-    static constexpr int kMaxBody = 300;
+    static constexpr int kMaxTitle = 60;
+    static constexpr int kMaxBody = 120;
     static constexpr int kMaxTag = 64;
     static constexpr int kMaxAction = 24;
     // Per app per minute: past kImportantPerMinute an important one is kept as

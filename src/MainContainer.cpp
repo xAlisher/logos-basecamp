@@ -1115,6 +1115,13 @@ void MainContainer::tabOpenSystem(const QString& key)
 {
     const QString current = m_tabArea->currentKey();
     m_pendingNewTab = TabArea::isNewTabKey(current) ? current : QString();
+    // Home's Manage repositories: Settings, at Repositories.
+    if (key == QStringLiteral("sys:repositories")) {
+        openSystemTab(QStringLiteral("sys:settings"));
+        if (QObject* root = m_contentWidget ? m_contentWidget->rootObject() : nullptr)
+            QMetaObject::invokeMethod(root, "showRepositories");
+        return;
+    }
     openSystemTab(key);
 }
 

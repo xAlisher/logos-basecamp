@@ -37,7 +37,7 @@ TestCase {
         // One column: one card under the other, in order.
         const one = HomeGrid.layoutFor({}, 1, others())
         compare(block(one, "recent").y, 0)
-        verify(block(one, "activity").y >= 2)
+        verify(block(one, "activity").y >= block(one, "recent").h)
     }
 
     function test_moving_a_card_pushes_the_others_and_keeps_order() {
@@ -135,7 +135,7 @@ TestCase {
             2, others())
         const apps = block(l, "apps")
         verify(apps.x + apps.w <= 2)
-        verify(apps.h <= HomeGrid.kMaxRows)
+        verify(apps.h <= HomeGrid.kMaxFitRows)
         verify(ids(l).indexOf("nope") < 0)
         verify(noOverlaps(l))
     }
@@ -251,5 +251,18 @@ TestCase {
         const down = HomeGrid.place(l, "welcome", 2, 9)
         compare(block(down, "welcome").x, 0)
         verify(noOverlaps(down))
+    }
+
+    function test_fitted_widgets_take_the_rows_their_content_needs() {
+        const fit = (id, w) => id === "recent" ? 1 : id === "apps" ? 2 + (4 - w) : 0
+        const l = HomeGrid.layoutFor({}, 4, ["recent", "activity", "apps"], fit)
+        const r = l.blocks.filter(b => b.id === "recent")[0]
+        const a = l.blocks.filter(b => b.id === "apps")[0]
+        compare(r.h, 1, "recent: one row")
+        compare(a.h, 2 + (4 - a.w), "apps: what its width needs")
+        const lim = HomeGrid.sizeLimits(r, 4, 200, 12, fit)
+        compare([lim.minH, lim.maxH], [1, 1], "no vertical handle range")
+        // Without fitRows nothing changes.
+        compare(HomeGrid.sizeLimits(r, 4, 200, 12).minH, HomeGrid.kMinRows)
     }
 }

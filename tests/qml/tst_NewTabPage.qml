@@ -194,6 +194,7 @@ TestCase {
         keyClick(Qt.Key_Down)
         // Click once the row is laid out (the dropdown sizes on polish).
         tryVerify(() => find(page, "newTab.suggestion.wallet_ui").height > 0)
+        waitForRendering(page)
         mouseClick(find(page, "newTab.suggestion.wallet_ui"))
         compare(launched.count, 1)
     }
@@ -204,6 +205,7 @@ TestCase {
         tryVerify(() => page.dropdownShown)
         // Click once the row is laid out (the dropdown sizes on polish).
         tryVerify(() => find(page, "newTab.showAll").height > 0)
+        waitForRendering(page)
         mouseClick(find(page, "newTab.showAll"))
         verify(page.showAll)
         verify(!page.dropdownShown)
@@ -322,6 +324,19 @@ TestCase {
         tryVerify(() => findChild(page, "newTab.widget.welcome") !== null)
         const welcome = find(page, "newTab.widget.welcome")
         compare(welcome.y, 0)
+    }
+
+    function test_recent_is_one_line_and_all_apps_show_without_scrolling() {
+        const page = makePage(1280)
+        const row = find(page, "newTab.recent")
+        verify(row.children.length > 1)
+        const widget = find(page, "newTab.widget.recent")
+        compare(widget.height, page.pitchY - page.gap, "recent is one grid row")
+        verify(row.mapToItem(widget, 0, row.height).y <= widget.height, "recent fits its card")
+        const grid = find(page, "newTab.grid")
+        const apps = find(page, "newTab.widget.apps")
+        verify(grid.mapToItem(apps, 0, grid.height).y <= apps.height, "every app inside the card")
+        verify(find(page, "newTab.manageRepositories").visible)
     }
 
     function test_welcome_tiles_line_up_side_by_side() {

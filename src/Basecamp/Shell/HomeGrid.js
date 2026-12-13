@@ -29,7 +29,7 @@ function arr(v) {
 // stays hidden).
 var kWidgets = [
     { id: "welcome",  w: 4, h: 2, top: true },
-    { id: "recent",   w: 2, h: 2 },
+    { id: "recent",   w: 2, h: 1 },
     { id: "activity", w: 1, h: 4, lead: true },
     { id: "apps",     w: 2, h: 3 }
 ]
@@ -76,7 +76,9 @@ function clampBlock(b, columns) {
         x: Math.max(0, Math.min(columns - w, cell(b.x, 0))),
         y: Math.max(0, Math.min(kMaxY, cell(b.y, 0))),
         w: w,
-        h: Math.max(kMinRows, Math.min(kMaxRows, cell(b.h, kMinRows)))
+        // From 1: a fitted widget (layoutFor's fitRows) can be one row, or
+        // taller than kMaxRows. The handles keep the rest to sizeLimits.
+        h: Math.max(1, Math.min(kMaxFitRows, cell(b.h, kMinRows)))
     }
 }
 
@@ -265,13 +267,25 @@ function cleanLayout(layout, columns, ids) {
 // `saved` maps a column count to a layout. Widgets shown since get a
 // kNewBlock at the end (a lead one near the top, a top one above all);
 // hidden ones drop out. A fixed widget (fixedBlock) keeps its shape.
-function layoutFor(saved, columns, ids) {
+//
+// `fitRows(id, w)`, when given, is the rows a widget's content needs at `w`
+// columns (0: free to resize): such a widget is always that tall (Recent
+// apps one line, All apps every app).
+function layoutFor(saved, columns, ids, fitRows) {
     var out = savedOrDefault(saved || {}, columns, ids)
     for (var i = 0; i < out.blocks.length; ++i) {
         var b = out.blocks[i]
         var fixed = fixedBlock(b.id, columns)
         if (fixed && (b.x !== fixed.x || b.w !== fixed.w || b.h !== fixed.h))
             out = settle(out, b.id, fixed)
+    }
+    if (fitRows) {
+        for (var j = 0; j < out.blocks.length; ++j) {
+            var f = out.blocks[j]
+            var rows = fitRows(f.id, f.w)
+            if (rows > 0 && f.h !== rows)
+                out = settle(out, f.id, { x: f.x, w: f.w, h: rows })
+        }
     }
     return out
 }
@@ -382,6 +396,8 @@ function autoScrollStep(y, height, maxStep) {
 // A card is at most this many rows tall from its handles, and never
 // narrower than one item card stays readable (px).
 var kMaxRows = 8
+// A fitted widget's rows (All apps with every app) go past kMaxRows, to this.
+var kMaxFitRows = 40
 var kMinCardWidth = 280
 
 // What a card's handles allow, in cells: { minW, maxW, minH, maxH }; a
@@ -389,16 +405,17 @@ var kMinCardWidth = 280
 // from the narrowest that is kMinCardWidth px wide (or the card's own width
 // when it is narrower already) to the grid's right edge; height kMinRows to
 // kMaxRows.
-function sizeLimits(block, columns, columnWidth, gap) {
+function sizeLimits(block, columns, columnWidth, gap, fitRows) {
     var fixed = fixedBlock(block.id, columns)
     if (fixed) return { minW: fixed.w, maxW: fixed.w, minH: fixed.h, maxH: fixed.h }
+    var fit = fitRows ? fitRows(block.id, block.w) : 0
     var need = Math.max(1, Math.ceil((kMinCardWidth + gap) / (columnWidth + gap)))
     var maxW = Math.max(1, columns - block.x)
     return {
         minW: Math.min(need, block.w, maxW),
         maxW: maxW,
-        minH: kMinRows,
-        maxH: kMaxRows
+        minH: fit > 0 ? fit : kMinRows,
+        maxH: fit > 0 ? fit : kMaxRows
     }
 }
 

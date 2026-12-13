@@ -83,32 +83,24 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
-            RowLayout {
+            LogosText {
                 Layout.fillWidth: true
-                spacing: Theme.spacing.small
-                LogosText {
-                    Layout.fillWidth: true
-                    text: root.senderName
-                    textFormat: Text.PlainText
-                    color: Theme.palette.textSecondary
-                    font.pixelSize: Theme.typography.secondaryText
-                    elide: Text.ElideRight
-                }
-                LogosText {
-                    visible: root.timeText !== ""
-                    text: root.timeText
-                    color: Theme.palette.textTertiary
-                    font.pixelSize: Theme.typography.secondaryText
-                }
+                text: root.senderName
+                textFormat: Text.PlainText
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
+                elide: Text.ElideRight
             }
             LogosText {
                 Layout.fillWidth: true
                 text: root.notification.title || ""
                 textFormat: Text.PlainText
-                color: root.notification.level === "error" ? Theme.palette.error : Theme.palette.text
+                color: Theme.palette.text
                 font.pixelSize: Theme.typography.primaryText
-                font.weight: root.notification.read ? Theme.typography.weightRegular : Theme.typography.weightMedium
+                font.weight: Theme.typography.weightMedium
                 wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
             LogosText {
                 Layout.fillWidth: true
@@ -116,27 +108,42 @@ Rectangle {
                 text: root.notification.body || ""
                 textFormat: Text.PlainText
                 color: Theme.palette.textSecondary
-                font.pixelSize: Theme.typography.secondaryText
+                // The same size as the title: one text, the weight tells them apart.
+                font.pixelSize: Theme.typography.primaryText
                 wrapMode: Text.Wrap
-                maximumLineCount: 4
+                maximumLineCount: 3
                 elide: Text.ElideRight
             }
+            // The action, under the text: small and secondary, so the row
+            // stays a row (Basecamp opens the app to do it).
+            LogosButton {
+                objectName: root.objectName + ".action"
+                visible: root.actionText !== ""
+                Layout.topMargin: Theme.spacing.small
+                compact: true
+                text: root.actionText
+                onClicked: root.actionTriggered()
+            }
         }
-        LogosButton {
-            objectName: root.objectName + ".action"
-            visible: root.actionText !== ""
-            Layout.alignment: Qt.AlignVCenter
-            text: root.actionText
-            variant: LogosButton.Variant.Primary
-            onClicked: root.actionTriggered()
-        }
-        LogosIconButton {
-            objectName: root.objectName + ".dismiss"
+        // When, and ✕ under it, both at the right edge (as in Activity's rows).
+        ColumnLayout {
             Layout.alignment: Qt.AlignTop
-            iconSource: LogosIcons.close
-            flat: true
-            Accessible.name: qsTr("Dismiss")
-            onClicked: root.dismissed()
+            spacing: 0
+            LogosText {
+                visible: root.timeText !== ""
+                Layout.alignment: Qt.AlignRight
+                text: root.timeText
+                color: Theme.palette.textTertiary
+                font.pixelSize: Theme.typography.secondaryText
+            }
+            LogosIconButton {
+                objectName: root.objectName + ".dismiss"
+                Layout.alignment: Qt.AlignRight
+                iconSource: LogosIcons.close
+                flat: true
+                Accessible.name: qsTr("Dismiss")
+                onClicked: root.dismissed()
+            }
         }
     }
 }

@@ -103,8 +103,11 @@ anyone ships against it.
 - **Declare** in the app's `metadata.json`: `"uses": [{ "intent": "basecamp.notifications.post" }]`.
   Undeclared → `not_declared` (the broker's own gate).
 - **Request** `{ title, body?, level?, tag?, important?, action? }`:
-  - `title` string, 1 to 80 chars after trimming;
-  - `body` string, ≤ 300;
+  - `title` string, 1 to 60 chars after trimming (two lines at most in the panel);
+  - `body` string, ≤ 120 (three lines at most). The limits are what Activity shows in full at
+    its 400 px width, so nothing an app says is cut off; longer is `bad_request` (since
+    2026-12-13, was 80 and 300). Write the title as the fact ("Received 0.0150 BTC") and the
+    body as the one detail that matters ("In your Savings account"), not a paragraph;
   - `level` one of `info` (default), `success`, `warning`, `error`;
   - `tag` string, ≤ 64. Same app + tag replaces the earlier one (and so resolves it);
   - `important` bool, default `false` (activity);
@@ -153,6 +156,11 @@ using `tag`. Review enforces it for now; the per-app switch is the person's back
   pills, the rest under **More** ([OBJECTS.md](OBJECTS.md#feed)), where a notification has ✕
   (**Remove**: gone). Opening the panel sees nothing: ✕, Dismiss all, a click or the app's own
   tab do.
+- **A row and a toast look the same** (2026-12-13): the sender's tile and name (no kind word
+  such as "Notification" or "Transaction": the pills say the kind), the title and the body in
+  one text size (the title heavier, the body in the secondary colour, never red for an error),
+  the action as a small secondary button under the text, and at the right edge the time with ✕
+  under it. A toast's time reads "just now".
 - **Home**: one Activity card with the same two tiers, compact (no pills).
 - **Toasts**: one stack for everything that toasts (decided 2026-12-13): an app's important
   notifications (`posted`; never activity or a published object), with the action's button when

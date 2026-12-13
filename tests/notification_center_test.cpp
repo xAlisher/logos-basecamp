@@ -70,15 +70,25 @@ private slots:
         QCOMPARE(c.unreadApps(), QStringList{ QStringLiteral("radio_ui") });
     }
 
+    // The limits are what the panel shows in full at its width: a title in
+    // two lines, a body in three.
+    void theLongestTextFits()
+    {
+        NotificationCenter c;
+        QVERIFY(!c.post(QStringLiteral("radio_ui"),
+            { { QStringLiteral("title"), QString(60, QLatin1Char('x')) },
+              { QStringLiteral("body"), QString(120, QLatin1Char('x')) } }).isEmpty());
+    }
+
     void badShapesAreRefused_data()
     {
         QTest::addColumn<QVariantMap>("params");
         QTest::newRow("no title") << QVariantMap{};
         QTest::newRow("blank title") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("   ") } };
         QTest::newRow("title not a string") << QVariantMap{ { QStringLiteral("title"), 42 } };
-        QTest::newRow("title too long") << QVariantMap{ { QStringLiteral("title"), QString(81, QLatin1Char('x')) } };
+        QTest::newRow("title too long") << QVariantMap{ { QStringLiteral("title"), QString(61, QLatin1Char('x')) } };
         QTest::newRow("body too long") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
-                                                       { QStringLiteral("body"), QString(301, QLatin1Char('x')) } };
+                                                       { QStringLiteral("body"), QString(121, QLatin1Char('x')) } };
         QTest::newRow("body not a string") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },
                                                            { QStringLiteral("body"), QVariantList{} } };
         QTest::newRow("unknown level") << QVariantMap{ { QStringLiteral("title"), QStringLiteral("t") },

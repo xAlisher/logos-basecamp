@@ -95,9 +95,9 @@ TestCase {
         dismissedSpy.target = feed; dismissedSpy.clear()
         tryVerify(() => findChild(feed, "feed.row.2") !== null)
         verify(!findChild(feed, "feed.empty").visible)
-        compare(findChild(feed, "feed.row.0.source").text, "Station Finder · Notification")
+        compare(findChild(feed, "feed.row.0.source").text, "Station Finder")
         // An app that calls itself Basecamp still reads as itself.
-        compare(findChild(feed, "feed.row.1.source").text, "Basecamp (fake_host) · Transaction")
+        compare(findChild(feed, "feed.row.1.source").text, "Basecamp (fake_host)")
         verify(!findChild(feed, "feed.row.1.basecampMark").visible)
         verify(findChild(feed, "feed.row.1.new").visible)
         // No progress bar: the status text says it (an app's `progress` is not drawn).
@@ -255,7 +255,7 @@ TestCase {
         verify(first.isNew)
         verify(first.pinned)
         verify(Qt.colorEqual(first.color, findChild(feed, "feed.important.1").color))
-        compare(findChild(feed, "feed.important.0.source").text, "Station Finder · Notification")
+        compare(findChild(feed, "feed.important.0.source").text, "Station Finder")
         const action = findChild(feed, "feed.important.0.action")
         verify(action.visible)
         compare(action.text, "Claim")

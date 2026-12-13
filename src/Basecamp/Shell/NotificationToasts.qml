@@ -154,6 +154,8 @@ Item {
                 objectName: "notificationToast." + index
                 width: root.cardWidth
                 raised: true
+                // A toast is what just happened; the same words Activity uses.
+                timeText: qsTr("just now")
                 notification: ({ id: nid, app: toast.app, level: level, title: title, body: body, icon: icon, read: false })
                 sender: root.appOf(toast.app)
                 // A toast leaves; the notification stays on top of Activity.

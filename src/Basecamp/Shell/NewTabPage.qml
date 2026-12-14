@@ -362,14 +362,15 @@ Rectangle {
 
     // ── Widgets (basecamp-experiments#49-#54) ───────────────────────────
     // Home under the search is a grid of widgets (HomeGrid.js): as many
-    // columns as the width takes, rows of one height. Edit home moves a card
+    // columns as the width takes, heights in quarter rows. Edit home moves a card
     // (drag it, or arrow keys), resizes it (its corner, or Shift and arrows)
     // and hides it (its x, or Delete); Done or Esc ends it. Home keeps one
     // layout per column count (homeStore, src/HomeLayoutStore). A widget
     // with nothing to show says what will show up there.
     property bool editing: false
     readonly property int gap: Theme.spacing.medium
-    readonly property int pitchY: HomeGrid.kRowHeight + gap
+    // One step of a card's height (HomeGrid.kRowSteps a row), with the gap.
+    readonly property real pitchY: HomeGrid.stepPitch(gap)
     readonly property real pitchX: gridArea.columnWidth + gap
     readonly property int columns: HomeGrid.columnsFor(gridArea.width)
     readonly property var saved: HomeGrid.fromSettings(HomeGrid.parse(
@@ -378,7 +379,8 @@ Rectangle {
     // Home's widgets: the four unless hidden, then the tag widgets added.
     readonly property var shownWidgets:
         HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0).concat(saved.added)
-    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns, root.shownWidgets, root.fitRows)
+    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns, root.shownWidgets, root.fitRows,
+                                                     root.needRows)
     // What Edit home's Add widget offers: the hidden ones, then Activity for
     // each tag the feed has (Important and Basecamp first) not on home yet.
     readonly property var addableWidgets: {
@@ -398,6 +400,22 @@ Rectangle {
         const content = labelMeasure.implicitHeight + root.labelGap(id)
             + lines * root.tileHeight(id) + root.cardPaddingV(id) * 2
         return Math.max(1, Math.ceil((content + root.gap) / root.pitchY))
+    }
+    // Steps each card's content needs (HomeGrid.layoutFor's needRows), as it
+    // was last drawn: a card is never shorter, so nothing is cut. A card
+    // notes its height in `drawnNeeds`; noteNeeds takes them in once the
+    // grid has settled, so the layout never changes under a card mid-draw.
+    property var contentRows: ({})
+    property var drawnNeeds: ({})
+    function needRows(id) { return root.contentRows[id] || 0 }
+    function noteNeed(id, px) {
+        root.drawnNeeds[id] = Math.ceil((px + root.gap) / root.pitchY)
+        Qt.callLater(root.noteNeeds)
+    }
+    function noteNeeds() {
+        const next = Object.assign({}, root.contentRows, root.drawnNeeds)
+        root.drawnNeeds = {}
+        if (Object.keys(next).some(id => next[id] !== root.contentRows[id])) root.contentRows = next
     }
     // Recent apps sits in one row: a tighter card and tiles.
     function cardPadding(id) { return Theme.spacing.medium }
@@ -798,7 +816,7 @@ Rectangle {
                 visible: !root.fullPage
                 width: body.width
                 height: Math.max(0, HomeGrid.rowsOf(root.layout) * root.pitchY - root.gap)
-                    + (dragging.id !== "" ? root.pitchY * 2 : 0)
+                    + (dragging.id !== "" ? root.pitchY * HomeGrid.kRowSteps * 2 : 0)
 
                 readonly property real columnWidth:
                     (width - (root.columns - 1) * root.gap) / root.columns
@@ -834,7 +852,8 @@ Rectangle {
         required property var block
         readonly property string wid: block.id
         readonly property bool held: dragging.id === wid
-        readonly property var limits: HomeGrid.sizeLimits(block, root.columns, gridArea.columnWidth, root.gap, root.fitRows)
+        readonly property var limits: HomeGrid.sizeLimits(block, root.columns, gridArea.columnWidth, root.gap,
+                                                          root.fitRows, root.needRows)
 
         objectName: "newTab.widget." + wid
         x: held ? dragging.startX + (dragging.mode === "move" ? mover.activeTranslation.x : 0)
@@ -889,6 +908,9 @@ Rectangle {
             anchors.bottomMargin: root.cardPaddingV(card.wid)
             enabled: !root.editing
             clip: true
+            // The card's height its content needs, padding and all.
+            readonly property real need: item ? item.implicitHeight + anchors.topMargin + anchors.bottomMargin : 0
+            onNeedChanged: if (item) root.noteNeed(card.wid, need)
             sourceComponent: card.wid === "welcome" ? welcomeWidget
                            : card.wid === "recent" ? recentWidget
                            : card.wid === "apps" ? appsWidget

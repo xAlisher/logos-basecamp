@@ -61,7 +61,7 @@ TestCase {
         compare(block(taller, "activity").h, f.h + 1)
         // Never shorter than kMinRows.
         let shrunk = l
-        for (let i = 0; i < 10; ++i) shrunk = HomeGrid.keyResize(shrunk, "activity", 0, -1, limits)
+        for (let i = 0; i < 40; ++i) shrunk = HomeGrid.keyResize(shrunk, "activity", 0, -1, limits)
         compare(block(shrunk, "activity").h, HomeGrid.kMinRows)
         verify(noOverlaps(taller))
     }
@@ -120,8 +120,8 @@ TestCase {
 
     function test_saved_settings_are_made_safe() {
         compare(HomeGrid.fromSettings(null), { hidden: [], layouts: {}, added: [] })
-        compare(HomeGrid.fromSettings({ version: 3, hidden: ["apps"] }), { hidden: [], layouts: {}, added: [] })
-        compare(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf([], {}))).version, 2)
+        compare(HomeGrid.fromSettings({ version: 4, hidden: ["apps"] }), { hidden: [], layouts: {}, added: [] })
+        compare(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf([], {}))).version, 3)
         const s = HomeGrid.fromSettings({ version: 1, hidden: ["apps", "apps", "evil", 3],
                                           layouts: { "2": { columns: 2, blocks: [] }, "9": {}, "x": 1 } })
         compare(s.hidden, ["apps"])
@@ -156,10 +156,11 @@ TestCase {
         compare(s.hidden, [])
         const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).sort(), ["activity", "apps", "nodes", "recent"])
-        compare(block(l, "activity"), { id: "activity", x: 1, y: 0, w: 1, h: 4 }, "keeps the Feed's place")
+        // Whole rows then, steps now (kRowSteps a row).
+        compare(block(l, "activity"), { id: "activity", x: 1, y: 0, w: 1, h: 16 }, "keeps the Feed's place")
         verify(noOverlaps(l))
         // The others close up: no hole where Notifications and Activity were.
-        compare(block(l, "apps").y, 4)
+        compare(block(l, "apps").y, 16)
     }
 
     function test_v1_without_a_feed_keeps_the_old_activity_place() {
@@ -172,11 +173,11 @@ TestCase {
         const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).filter(id => id === "activity").length, 1, "never twice")
         compare(block(l, "activity").x, 1)
-        compare(block(l, "activity").h, 3)
+        compare(block(l, "activity").h, 12)
         verify(noOverlaps(l))
         // Only Notifications: its place.
         const n = HomeGrid.fromSettings(v1([], [{ id: "notifications", x: 1, y: 3, w: 1, h: 2 }]))
-        compare(n.layouts["2"].blocks, [{ id: "activity", x: 1, y: 3, w: 1, h: 2 }])
+        compare(n.layouts["2"].blocks, [{ id: "activity", x: 1, y: 12, w: 1, h: 8 }])
     }
 
     function test_v1_hidden_only_if_all_three_were() {
@@ -195,9 +196,74 @@ TestCase {
         const l = HomeGrid.layoutFor(s.layouts, 2, others())
         compare(ids(l).filter(id => id === "activity").length, 1)
         verify(noOverlaps(l))
-        // Saved again, it is version 2 and reads back the same.
+        // Saved again, it is version 3 and reads back the same.
         const again = HomeGrid.fromSettings(HomeGrid.parse(JSON.stringify(HomeGrid.settingsOf(s.hidden, s.layouts))))
         compare(again, s)
+    }
+
+    // ── Settings version 2: heights in whole rows; version 3 counts steps ──
+
+    function test_v2_rows_become_steps_and_look_the_same() {
+        const s = HomeGrid.fromSettings({ version: 2, hidden: ["apps"], added: ["mining"], layouts: {
+            "3": { columns: 3, blocks: [{ id: "recent", x: 0, y: 0, w: 2, h: 1 },
+                                        { id: "nodes", x: 0, y: 1, w: 1, h: 2 },
+                                        { id: "mining", x: 1, y: 1, w: 1, h: 2 },
+                                        { id: "activity", x: 2, y: 0, w: 1, h: 4 }] } } })
+        compare(s.hidden, ["apps"])
+        compare(s.added, ["mining"])
+        const l = HomeGrid.layoutFor(s.layouts, 3, ["recent", "activity", "nodes", "mining"])
+        const r = HomeGrid.kRowSteps
+        compare(block(l, "nodes"), { id: "nodes", x: 0, y: r, w: 1, h: 2 * r })
+        compare(block(l, "mining"), { id: "mining", x: 1, y: r, w: 1, h: 2 * r })
+        compare(block(l, "activity"), { id: "activity", x: 2, y: 0, w: 1, h: 4 * r })
+        // The same pixels: a v2 card of h rows was h * (row + gap) - gap tall.
+        const gap = 16, pitch = HomeGrid.stepPitch(gap)
+        compare(block(l, "nodes").h * pitch - gap, 2 * (HomeGrid.kRowHeight + gap) - gap)
+        // Broken blocks pass through to the clamps, not a crash.
+        const b = HomeGrid.fromSettings({ version: 2, layouts: { "2": { blocks: [null, { id: "nodes", y: "x" }] } } })
+        verify(noOverlaps(HomeGrid.layoutFor(b.layouts, 2, ["nodes"])))
+    }
+
+    // ── A card never shorter than its content (needRows) ──
+
+    function test_a_card_is_never_shorter_than_its_content() {
+        const need = id => id === "mining" ? 5 : id === "epoch" ? 3 : 0
+        const saved = { "3": { columns: 3, blocks: [{ id: "mining", x: 0, y: 0, w: 1, h: 2 },
+                                                    { id: "epoch", x: 0, y: 2, w: 1, h: 9 },
+                                                    { id: "nodes", x: 1, y: 0, w: 1, h: 8 }] } }
+        const l = HomeGrid.layoutFor(saved, 3, ["mining", "epoch", "nodes"], null, need)
+        compare(block(l, "mining").h, 5, "raised to its content")
+        compare(block(l, "epoch").h, 9, "taller than its content stays so")
+        compare(block(l, "epoch").y, 5, "the card under it moves down")
+        compare(block(l, "nodes").h, 8, "nothing known, nothing changes")
+        verify(noOverlaps(l))
+        // The handles stop at the content; a fixed or fitted card ignores it.
+        compare(HomeGrid.sizeLimits(block(l, "mining"), 3, 380, 16, null, need).minH, 5)
+        compare(HomeGrid.sizeLimits(block(l, "nodes"), 3, 380, 16, null, need).minH, HomeGrid.kMinRows)
+        const fit = id => id === "recent" ? 3 : 0
+        const r = HomeGrid.layoutFor({}, 3, ["recent"], fit, id => 9)
+        compare(block(r, "recent").h, 3)
+    }
+
+    function test_shrunk_to_its_content_a_card_follows_it() {
+        const need = id => id === "epoch" ? 3 : 0
+        const saved = { "3": { columns: 3, blocks: [{ id: "epoch", x: 0, y: 0, w: 1, h: 8 }] } }
+        const l = HomeGrid.layoutFor(saved, 3, ["epoch"], null, need)
+        const limits = HomeGrid.sizeLimits(block(l, "epoch"), 3, 380, 16, null, need)
+        // One step at a time down to the content: saved as kMinRows there.
+        let k = l
+        for (let i = 0; i < 4; ++i) k = HomeGrid.keyResize(k, "epoch", 0, -1, limits)
+        compare(block(k, "epoch").h, 4)
+        k = HomeGrid.keyResize(k, "epoch", 0, -1, limits)
+        compare(block(k, "epoch").h, HomeGrid.kMinRows)
+        // A handle dragged past the content does the same.
+        const pitch = HomeGrid.stepPitch(16)
+        compare(HomeGrid.snapSize(300, 10, 396, pitch, 16, limits).h, HomeGrid.kMinRows)
+        compare(HomeGrid.snapSize(300, 5 * pitch - 16, 396, pitch, 16, limits).h, 5)
+        // Then it is as tall as its content, whatever that becomes.
+        const shown = { "3": k }
+        compare(block(HomeGrid.layoutFor(shown, 3, ["epoch"], null, need), "epoch").h, 3)
+        compare(block(HomeGrid.layoutFor(shown, 3, ["epoch"], null, id => 6), "epoch").h, 6)
     }
 
     // ── Welcome: on top, the whole width, its own height; once ──

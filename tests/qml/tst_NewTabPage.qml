@@ -342,8 +342,9 @@ TestCase {
         const row = find(page, "newTab.recent")
         verify(row.children.length > 1)
         const widget = find(page, "newTab.widget.recent")
-        compare(widget.height, page.pitchY - page.gap, "recent is one grid row")
-        verify(row.mapToItem(widget, 0, row.height).y <= widget.height, "recent fits its card")
+        const bottom = row.mapToItem(widget, 0, row.height).y + page.cardPaddingV("recent")
+        verify(bottom <= widget.height, "recent fits its card")
+        verify(widget.height - bottom < page.pitchY, "and is no more than a step taller")
         const grid = find(page, "newTab.grid")
         const apps = find(page, "newTab.widget.apps")
         verify(grid.mapToItem(apps, 0, grid.height).y <= apps.height, "every app inside the card")
@@ -351,6 +352,30 @@ TestCase {
         // Home's scroll bar is on the window's edge, not the column's.
         const bar = find(page, "newTab.scrollBar")
         compare(bar.x + bar.width, page.width)
+    }
+
+    function test_widgets_fit_their_content_and_old_saves_keep_their_size() {
+        // Version 2 (whole rows): Logos Nodes and Mining two rows each.
+        homeStore.layout = JSON.stringify({ version: 2, hidden: ["welcome", "activity"], added: ["mining"],
+            layouts: { "3": { columns: 3, blocks: [{ id: "nodes", x: 0, y: 0, w: 1, h: 2 },
+                                                   { id: "mining", x: 1, y: 0, w: 1, h: 2 }] } } })
+        const page = makePage(1280)
+        const twoRows = 2 * (140 + page.gap) - page.gap
+        compare(find(page, "newTab.widget.nodes").height, twoRows, "the size it had")
+        compare(find(page, "newTab.widget.mining").height, twoRows)
+        // Shrunk with Shift+Up until it stops: as tall as its content, no less.
+        page.editing = true
+        // Each press lays the grid out again: the card is a new one each time.
+        for (let i = 0; i < 12; ++i) {
+            find(page, "newTab.widget.mining").forceActiveFocus()
+            keyClick(Qt.Key_Up, Qt.ShiftModifier)
+        }
+        tryVerify(() => find(page, "newTab.widget.mining").height < twoRows, 2000, "shrunk")
+        const fitted = find(page, "newTab.widget.mining")
+        const need = find(page, "newTab.mining").implicitHeight + 2 * page.cardPaddingV("mining")
+        verify(fitted.height >= need, fitted.height + " holds " + need)
+        verify(fitted.height - need < page.pitchY, "and is no more than a step taller")
+        page.editing = false
     }
 
     function test_edit_home_adds_an_activity_widget_per_tag() {

@@ -28,21 +28,22 @@ function arr(v) {
 // fixedBlock gives it (Welcome: every saved layout gets it once; hidden, it
 // stays hidden).
 var kWidgets = [
-    { id: "welcome",  w: 4, h: 2, top: true },
-    { id: "recent",   w: 2, h: 1 },
-    { id: "activity", w: 1, h: 4, lead: true },
-    { id: "apps",     w: 2, h: 3 },
-    { id: "nodes",    w: 1, h: 2 }
+    { id: "welcome",  w: 4, h: 8, top: true },
+    { id: "recent",   w: 2, h: 4 },
+    { id: "activity", w: 1, h: 16, lead: true },
+    { id: "apps",     w: 2, h: 12 },
+    { id: "nodes",    w: 1, h: 8 }
 ]
 function widgetIds() { return kWidgets.map(function (w) { return w.id }) }
 function isWidget(id) { return widgetIds().indexOf(id) >= 0 || isAddedWidget(id) }
 
 // Widgets home shows only once added from Edit home (saved in `added`),
-// each with the block it starts with.
+// each with the block it starts with: Mining and Epoch as tall as their
+// content (kMinRows, raised by layoutFor's needRows), Resources two rows.
 var kOptionalWidgets = [
     { id: "mining",    w: 1, h: 2 },
     { id: "epoch",     w: 1, h: 2 },
-    { id: "resources", w: 1, h: 2 }
+    { id: "resources", w: 1, h: 8 }
 ]
 function optionalWidgetIds() { return kOptionalWidgets.map(function (w) { return w.id }) }
 // Added rather than built in: an optional widget or an Activity tag one.
@@ -71,15 +72,21 @@ function maxWidth(id, columns) {
     return isNarrowWidget(id) ? Math.max(1, Math.floor(columns / 3)) : columns
 }
 
+// A card's y and h count steps, a quarter of a kRowHeight row each (settings
+// version 3; version 2 counted whole rows), so a card can be made about as
+// tall as its content. A step is (kRowHeight + gap) / kRowSteps px.
 var kRowHeight = 140
+var kRowSteps = 4
+function stepPitch(gap) { return (kRowHeight + gap) / kRowSteps }
+// The least a card is from its handles; its content may need more (needRows).
 var kMinRows = 2
 var kMaxColumns = 4
 // A widget shown since the layout was saved.
-var kNewBlock = { w: 1, h: 3 }
+var kNewBlock = { w: 1, h: 12 }
 
-// Welcome's rows for a grid of `columns`: its steps sit side by side from
+// Welcome's height for a grid of `columns`: its steps sit side by side from
 // two columns on and stack (full-width buttons) on one.
-var kWelcomeRows = { 1: 6, 2: 4, 3: 3, 4: 3 }
+var kWelcomeRows = { 1: 24, 2: 16, 3: 12, 4: 12 }
 
 // The block a widget always has on `columns` ({ x, w, h }), or null when it
 // is free to move and resize: Welcome spans the grid at its own height.
@@ -100,7 +107,7 @@ function cell(v, fallback) {
 
 // Lower than any grid home makes (four cards of kMaxRows): a row
 // further down is from a broken save, and compact lifts it anyway.
-var kMaxY = 256
+var kMaxY = 1024
 
 // A block clamped to the grid: one column to all of them, kMinRows to
 // kMaxRows rows, not past its right edge, above its top or below kMaxY.
@@ -309,8 +316,10 @@ function cleanLayout(layout, columns, ids) {
 //
 // `fitRows(id, w)`, when given, is the rows a widget's content needs at `w`
 // columns (0: free to resize): such a widget is always that tall (Recent
-// apps one line, All apps every app).
-function layoutFor(saved, columns, ids, fitRows) {
+// apps one line, All apps every app). `needRows(id)`, when given, is the
+// least a free widget's content needs (0: unknown): it is never shorter, so
+// nothing is cut, and one saved at kMinRows follows its content.
+function layoutFor(saved, columns, ids, fitRows, needRows) {
     var out = savedOrDefault(saved || {}, columns, ids)
     for (var i = 0; i < out.blocks.length; ++i) {
         var b = out.blocks[i]
@@ -326,7 +335,20 @@ function layoutFor(saved, columns, ids, fitRows) {
                 out = settle(out, f.id, { x: f.x, w: f.w, h: rows })
         }
     }
+    if (needRows) {
+        for (var n = 0; n < out.blocks.length; ++n) {
+            var c = out.blocks[n]
+            var need = isFree(c.id, columns, fitRows) ? needRows(c.id) : 0
+            if (need > c.h)
+                out = settle(out, c.id, { x: c.x, w: c.w, h: need })
+        }
+    }
     return out
+}
+
+// Neither fixed (fixedBlock) nor fitted (fitRows): its height is the person's.
+function isFree(id, columns, fitRows) {
+    return !fixedBlock(id, columns) && !(fitRows && fitRows(id, 1) > 0)
 }
 
 function savedOrDefault(saved, columns, ids) {
@@ -432,40 +454,47 @@ function autoScrollStep(y, height, maxStep) {
 
 // ── resize (basecamp-experiments#52) ────────────────────────────────────
 
-// A card is at most this many rows tall from its handles, and never
-// narrower than one item card stays readable (px).
-var kMaxRows = 8
-// A fitted widget's rows (All apps with every app) go past kMaxRows, to this.
-var kMaxFitRows = 40
+// A card is at most this many steps tall from its handles (eight rows), and
+// never narrower than one item card stays readable (px).
+var kMaxRows = 32
+// A fitted widget's steps (All apps with every app) go past kMaxRows, to this.
+var kMaxFitRows = 160
 var kMinCardWidth = 280
 
 // What a card's handles allow, in cells: { minW, maxW, minH, maxH }; a
 // fixed widget (fixedBlock) only its own size. Width
 // from the narrowest that is kMinCardWidth px wide (or the card's own width
-// when it is narrower already) to the grid's right edge; height kMinRows to
-// kMaxRows.
-function sizeLimits(block, columns, columnWidth, gap, fitRows) {
+// when it is narrower already) to the grid's right edge; height from what
+// its content needs (needRows, at least kMinRows) to kMaxRows.
+function sizeLimits(block, columns, columnWidth, gap, fitRows, needRows) {
     var fixed = fixedBlock(block.id, columns)
     if (fixed) return { minW: fixed.w, maxW: fixed.w, minH: fixed.h, maxH: fixed.h }
     var fit = fitRows ? fitRows(block.id, block.w) : 0
-    var need = Math.max(1, Math.ceil((kMinCardWidth + gap) / (columnWidth + gap)))
+    var need = needRows ? Math.min(kMaxRows, needRows(block.id)) : 0
+    var needW = Math.max(1, Math.ceil((kMinCardWidth + gap) / (columnWidth + gap)))
     var maxW = Math.max(1, Math.min(maxWidth(block.id, columns), columns - block.x))
     return {
-        minW: Math.min(need, block.w, maxW),
+        minW: Math.min(needW, block.w, maxW),
         maxW: maxW,
-        minH: fit > 0 ? fit : kMinRows,
+        minH: fit > 0 ? fit : Math.max(kMinRows, need),
         maxH: fit > 0 ? fit : kMaxRows
     }
 }
 
 // The cells a card `w` x `h` px tall snaps to (the nearest), within
-// `limits` (sizeLimits). `pitchX` and `pitchY` are a cell plus the gap.
+// `limits` (sizeLimits). `pitchX` is a column plus the gap, `pitchY` a step.
 function snapSize(w, h, pitchX, pitchY, gap, limits) {
     var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
     return {
         w: clamp(Math.round((w + gap) / pitchX), limits.minW, limits.maxW),
-        h: clamp(Math.round((h + gap) / pitchY), limits.minH, limits.maxH)
+        h: leastToFit(clamp(Math.round((h + gap) / pitchY), limits.minH, limits.maxH), limits)
     }
+}
+
+// A height at the least its handles allow is saved as kMinRows: the card
+// then follows its content (layoutFor's needRows), shorter or taller.
+function leastToFit(h, limits) {
+    return h <= limits.minH && limits.minH < limits.maxH ? kMinRows : h
 }
 
 // ── keyboard in edit mode (basecamp-experiments#54) ────────────────────
@@ -497,7 +526,7 @@ function keyMove(layout, id, dx, dy) {
 function keyResize(layout, id, dw, dh, limits) {
     var b = blockFor(layout, id)
     if (!b) return layout
-    var h = Math.max(limits.minH, Math.min(limits.maxH, b.h + dh))
+    var h = leastToFit(Math.max(limits.minH, Math.min(limits.maxH, b.h + dh)), limits)
     if (dw > 0 && b.w + dw > limits.maxW && b.w + dw <= layout.columns)
         return settle(layout, id, { x: layout.columns - (b.w + dw), w: b.w + dw, h: h })
     var w = Math.max(limits.minW, Math.min(limits.maxW, b.w + dw))
@@ -507,7 +536,7 @@ function keyResize(layout, id, dw, dh, limits) {
 
 // What home saves: the widgets it hides and its layouts, one per column
 // count.
-var kVersion = 2
+var kVersion = 3
 // `added`: the added widgets (isAddedWidget) home shows, in the order added.
 function settingsOf(hidden, layouts, added) {
     return { version: kVersion, hidden: hidden, layouts: layouts, added: arr(added) }
@@ -546,7 +575,27 @@ function migrateV1(settings) {
         }
         layouts[k] = Object.assign({}, l, { blocks: out })
     }
-    return { version: kVersion, hidden: outHidden, layouts: layouts }
+    return { version: 2, hidden: outHidden, layouts: layouts }
+}
+
+// Version 2 counted whole rows; version 3 counts steps (kRowSteps a row).
+// Each block's y and h are scaled, so the cards keep their size and place.
+function migrateV2(settings) {
+    var layouts = {}
+    var inLayouts = settings.layouts && typeof settings.layouts === "object" ? settings.layouts : {}
+    for (var k in inLayouts) {
+        if (!inLayouts.hasOwnProperty(k)) continue
+        var l = inLayouts[k]
+        if (!l || typeof l !== "object") continue
+        layouts[k] = Object.assign({}, l, { blocks: arr(l.blocks).map(function (b) {
+            if (!b || typeof b !== "object") return b
+            var out = Object.assign({}, b)
+            if (typeof b.y === "number") out.y = b.y * kRowSteps
+            if (typeof b.h === "number") out.h = b.h * kRowSteps
+            return out
+        }) })
+    }
+    return Object.assign({}, settings, { version: kVersion, layouts: layouts })
 }
 
 // What was saved, made safe: { hidden, layouts }; nothing hidden and no
@@ -554,6 +603,7 @@ function migrateV1(settings) {
 function fromSettings(settings) {
     var out = { hidden: [], layouts: {}, added: [] }
     if (settings && typeof settings === "object" && settings.version === 1) settings = migrateV1(settings)
+    if (settings && typeof settings === "object" && settings.version === 2) settings = migrateV2(settings)
     if (!settings || typeof settings !== "object" || settings.version !== kVersion) return out
     var hidden = arr(settings.hidden)
     for (var i = 0; i < hidden.length; ++i)

@@ -131,6 +131,10 @@ public:
     void pullWork();
 
     bool ownsChoice(const QString& id) const { return m_choices.contains(id); }
+    // A chooser for a later hop of a chained request: {origin, need, hops}, the
+    // apps' names (an app's backend as its app), as intents_module attested
+    // them. Empty for a request nobody passed on.
+    QVariantMap chainFor(const QString& id) const { return m_chains.value(id); }
     void choose(const QString& id, const QString& provider);
     void cancelChoice(const QString& id);
     // An app started for a pick didn't load: the pick is answered, and
@@ -245,6 +249,7 @@ private:
     QHash<QString, qint64> m_inputAtMs;          // app -> its unspent click
     QSet<QString> m_choices;                     // chooser work ids on screen
     QHash<QString, QHash<QString, QString>> m_choiceModules;   // chooser -> shown name -> module
+    QHash<QString, QVariantMap> m_chains;   // chooser -> who asked first, the hops, the need
     QSet<QString> m_shellDeliveries;             // deliver work ids the shell owes an answer
     QHash<QString, QList<std::function<void()>>> m_starting;   // app -> picks waiting for it
     QHash<QString, QTimer*> m_startTimers;       // app -> when to give up waiting

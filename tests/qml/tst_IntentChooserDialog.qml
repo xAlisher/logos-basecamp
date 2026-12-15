@@ -63,6 +63,40 @@ TestCase {
     // is not the unguarded one. But then it is asking for consent, not a pick,
     // and "Choose an app" over a list of one names an action the user cannot
     // take.
+    // A request passed on by a headless router leads with what the app the
+    // person was in needs, in the router's words; the hops stay under Details;
+    // a name that reads "%2" stays a name; nothing is remembered for it.
+    function test_a_chained_request_leads_with_the_need() {
+        var dlg = dialogComp.createObject(testCase, {
+            chainLookup: function (id) {
+                return id === "d-c1" ? { origin: "chat_ui", need: "a messaging membership to send",
+                                          hops: ["chat_ui", "%2_module"] } : ({});
+            },
+            rememberLookup: function () { return true; }
+        });
+        dlg.openWith({ dispatchId: "d-c1", intent: "rln.ensure_membership",
+                       requesterName: "%2_module", providers: testCase.oneProvider });
+        var need = deepFind(dlg, "intentChooserNeed");
+        var toggle = deepFind(dlg, "intentChooserChainToggle");
+        var path = deepFind(dlg, "intentChooserChain");
+        verify(need && toggle && path, "the chain rows must be reachable");
+        verify(need.visible);
+        compare(need.text, "chat_ui needs a messaging membership to send.");
+        verify(!path.visible, "the hops wait under Details");
+        toggle.activated("");
+        verify(path.visible);
+        compare(path.text, "Asked by chat_ui › %2_module, passed on as rln.ensure_membership.");
+        verify(!deepFind(dlg, "intentChooserRemember").visible, "nothing is remembered for a chained request");
+        dlg.closeFor("d-c1");
+        tryVerify(function () { return !dlg.visible; }, 5000, "closed");
+
+        // A plain request shows none of it.
+        dlg.openWith({ dispatchId: "d-c2", intent: "wallet.send",
+                       requesterName: "chat_ui", providers: testCase.oneProvider });
+        verify(!need.visible && !toggle.visible && !path.visible);
+        dlg.destroy();
+    }
+
     function test_the_title_asks_to_confirm_when_there_is_nothing_to_choose() {
         var dlg = dialogComp.createObject(testCase);
 

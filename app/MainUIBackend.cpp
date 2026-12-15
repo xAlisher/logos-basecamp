@@ -1395,6 +1395,11 @@ void MainUIBackend::intentChooserClosed(const QString& dispatchId)
 
 // ── Remembered choices (#612) ───────────────────────────────────────────────
 
+QVariantMap MainUIBackend::intentChainFor(const QString& dispatchId) const
+{
+    return m_intentsHost ? m_intentsHost->chainFor(dispatchId) : QVariantMap();
+}
+
 void MainUIBackend::requestIntentChooser(const QString& id, const QString& intent,
                                          const QString& requester, const QVariantList& providers)
 {

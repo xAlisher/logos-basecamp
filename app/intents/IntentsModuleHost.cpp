@@ -477,6 +477,15 @@ void IntentsModuleHost::handle(const QJsonObject& item)
         }
         m_choices.insert(id);
         m_choiceModules.insert(id, modules);
+        if (item.contains(QStringLiteral("chain"))) {
+            QStringList hops;
+            for (const QJsonValue& hop : item.value(QStringLiteral("chain")).toArray())
+                hops.append(nameFor(hop.toObject().value(QStringLiteral("module")).toString()));
+            m_chains.insert(id, QVariantMap{
+                {QStringLiteral("origin"), nameFor(item.value(QStringLiteral("originRequester")).toString())},
+                {QStringLiteral("need"), item.value(QStringLiteral("need")).toString().left(80)},
+                {QStringLiteral("hops"), hops}});
+        }
         emit chooserRequested(id, item.value(QStringLiteral("intent")).toString(),
                               nameFor(item.value(QStringLiteral("requester")).toString()), providers);
     } else if (kind == QStringLiteral("present")) {
@@ -496,6 +505,7 @@ void IntentsModuleHost::handle(const QJsonObject& item)
     } else if (kind == QStringLiteral("dismiss")) {
         const QString work = item.value(QStringLiteral("work")).toString();
         m_choiceModules.remove(work);
+        m_chains.remove(work);
         if (m_choices.remove(work)) emit chooserDismissed(work);
         if (m_shellDeliveries.remove(work)) emit shellDeliveryEnded(work);
     } else if (kind == QStringLiteral("pending")) {
@@ -530,6 +540,7 @@ void IntentsModuleHost::handle(const QJsonObject& item)
 
 void IntentsModuleHost::choose(const QString& id, const QString& shown)
 {
+    m_chains.remove(id);
     if (!m_choices.remove(id)) return;
     // Only one of the providers it offered: anything else starts nothing.
     const QString module = m_choiceModules.take(id).value(shown);
@@ -551,6 +562,7 @@ void IntentsModuleHost::choose(const QString& id, const QString& shown)
 
 void IntentsModuleHost::cancelChoice(const QString& id)
 {
+    m_chains.remove(id);
     m_choiceModules.remove(id);
     if (!m_choices.remove(id)) return;
     answer(id, {{QStringLiteral("action"), QStringLiteral("cancel")}});

@@ -31,6 +31,9 @@ IntentDialog {
     property var installableLookup: function (intent) { return [] }
     // Whether this requester's choice may be remembered (never a link's).
     property var rememberLookup:    function (requester) { return false }
+    // A later hop of a chained request: {origin, need, hops}, or {} (Basecamp's
+    // IntentsModuleHost::chainFor, attested by intents_module).
+    property var chainLookup:       function (dispatchId) { return ({}) }
 
     // ── The request on screen. Read-only: openWith() is the only way in, so
     //    the four fields cannot drift out of step with each other. ───────────
@@ -93,7 +96,11 @@ IntentDialog {
         d.selected      = d.providers.length === 1 ? (d.providers[0].moduleName || "") : ""
         d.answered      = false
         d.remember      = "once"
-        d.canRemember   = root.rememberLookup(d.requesterName) === true
+        d.chain         = root.chainLookup(d.dispatchId) || ({})
+        d.chainShown    = false
+        // A remembered answer would be keyed on the hop that passed it on, not
+        // on the app the person was in: a chained request is answered once.
+        d.canRemember   = !d.chained && root.rememberLookup(d.requesterName) === true
         open()
     }
 
@@ -179,6 +186,15 @@ IntentDialog {
 
         property string remember: "once"
         property bool canRemember: false
+        // One pass, so a name that reads "%2" stays a name.
+        function fill(template, values) {
+            return template.replace(/%([1-9])/g, (match, n) => n <= values.length ? values[n - 1] : match);
+        }
+        property var chain: ({})
+        property bool chainShown: false
+        readonly property bool chained: (d.chain.hops || []).length > 0
+        // "Chat > Delivery Module", each hop by its name as the registry has it.
+        readonly property string path: (d.chain.hops || []).map(h => root.displayNameLookup(h)).join(" › ")
 
         // Human phrasing for the shell's own capabilities. Anything else falls
         // back to the raw name rather than inventing wording for a capability
@@ -261,8 +277,37 @@ IntentDialog {
     contentItem: ColumnLayout {
         spacing: Theme.spacing.medium
 
+        // A chained request leads with the need, in the words of the hop that
+        // passed it on, and with the app the person was in: who asked first.
+        LogosText {
+            objectName: "intentChooserNeed"
+            Layout.fillWidth: true
+            visible: d.chained
+            text: d.chain.need
+                  ? d.fill(qsTr("%1 needs %2."), [root.displayNameLookup(d.chain.origin), d.chain.need])
+                  : d.fill(qsTr("%1 wants to %2."), [root.displayNameLookup(d.chain.origin), d.intentLabel])
+            font.pixelSize: Theme.typography.primaryText
+            wrapMode: Text.Wrap
+        }
+        LogosLink {
+            objectName: "intentChooserChainToggle"
+            visible: d.chained
+            text: d.chainShown ? qsTr("Hide") : qsTr("Details")
+            onActivated: d.chainShown = !d.chainShown
+        }
+        LogosText {
+            objectName: "intentChooserChain"
+            Layout.fillWidth: true
+            visible: d.chained && d.chainShown
+            text: d.fill(qsTr("Asked by %1, passed on as %2."), [d.path, d.intentName])
+            font.pixelSize: Theme.typography.secondaryText
+            color: Theme.palette.textSecondary
+            wrapMode: Text.Wrap
+        }
+
         LogosText {
             Layout.fillWidth: true
+            visible: !d.chained
             text: root.displayNameLookup(d.requesterName)
                   + qsTr(" wants to ") + d.intentLabel + "."
             font.pixelSize: Theme.typography.secondaryText
@@ -279,7 +324,7 @@ IntentDialog {
             font.pixelSize: Theme.typography.secondaryText
             color: Theme.palette.textSubtle
             elide: Text.ElideRight
-            visible: d.requesterName !== ""
+            visible: !d.chained && d.requesterName !== ""
                      && root.displayNameLookup(d.requesterName) !== d.requesterName
         }
 

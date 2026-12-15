@@ -269,6 +269,8 @@ public slots:
 
     // Friendly module label, resolved from the catalog with fallback to `name`.
     Q_INVOKABLE QString displayNameFor(const QString& moduleName) const;
+    // A chained request's chooser: {origin, need, hops} (IntentsModuleHost::chainFor).
+    Q_INVOKABLE QVariantMap intentChainFor(const QString& dispatchId) const;
     // Shows userDirectory in the system file manager; false if it couldn't.
     Q_INVOKABLE bool openUserDirectory() const;
 

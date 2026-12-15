@@ -40,7 +40,8 @@
     logos-storage-module.url = "github:logos-co/logos-storage-module/v3.1.0";
     logos-package-downloader-module.inputs.storage_module.follows = "logos-storage-module";
     logos-capability-module.url = "github:logos-co/logos-capability-module";
-    logos-intents-module.url = "github:logos-co/logos-intents-module";
+    # Intent chaining prototype: request_chained, routers, deferred present.
+    logos-intents-module.url = "github:xAlisher/logos-intents-module/48ea08ee34d74344efe378cde8d9a826cd4f8fe5";
     logos-modules-state-module.url = "github:logos-co/logos-modules-state-module";
     logos-package.url = "github:logos-co/logos-package";
     logos-package-manager-ui.url = "github:logos-co/logos-package-manager-ui";

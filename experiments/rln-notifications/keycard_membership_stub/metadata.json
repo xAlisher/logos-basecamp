@@ -1,0 +1,32 @@
+{
+  "name": "keycard_membership_stub",
+  "display_name": "Keycard membership (stub)",
+  "version": "0.1.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "testing",
+  "description": "Prototype stub, not a real app: a second answer to rln.membership.get, so Basecamp's chooser has two to list.",
+  "main": "keycard_membership_stub_plugin",
+  "view": "qml/Main.qml",
+  "dependencies": [],
+  "interface_dependencies": [
+    {"name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module"}
+  ],
+  "provides": [
+    {
+      "intent": "rln.membership.get",
+      "params": [
+        { "name": "network", "type": "string", "required": false, "description": "Which messaging network needs a membership" }
+      ]
+    }
+  ],
+  "uses": [],
+  "codegen": { "rep": "src/keycard_membership_stub.rep" },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+  },
+  "icon": "src/icons/icon.png",
+  "backend": "module"
+}

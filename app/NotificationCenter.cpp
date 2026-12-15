@@ -120,13 +120,65 @@ QString NotificationCenter::post(const QString& app, const QVariantMap& params, 
     const QVariant tag = params.value(QStringLiteral("tag"), QString());
     const QVariant important = params.value(QStringLiteral("important"), false);
     const QVariant action = params.value(QStringLiteral("action"), QString());
-    if (!isString(title) || !isString(body) || !isString(level) || !isString(tag)
-        || important.metaType().id() != QMetaType::Bool || !isString(action))
+    const QVariant clear = params.value(QStringLiteral("clear"), false);
+    if (!isString(title) && !(clear.metaType().id() == QMetaType::Bool && clear.toBool()))
         return fail("bad_request");
+    if (!isString(body) || !isString(level) || !isString(tag)
+        || important.metaType().id() != QMetaType::Bool
+        || clear.metaType().id() != QMetaType::Bool)
+        return fail("bad_request");
+
+    // The sender's problem is gone: its notification under `tag` goes.
+    if (clear.toBool()) {
+        if (tag.toString().isEmpty() || tag.toString().size() > kMaxTag)
+            return fail("bad_request");
+        if (!within(m_recent[app], now(), kPostsPerMinute))
+            return fail("failed");
+        for (int i = 0; i < m_items.size(); ++i) {
+            const QVariantMap old = m_items.at(i).toMap();
+            if (old.value(QStringLiteral("app")).toString() == app
+                && old.value(QStringLiteral("tag")).toString() == tag.toString()) {
+                m_items.removeAt(i);
+                emit itemsChanged();
+                break;
+            }
+        }
+        // Answered alike whether there was one: nothing to learn here.
+        return QStringLiteral("n%1").arg(++m_next);
+    }
+
+    // A label, or { label, intent, params? }: a button that asks for an intent.
+    QString a;
+    QString actionIntent;
+    QVariantMap actionParams;
+    if (isString(action)) {
+        a = action.toString().trimmed();
+    } else if (action.metaType().id() == QMetaType::QVariantMap) {
+        const QVariantMap am = action.toMap();
+        const QVariant label = am.value(QStringLiteral("label"));
+        const QVariant intent = am.value(QStringLiteral("intent"));
+        const QVariant ap = am.value(QStringLiteral("params"), QVariantMap());
+        if (!isString(label) || !isString(intent) || ap.metaType().id() != QMetaType::QVariantMap)
+            return fail("bad_request");
+        a = label.toString().trimmed();
+        actionIntent = intent.toString().trimmed();
+        actionParams = ap.toMap();
+        if (a.isEmpty() || actionIntent.isEmpty())
+            return fail("bad_request");
+        // Only what the host's rule allows: never a Basecamp intent, only one
+        // something installed or in the catalog answers (🛡️ G1, G2).
+        const QString refused = m_actionRule ? m_actionRule(app, actionIntent)
+                                             : QStringLiteral("bad_request");
+        if (!refused.isEmpty()) {
+            if (error) *error = refused;
+            return QString();
+        }
+    } else {
+        return fail("bad_request");
+    }
     const QString t = title.toString().trimmed();
     const QString b = body.toString().trimmed();
     const QString l = level.toString();
-    const QString a = action.toString().trimmed();
     if (t.isEmpty() || t.size() > kMaxTitle || b.size() > kMaxBody
         || tag.toString().size() > kMaxTag || !kLevels.contains(l) || a.size() > kMaxAction)
         return fail("bad_request");
@@ -157,6 +209,9 @@ QString NotificationCenter::post(const QString& app, const QVariantMap& params, 
     n[QStringLiteral("time")] = at;
     n[QStringLiteral("important")] = imp;
     n[QStringLiteral("action")] = imp ? a : QString();
+    n[QStringLiteral("actionIntent")] = imp ? actionIntent : QString();
+    n[QStringLiteral("actionParams")] = imp ? actionParams : QVariantMap();
+    n[QStringLiteral("senderName")] = m_nameFor ? m_nameFor(app) : QString();
     // Activity is never "new": nothing to see, nothing to do.
     n[QStringLiteral("read")] = !imp;
     n[QStringLiteral("open")] = imp && !a.isEmpty();
@@ -303,6 +358,24 @@ void NotificationCenter::activate(const QString& id)
         const QString app = n.value(QStringLiteral("app")).toString();
         markRead(id);
         emit activated(app);
+        return;
+    }
+}
+
+void NotificationCenter::activateAction(const QString& id)
+{
+    for (const QVariant& v : std::as_const(m_items)) {
+        const QVariantMap n = v.toMap();
+        if (n.value(QStringLiteral("id")).toString() != id)
+            continue;
+        const QString intent = n.value(QStringLiteral("actionIntent")).toString();
+        if (intent.isEmpty()) {
+            activate(id);
+            return;
+        }
+        markRead(id);
+        emit actionIntentRequested(id, n.value(QStringLiteral("app")).toString(), intent,
+                                   n.value(QStringLiteral("actionParams")).toMap());
         return;
     }
 }

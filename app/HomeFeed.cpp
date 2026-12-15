@@ -44,6 +44,7 @@ QVariantMap rowForNotification(const QVariantMap& n)
         { QStringLiteral("time"), n.value(QStringLiteral("time")).toLongLong() },
         { QStringLiteral("unseen"), !n.value(QStringLiteral("read")).toBool() },
         { QStringLiteral("level"), s(n, "level") },
+        { QStringLiteral("senderName"), s(n, "senderName") },
     };
 }
 

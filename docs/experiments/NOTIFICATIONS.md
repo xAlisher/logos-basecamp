@@ -143,6 +143,72 @@ Notifications say something happened in the app. Not for: re-engagement ("you ha
 opened…"), marketing or rating prompts, made-up urgency, repeating the same thing instead of
 using `tag`. Review enforces it for now; the per-app switch is the person's backstop.
 
+## Core modules, module state and intent buttons (prototype, 2026-12-15)
+
+Branch `exp-0.4/rln-notifications`, for the RLN membership proposal (an RLN membership problem
+reaches the person through a notification whose button asks for `rln.membership.get`). Prototype:
+the poster is a stub (`experiments/rln-notifications/`).
+
+**State is primary; the notification is one view of it.** A core module that declares
+
+```json
+"basecamp_state": { "method": "getMembershipState", "event": "membershipStateChanged" }
+```
+
+is read by Basecamp once it is loaded (so a state it reached before anyone listened still
+shows: a late starter, a missed event, a restart) and heard on every change after
+(`app/ModuleStateNotices`). The state is JSON in the module's own words:
+`{ status, reason?, notify: important|activity|none, title, body?, intent?, label?, params? }`.
+Basecamp keeps one notification per module under one tag: `important` is a toast with a button
+asking for `intent` (with `params`), `activity` a quiet row, `none` clears it. The same words twice
+show nothing new. Basecamp knows nothing about what the module does; `status` and `reason` are for
+the module's other readers (a chat app's backend, which can poll the same method).
+The sender is the module that was read (never a field of the state), shown by its own
+`display_name`; Settings › Notifications lists it with the same switch as an app.
+
+**Or the module posts itself** (`basecamp.notifications.post` through `intents_module`, declared in
+its `uses`): already taken without the click rule (`kServiceIntents` in `IntentsModuleHost`),
+since a notification opens nothing. Both are built; the stub's `postOwnNotification()` is this
+path. Recommended: derived from state, because a consumer that starts late or misses an event
+still shows the truth, the module needs no idea of Basecamp, and clearing is the state changing,
+not a second message the module must remember to send.
+
+**A button that asks for an intent.** `action` may be `{ label, intent, params? }` instead of a
+label. Clicking it makes Basecamp ask for `intent` itself (`shell_request`, under its own name, the
+person's click behind it), so it opens like any request Basecamp makes: one provider opens at once,
+several show the chooser with who published each. The notification stays pinned until its sender
+clears it (`clear: true` with its `tag`, or a state whose `notify` is `none`). The rule (🛡️ G1, G2),
+checked when posted and again on the click: never `basecamp.*` (nor the platform's reserved
+names), only an intent something installed or in the catalog provides; otherwise the whole
+notification is refused (`bad_request`), nothing shown. Basecamp adds the intent to the `uses` it
+declares to `intents_module` the first time a button asks for it.
+
+**Which broker.** The button goes through `intents_module`, so it reaches the apps whose
+*backend* provides the intent (`"backend": "module"`, `provides` in the app's metadata, built with
+the builder that emits the `deliver()` glue). An app that only declares it for its screen (the
+QML path) is not reachable from there, and the other way round (app-to-app-intents.md §9). The
+membership apps answer as backend-module apps: rln_ui (`rln-membership-intent` branch of
+rln-basecamp) and the stub `keycard_membership_stub`.
+
+| Part | File |
+|---|---|
+| Module state → notification | `app/ModuleStateNotices.{h,cpp}`, `MainUIBackend::syncModuleStates`; `tests/module_state_notices_test.cpp` |
+| Intent button, clear by tag, sender name | `NotificationCenter::post` (`action` map, `clear`, `senderName`), `activateAction`; `tests/notification_center_test.cpp` |
+| The rule and the request | `MainUIBackend::notificationActionRule`, `raiseNotificationIntent`; `IntentRegistry::installedProvides`, `isReservedIntent` |
+| Shell `uses` for buttons | `ShellIntents::moduleDeclaration(..., extraUses)` |
+| Names in the views | `Feed.sourceOf(app, apps, senderName)` (same clash guard as apps), `NotificationCard.qml` |
+| Stubs | `experiments/rln-notifications/` (`rln_notify_stub` core module, `keycard_membership_stub` app) |
+| Late start, for a test | `BASECAMP_STATE_WATCH_DELAY_MS` delays the first read |
+
+Not done: the desktop hand-off's button still opens the sender (no intent); a pending list for
+requests; the state contract is a proposal to agree with the RLN module's owner (payload of
+`rln.membership.get`, which module owns the state).
+
+Seen in the headless run (2026-12-15): the chooser says "main_ui wants to rln.membership.get." and
+offers "Never allow this app to ask for this" for Basecamp itself, where it should say "Basecamp"
+and drop that choice; providers get `main_ui` as the requester. At 390 the toast's button sits on
+the bottom bar with its lower edge cut.
+
 ## Presentation
 
 - **Activity button** in the tab bar (desktop, tablet), right of the tabs; at phone width in the

@@ -30,7 +30,8 @@ void registerWith(IntentRegistry* registry,
 QJsonObject moduleDeclaration(const QString& shellModuleName,
                               const QString& displayName,
                               const QString& iconSource,
-                              const QString& linkRequesterName)
+                              const QString& linkRequesterName,
+                              const QStringList& extraUses)
 {
     QStringList intents = kPackageConfirmIntents;
     for (const QString& intent : logos::defaultapps::restrictedIntents()) {
@@ -46,7 +47,9 @@ QJsonObject moduleDeclaration(const QString& shellModuleName,
     return QJsonObject{
         {QStringLiteral("name"), shellModuleName},
         {QStringLiteral("reservedPrefix"), QStringLiteral("basecamp.")},
-        {QStringLiteral("uses"), QJsonArray::fromStringList(kShellUses)},
+        // Plus what a notification's button asks for: Basecamp asks for it on
+        // the person's click (MainUIBackend::raiseNotificationIntent).
+        {QStringLiteral("uses"), QJsonArray::fromStringList(kShellUses + extraUses)},
         {QStringLiteral("provides"), QJsonArray::fromStringList(kNavigationIntents + kPackageConfirmIntents + kServiceIntents)},
         {QStringLiteral("handoff"), QJsonArray::fromStringList(kNavigationIntents)},
         {QStringLiteral("displayName"), displayName},

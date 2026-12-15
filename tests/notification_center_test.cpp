@@ -334,6 +334,144 @@ private slots:
             QVERIFY(!v.toMap().value(QStringLiteral("pinned")).toBool());
     }
 
+    // A core module's button that asks for an intent (docs/experiments/
+    // NOTIFICATIONS.md): kept with its intent and params, only when the
+    // host's rule allows it; clicking it asks, and does not open the sender.
+    void aButtonMayAskForAnIntentTheRuleAllows()
+    {
+        NotificationCenter c;
+        c.setNameResolver([](const QString& app) {
+            return app == QLatin1String("rln_notify_stub") ? QStringLiteral("Messaging membership") : QString();
+        });
+        QStringList asked;
+        c.setActionIntentRule([&asked](const QString& app, const QString& intent) {
+            asked << app + QLatin1Char(' ') + intent;
+            return intent == QLatin1String("rln.membership.get") ? QString() : QStringLiteral("bad_request");
+        });
+        const QVariantMap action{ { QStringLiteral("label"), QStringLiteral("Get a membership") },
+                                  { QStringLiteral("intent"), QStringLiteral("rln.membership.get") },
+                                  { QStringLiteral("params"), QVariantMap{ { QStringLiteral("network"), QStringLiteral("logos.test") } } } };
+        QString error;
+        const QString id = c.post(QStringLiteral("rln_notify_stub"),
+                                  { { QStringLiteral("title"), QStringLiteral("Messages can't be sent yet") },
+                                    { QStringLiteral("important"), true },
+                                    { QStringLiteral("level"), QStringLiteral("warning") },
+                                    { QStringLiteral("tag"), QStringLiteral("rln-membership") },
+                                    { QStringLiteral("action"), action },
+                                    { QStringLiteral("senderName"), QStringLiteral("Basecamp") } },
+                                  &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QCOMPARE(asked, QStringList{ QStringLiteral("rln_notify_stub rln.membership.get") });
+        const QVariantMap n = c.items().first().toMap();
+        QCOMPARE(n.value(QStringLiteral("action")).toString(), QStringLiteral("Get a membership"));
+        QCOMPARE(n.value(QStringLiteral("actionIntent")).toString(), QStringLiteral("rln.membership.get"));
+        QCOMPARE(n.value(QStringLiteral("actionParams")).toMap().value(QStringLiteral("network")).toString(),
+                 QStringLiteral("logos.test"));
+        // The name is the host's, never the request's.
+        QCOMPARE(n.value(QStringLiteral("senderName")).toString(), QStringLiteral("Messaging membership"));
+
+        QSignalSpy opened(&c, &NotificationCenter::activated);
+        QSignalSpy raised(&c, &NotificationCenter::actionIntentRequested);
+        c.activateAction(id);
+        QCOMPARE(opened.count(), 0);
+        QCOMPARE(raised.count(), 1);
+        QCOMPARE(raised.first().at(0).toString(), id);
+        QCOMPARE(raised.first().at(1).toString(), QStringLiteral("rln_notify_stub"));
+        QCOMPARE(raised.first().at(2).toString(), QStringLiteral("rln.membership.get"));
+        // Asking is not done: it stays pinned until its sender clears it.
+        QVERIFY(c.items().first().toMap().value(QStringLiteral("pinned")).toBool());
+
+        // A label alone still opens the sender.
+        const QString plain = c.post(QStringLiteral("radio_ui"),
+                                     { { QStringLiteral("title"), QStringLiteral("New station") },
+                                       { QStringLiteral("important"), true },
+                                       { QStringLiteral("action"), QStringLiteral("Listen") } });
+        c.activateAction(plain);
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(raised.count(), 1);
+    }
+
+    void aButtonAskingForWhatTheRuleRefusesIsRefused_data()
+    {
+        QTest::addColumn<QVariant>("action");
+        QTest::addColumn<int>("ruleCalls");
+        auto a = [](const QString& intent) {
+            return QVariant(QVariantMap{ { QStringLiteral("label"), QStringLiteral("Go") },
+                                         { QStringLiteral("intent"), intent } });
+        };
+        QTest::newRow("refused by the rule (basecamp.*)") << a(QStringLiteral("basecamp.packages.confirm_install")) << 1;
+        QTest::newRow("refused by the rule (nothing provides)") << a(QStringLiteral("nobody.answers")) << 1;
+        QTest::newRow("no intent") << a(QString()) << 0;
+        QTest::newRow("no label") << QVariant(QVariantMap{ { QStringLiteral("intent"), QStringLiteral("rln.membership.get") } }) << 0;
+        QTest::newRow("params not a map") << QVariant(QVariantMap{ { QStringLiteral("label"), QStringLiteral("Go") },
+                                                                   { QStringLiteral("intent"), QStringLiteral("rln.membership.get") },
+                                                                   { QStringLiteral("params"), QStringLiteral("x") } }) << 0;
+        QTest::newRow("a list") << QVariant(QVariantList{ QStringLiteral("Go") }) << 0;
+    }
+
+    void aButtonAskingForWhatTheRuleRefusesIsRefused()
+    {
+        QFETCH(QVariant, action);
+        QFETCH(int, ruleCalls);
+        NotificationCenter c;
+        int calls = 0;
+        c.setActionIntentRule([&calls](const QString&, const QString& intent) {
+            ++calls;
+            return intent == QLatin1String("rln.membership.get") ? QString() : QStringLiteral("bad_request");
+        });
+        QString error;
+        const QString id = c.post(QStringLiteral("rln_notify_stub"),
+                                  { { QStringLiteral("title"), QStringLiteral("T") },
+                                    { QStringLiteral("important"), true },
+                                    { QStringLiteral("action"), action } },
+                                  &error);
+        QVERIFY(id.isEmpty());
+        QCOMPARE(error, QStringLiteral("bad_request"));
+        QCOMPARE(calls, ruleCalls);
+        QVERIFY(c.items().isEmpty());
+    }
+
+    // No rule set: no intent button at all (fail closed).
+    void withoutARuleNoIntentButtonIsTaken()
+    {
+        NotificationCenter c;
+        QString error;
+        const QString id = c.post(QStringLiteral("rln_notify_stub"),
+                                  { { QStringLiteral("title"), QStringLiteral("T") },
+                                    { QStringLiteral("important"), true },
+                                    { QStringLiteral("action"), QVariantMap{ { QStringLiteral("label"), QStringLiteral("Go") },
+                                                                             { QStringLiteral("intent"), QStringLiteral("rln.membership.get") } } } },
+                                  &error);
+        QVERIFY(id.isEmpty());
+        QCOMPARE(error, QStringLiteral("bad_request"));
+    }
+
+    // The sender's problem is gone: `clear` removes its notification under
+    // the tag, and only its own.
+    void clearRemovesTheSendersTaggedOneOnly()
+    {
+        NotificationCenter c;
+        c.post(QStringLiteral("rln_notify_stub"), { { QStringLiteral("title"), QStringLiteral("Mine") },
+                                                    { QStringLiteral("important"), true },
+                                                    { QStringLiteral("tag"), QStringLiteral("rln-membership") } });
+        c.post(QStringLiteral("other_module"), { { QStringLiteral("title"), QStringLiteral("Theirs") },
+                                                 { QStringLiteral("important"), true },
+                                                 { QStringLiteral("tag"), QStringLiteral("rln-membership") } });
+        QCOMPARE(c.items().size(), 2);
+        QString error;
+        QVERIFY(!c.post(QStringLiteral("rln_notify_stub"), { { QStringLiteral("clear"), true },
+                                                             { QStringLiteral("tag"), QStringLiteral("rln-membership") } },
+                        &error).isEmpty());
+        QCOMPARE(c.items().size(), 1);
+        QCOMPARE(c.items().first().toMap().value(QStringLiteral("app")).toString(), QStringLiteral("other_module"));
+        // Nothing left under the tag: answered alike.
+        QVERIFY(!c.post(QStringLiteral("rln_notify_stub"), { { QStringLiteral("clear"), true },
+                                                             { QStringLiteral("tag"), QStringLiteral("rln-membership") } }).isEmpty());
+        // No tag: nothing to clear.
+        QVERIFY(c.post(QStringLiteral("rln_notify_stub"), { { QStringLiteral("clear"), true } }, &error).isEmpty());
+        QCOMPARE(error, QStringLiteral("bad_request"));
+    }
+
     void desktopIsOnByDefaultAndRemembered()
     {
         {

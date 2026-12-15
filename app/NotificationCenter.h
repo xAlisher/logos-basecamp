@@ -64,6 +64,10 @@ public:
     void setDesktop(bool on);
 
     // Validate and store a notification from `app` (the attested requester).
+    // `action` is a label (the button opens the sender) or
+    // { label, intent, params? } (the button asks for `intent`, see
+    // activateAction). `clear: true` with a `tag` removes the sender's
+    // notification under that tag instead (the problem it told of is gone).
     // Returns the id; on failure an empty string with *error set to the host's
     // intent vocabulary: "bad_request" (shape or limits) or "failed" (rate).
     // A muted app still gets an id and nothing is stored: a sender must not
@@ -72,6 +76,15 @@ public:
 
     // Who draws each sender: an icon URL for an app name ("" = none).
     void setIconResolver(std::function<QString(const QString&)> resolver) { m_iconFor = std::move(resolver); }
+    // The sender's name as the person reads it, for a sender the shell's app
+    // list doesn't hold (a core module: its metadata's display_name). Set by
+    // the host, never read from the request. Stored as `senderName`.
+    void setNameResolver(std::function<QString(const QString&)> resolver) { m_nameFor = std::move(resolver); }
+    // Whether `app` may put a button asking for `intent` on a notification:
+    // "" yes, else the refusal's code ("bad_request"). Without a rule no
+    // intent button is taken at all (fail closed).
+    void setActionIntentRule(std::function<QString(const QString& app, const QString& intent)> rule)
+    { m_actionRule = std::move(rule); }
     // Tests: a fixed clock for the rate limit.
     void setClock(std::function<qint64()> now) { m_now = std::move(now); }
 
@@ -95,6 +108,12 @@ public:
     // The person clicked a notification or its action: open its sender and
     // mark it seen. An action stays open: opening the app is not doing it.
     Q_INVOKABLE void activate(const QString& id);
+    // The person clicked its button. A button that asks for an intent makes
+    // Basecamp ask for it (actionIntentRequested), under its own name: the
+    // click is the person's. The notification stays pinned: asking is not
+    // done; its sender clears it (`clear`) when the problem is gone. Any other
+    // button is activate().
+    Q_INVOKABLE void activateAction(const QString& id);
 
 signals:
     void itemsChanged();
@@ -105,6 +124,9 @@ signals:
     void posted(const QVariantMap& notification);
     // Open this app (a notification of it was clicked).
     void activated(const QString& app);
+    // Ask for `intent` with `params`, from the button of notification `id`.
+    void actionIntentRequested(const QString& id, const QString& app,
+                               const QString& intent, const QVariantMap& params);
 
 private:
     static bool within(std::deque<qint64>& times, qint64 t, int max);
@@ -119,5 +141,7 @@ private:
     bool m_desktop = true;
     std::function<QString(const QString&)> m_iconFor;
     std::function<qint64()> m_now;
+    std::function<QString(const QString&)> m_nameFor;
+    std::function<QString(const QString&, const QString&)> m_actionRule;
     quint64 m_next = 0;
 };

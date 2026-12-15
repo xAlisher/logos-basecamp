@@ -31,13 +31,23 @@ var kReserved = ["basecamp", "logos basecamp", "applications", "package manager"
 // name follows in brackets, so no app passes as Basecamp or as another app.
 // An app not installed (a core module) shows its module name.
 //   -> { label, icon, fullBleed }
-function sourceOf(app, apps) {
+function sourceOf(app, apps, senderName) {
     app = str(app)
     apps = arr(apps)
     var me = null
     for (var i = 0; i < apps.length; ++i)
         if (apps[i] && apps[i].name === app) { me = apps[i]; break }
-    if (!me) return { label: app, icon: "", fullBleed: false }
+    // Not an app: a core module, by the display_name the host read from its
+    // metadata (`senderName`), with the same guard against passing as another.
+    if (!me) {
+        var given = str(senderName).trim()
+        if (given.length === 0) return { label: app, icon: "", fullBleed: false }
+        var low = given.toLowerCase()
+        var taken = kReserved.indexOf(low) >= 0
+        for (var k = 0; k < apps.length && !taken; ++k)
+            if (apps[k] && str(apps[k].displayName).trim().toLowerCase() === low) taken = true
+        return { label: taken ? given + " (" + app + ")" : given, icon: "", fullBleed: false }
+    }
     var name = str(me.displayName).trim()
     if (name.length === 0) return { label: app, icon: str(me.iconPath), fullBleed: me.supportsFullBleedIcon === true }
     var lower = name.toLowerCase()
@@ -100,7 +110,8 @@ function pinned(items) {
         out.push({ id: "n:" + n.id, source: "notification", ref: str(n.id), app: str(n.app),
                    type: "notification", title: str(n.title), subtitle: str(n.body), icon: str(n.icon),
                    iconFullBleed: false, time: typeof n.time === "number" ? n.time : 0,
-                   unseen: n.read !== true, level: str(n.level), action: str(n.action) })
+                   unseen: n.read !== true, level: str(n.level), action: str(n.action),
+                   senderName: str(n.senderName) })
     }
     return out
 }

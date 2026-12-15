@@ -1155,6 +1155,7 @@ Rectangle {
             newIds: root.feedNew
             onClearRequested: { backend.clearFeed(); activityLog.clear() }
             onActivated: row => root.openFeedRow(row)
+            onActionActivated: row => root.notificationCenter.activateAction(row.ref)
             onDone: row => root.notificationCenter.done(row.ref)
             onAllDone: root.notificationCenter.doneAll()
             onDismissed: row => root.notificationCenter.dismiss(row.ref)
@@ -1234,6 +1235,7 @@ Rectangle {
             apps: root.apps
             newIds: root.feedNew
             onActivated: row => root.openFeedRow(row)
+            onActionActivated: row => root.notificationCenter.activateAction(row.ref)
             onDone: row => root.notificationCenter.done(row.ref)
             onAllDone: root.notificationCenter.doneAll()
             onDismissed: row => root.notificationCenter.dismiss(row.ref)

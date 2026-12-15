@@ -39,6 +39,11 @@ TestCase {
         compare(Feed.sourceOf("wallet_module", apps), { label: "wallet_module", icon: "", fullBleed: false })
         compare(Feed.sourceOf("notify_demo", [{ name: "notify_demo", displayName: "Settings" }]).label,
                 "Settings (notify_demo)")
+        // A core module that posts: the display_name the host read, guarded the same way.
+        compare(Feed.sourceOf("rln_notify_stub", apps, "Messaging membership"),
+                { label: "Messaging membership", icon: "", fullBleed: false })
+        compare(Feed.sourceOf("rln_notify_stub", apps, "Basecamp").label, "Basecamp (rln_notify_stub)")
+        compare(Feed.sourceOf("rln_notify_stub", apps, "Station Finder").label, "Station Finder (rln_notify_stub)")
     }
 
     function test_new_on_this_visit_marks_objects_seen_once() {
@@ -81,6 +86,7 @@ TestCase {
         AppFeed { objectName: "feed"; width: 400; height: 600 }
     }
     SignalSpy { id: activatedSpy; signalName: "activated" }
+    SignalSpy { id: actionSpy; signalName: "actionActivated" }
     SignalSpy { id: dismissedSpy; signalName: "dismissed" }
 
     function test_rows_show_their_app_and_only_notifications_dismiss() {
@@ -91,7 +97,7 @@ TestCase {
                       row("b:0", "basecamp", "objects_demo", "basecamp", Date.now() - 2000)]
         const feed = createTemporaryObject(feedComp, testCase.Window.window.contentItem,
                                            { rows: rows, apps: apps, newIds: { "o:2": true } })
-        activatedSpy.target = feed; activatedSpy.clear()
+        activatedSpy.target = feed; activatedSpy.clear(); actionSpy.target = feed; actionSpy.clear()
         dismissedSpy.target = feed; dismissedSpy.clear()
         tryVerify(() => findChild(feed, "feed.row.2") !== null)
         verify(!findChild(feed, "feed.empty").visible)
@@ -221,7 +227,8 @@ TestCase {
         compare(rows.length, 2, "activity is the feed's; one with no app is nobody's")
         compare(rows[0], { id: "n:n4", source: "notification", ref: "n4", app: "notify_demo", type: "notification",
                            title: "Reward to claim", subtitle: "2 vouchers", icon: "file:///s.png",
-                           iconFullBleed: false, time: 40, unseen: false, level: "info", action: "Claim" })
+                           iconFullBleed: false, time: 40, unseen: false, level: "info", action: "Claim",
+                           senderName: "" })
         verify(rows[1].unseen, "not seen yet: its dot")
         compare(Feed.pinned(undefined), [])
     }
@@ -240,7 +247,7 @@ TestCase {
         doneSpy.target = feed; doneSpy.clear()
         allDoneSpy.target = feed; allDoneSpy.clear()
         dismissedSpy.target = feed; dismissedSpy.clear()
-        activatedSpy.target = feed; activatedSpy.clear()
+        activatedSpy.target = feed; activatedSpy.clear(); actionSpy.target = feed; actionSpy.clear()
         tryVerify(() => findChild(feed, "feed.important.1") !== null)
         verify(findChild(feed, "feed.important").visible)
         tryVerify(() => findChild(feed, "feed.important.label").mapToItem(feed, 0, 0).y >= 0, 1000,
@@ -262,8 +269,9 @@ TestCase {
         compare(action.text, "Claim")
         verify(!findChild(feed, "feed.important.1.action").visible, "no action, no button")
         action.clicked()
-        compare(activatedSpy.count, 1, "the action opens the app")
-        compare(activatedSpy.signalArguments[0][0].ref, "n2")
+        compare(actionSpy.count, 1, "the action is its own signal (the host's activateAction)")
+        compare(activatedSpy.count, 0)
+        compare(actionSpy.signalArguments[0][0].ref, "n2")
         const x = findChild(feed, "feed.important.0.dismiss")
         compare(x.Accessible.name, "Dismiss")
         x.clicked()
@@ -274,8 +282,8 @@ TestCase {
         compare(allDoneSpy.count, 1)
         findChild(feed, "feed.important.1").forceActiveFocus()
         keyClick(Qt.Key_Return)
-        compare(activatedSpy.count, 2)
-        compare(activatedSpy.signalArguments[1][0].ref, "n1")
+        compare(activatedSpy.count, 1)
+        compare(activatedSpy.signalArguments[0][0].ref, "n1")
         // Done: the host moves them down; the top says nothing.
         feed.important = []
         verify(!findChild(feed, "feed.important").visible)

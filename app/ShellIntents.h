@@ -97,6 +97,7 @@ void registerWith(IntentRegistry* registry,
 QJsonObject moduleDeclaration(const QString& shellModuleName,
                               const QString& displayName,
                               const QString& iconSource,
-                              const QString& linkRequesterName);
+                              const QString& linkRequesterName,
+                              const QStringList& extraUses = {});
 
 } // namespace ShellIntents

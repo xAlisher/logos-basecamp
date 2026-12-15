@@ -75,6 +75,7 @@ Rectangle {
             else if (row.source === "object")
                 backend.onAppLauncherClicked(row.app)       // its app; the object itself needs a host hook
         }
+        onActionActivated: row => { root.closeRequested(); root.notificationCenter.activateAction(row.ref) }
         onDone: row => root.notificationCenter.done(row.ref)
         onAllDone: root.notificationCenter.doneAll()
         onDismissed: row => root.notificationCenter.dismiss(row.ref)

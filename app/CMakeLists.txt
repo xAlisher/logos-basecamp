@@ -340,6 +340,7 @@ set(PROJECT_SOURCES
 
     MainUIBackend.cpp
     NotificationCenter.cpp
+    ModuleStateNotices.cpp
     DesktopNotifier.cpp
     ObjectStore.cpp
     ObjectRanker.cpp

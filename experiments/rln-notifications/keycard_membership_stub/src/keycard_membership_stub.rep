@@ -1,0 +1,4 @@
+class KeycardMembershipStub
+{
+    PROP(QString request="" READONLY)
+}

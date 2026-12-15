@@ -51,6 +51,8 @@ ColumnLayout {
     property int shown: pageSize
 
     signal activated(var row)
+    // Its button: a notification's action (NotificationCenter.activateAction).
+    signal actionActivated(var row)
     // ✕ on a read notification in the feed: remove it.
     signal dismissed(var row)
     // ✕ on a pinned one: done, it moves down into the feed.
@@ -83,7 +85,7 @@ ColumnLayout {
         elide: Text.ElideRight
     }
 
-    function sourceOf(app) { return Feed.sourceOf(app, root.apps) }
+    function sourceOf(app, senderName) { return Feed.sourceOf(app, root.apps, senderName) }
     function typeText(type) {
         const names = { account: qsTr("Account"), asset: qsTr("Asset"), transaction: qsTr("Transaction"),
                         message: qsTr("Message"), post: qsTr("Post"), community: qsTr("Community"),
@@ -218,13 +220,13 @@ ColumnLayout {
                         objectName: root.objectName + ".important." + index
                         width: parent ? parent.width : 0
                         row: modelData
-                        source: root.sourceOf(modelData.app)
+                        source: root.sourceOf(modelData.app, modelData.senderName)
                         isNew: modelData.unseen === true
                         actionText: modelData.action || ""
                         timeText: root.ago(modelData.time)
                         dismissText: qsTr("Dismiss")
                         onActivated: root.activated(modelData)
-                        onActionTriggered: root.activated(modelData)
+                        onActionTriggered: root.actionActivated(modelData)
                         onDismissed: root.done(modelData)
                     }
                 }
@@ -325,7 +327,7 @@ ColumnLayout {
             objectName: root.objectName + ".row." + index
             width: ListView.view.width
             row: modelData
-            source: modelData.source === "basecamp" ? ({}) : root.sourceOf(modelData.app)
+            source: modelData.source === "basecamp" ? ({}) : root.sourceOf(modelData.app, modelData.senderName)
             isNew: root.newIds[modelData.id] === true
             timeText: root.ago(modelData.time)
             dismissText: qsTr("Remove")

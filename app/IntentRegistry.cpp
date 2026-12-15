@@ -579,6 +579,32 @@ bool IntentRegistry::declaresUse(const QString& moduleName, const QString& inten
     return m_uses.value(moduleName).contains(intent);
 }
 
+bool IntentRegistry::installedProvides(const QString& intent) const
+{
+    for (auto it = m_provides.cbegin(); it != m_provides.cend(); ++it)
+        if (it.key() != m_shellModuleName && it.key() != m_linkModuleName && it.value().contains(intent))
+            return true;
+    for (auto it = m_moduleProvides.cbegin(); it != m_moduleProvides.cend(); ++it)
+        if (it.value().contains(intent))
+            return true;
+    return false;
+}
+
+QStringList IntentRegistry::coreModulesUsing(const QString& intent) const
+{
+    QStringList out;
+    for (auto it = m_moduleUses.cbegin(); it != m_moduleUses.cend(); ++it)
+        if (it.value().contains(intent))
+            out << it.key();
+    out.sort();
+    return out;
+}
+
+bool IntentRegistry::isReservedIntent(const QString& intent)
+{
+    return isReservedNamespace(intent);
+}
+
 QStringList IntentRegistry::modulesUsing(const QString& intent) const
 {
     QStringList out;

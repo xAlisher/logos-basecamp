@@ -25,6 +25,8 @@ TestCase {
         signal posted(var n)
         property string activatedId: ""
         function activate(id) { activatedId = id }
+        property string actionId: ""
+        function activateAction(id) { actionId = id }
     }
     Component {
         id: toastsComp
@@ -39,7 +41,7 @@ TestCase {
         return { id: id, app: app, title: "T " + id, body: "", level: level, tag: tag || "", icon: "", read: false }
     }
 
-    function init() { fakeCenter.items = []; fakeCenter.activatedId = "" }
+    function init() { fakeCenter.items = []; fakeCenter.activatedId = ""; fakeCenter.actionId = "" }
 
     function test_toasts_show_newest_first_three_at_most() {
         const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
@@ -156,7 +158,21 @@ TestCase {
         verify(action && action.visible)
         compare(action.text, "Claim")
         mouseClick(action)
-        compare(fakeCenter.activatedId, "n1")
+        // The button is the center's activateAction (an intent button asks for
+        // its intent; a plain one opens the app, NotificationCenter decides).
+        compare(fakeCenter.actionId, "n1")
+    }
+
+    // A core module's notification: the name the host read (senderName), not
+    // the module's own name, on the toast.
+    function test_a_core_modules_toast_shows_its_display_name() {
+        const t = createTemporaryObject(toastsComp, testCase.Window.window.contentItem)
+        post(Object.assign(note("n1", "rln_notify_stub", "warning"),
+                           { senderName: "Messaging membership", action: "Get a membership" }))
+        const card = findChild(t, "notificationToast.0")
+        compare(card.senderName, "Messaging membership")
+        mouseClick(findChild(t, "notificationToast.0.action"))
+        compare(fakeCenter.actionId, "n1")
     }
 
     // What apps publish (basecamp.objects.publish) changes the feed, never

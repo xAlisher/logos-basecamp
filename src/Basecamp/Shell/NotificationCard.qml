@@ -30,7 +30,7 @@ Rectangle {
 
     readonly property bool fromBasecamp: (notification.app || "") === ""
     readonly property string senderName: fromBasecamp ? "Basecamp"
-                                        : (sender.displayName || notification.app || "")
+                                        : (sender.displayName || notification.senderName || notification.app || "")
 
     readonly property bool hovered: hover.hovered
     readonly property bool loud: notification.level === "warning" || notification.level === "error"

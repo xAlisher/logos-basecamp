@@ -1,6 +1,7 @@
 #include "MainUIBackend.h"
 #include "NodeStatus.h"
 #include <QSettings>
+#include "logos_api.h"
 #include "logos_api_client.h"
 
 #include <QDebug>
@@ -8,12 +9,15 @@
 #include "IntentBridgeAdapter.h"
 #include "IntentBroker.h"
 #include "IntentRegistry.h"
+#include "LogosIntent.h"
+#include <QFile>
 #include <QHash>
 #include "ShellIntentChooser.h"
 #include "ShellIntentInstaller.h"
 #include "ShellIntentEndpoint.h"
 #include "ShellIntents.h"
 #include "NotificationCenter.h"
+#include "ModuleStateNotices.h"
 #include "ObjectRanker.h"
 #include "HomeFeed.h"
 #include "ObjectStore.h"
@@ -217,10 +221,50 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
     desktop->setNameResolver([this](const QString& app) { return displayNameFor(app); });
     connect(m_notifications, &NotificationCenter::mutedAppsChanged,
             this, &MainUIBackend::notificationAppsChanged);
+    // A core module has no screen: clicking its notification opens nothing.
     connect(m_notifications, &NotificationCenter::activated, this, [this](const QString& app) {
-        if (!app.isEmpty())
+        if (!app.isEmpty() && m_uiPluginManager->uiPluginMetadataSnapshot().contains(app))
             m_uiPluginManager->onAppLauncherClicked(app);
     });
+    // Core modules post too, through intents_module: shown by their
+    // display_name, the host's reading of their metadata, never the request's.
+    m_notifications->setNameResolver([this](const QString& app) { return coreModuleDisplayName(app); });
+    m_notifications->setActionIntentRule([this](const QString& app, const QString& intent) {
+        return notificationActionRule(app, intent);
+    });
+    connect(m_notifications, &NotificationCenter::actionIntentRequested,
+            this, &MainUIBackend::raiseNotificationIntent);
+    // Core modules' state, shown as notifications for them: read once each is
+    // loaded, heard on every change after (ModuleStateNotices).
+    m_moduleStates = new ModuleStateNotices(m_notifications,
+        [this](const QString& module, const QString& method, std::function<void(const QString&)> done) {
+            LogosAPIClient* client = m_logosAPI ? m_logosAPI->getClient(module) : nullptr;
+            if (!client) { done(QString()); return; }
+            client->invokeRemoteMethodAsync(module, method, QVariantList{},
+                LogosAPIClient::AsyncResultErrorCallback([done](QVariant result, const logos::CallError& err) {
+                    done(err.ok() ? result.toString() : QString());
+                }),
+                Timeout(5000));
+        },
+        [this](const QString& module, const QString& event, std::function<void(const QString&)> heard) {
+            LogosAPIClient* client = m_logosAPI ? m_logosAPI->getClient(module) : nullptr;
+            LogosObject* object = client ? client->requestObject(module) : nullptr;
+            if (!object) return false;
+            client->onEvent(object, event, [heard](const QString&, const QVariantList& args) {
+                heard(args.isEmpty() ? QString() : args.first().toString());
+            });
+            return true;
+        },
+        this);
+    // BASECAMP_STATE_WATCH_DELAY_MS: start reading module states that much
+    // later, to prove a state reached before anyone listened still shows.
+    QTimer::singleShot(qEnvironmentVariableIntValue("BASECAMP_STATE_WATCH_DELAY_MS"), this, [this]() {
+        m_moduleStatesStarted = true;
+        qInfo() << "Module states: reading the loaded modules' state now";
+        syncModuleStates();
+    });
+    connect(m_coreModuleManager, &CoreModuleManager::coreModulesChanged,
+            this, &MainUIBackend::syncModuleStates);
     // What apps publish for home's search (docs/experiments/OBJECTS.md).
     m_objects = new ObjectStore(this);
     m_objects->setIconResolver([this](const QString& app) {
@@ -739,11 +783,7 @@ void MainUIBackend::wireIntentsModule()
 #ifdef ENABLE_QML_INSPECTOR
     m_intentsHost->setAcceptSynthesizedInput(true);
 #endif
-    m_intentsHost->declareShell(ShellIntents::moduleDeclaration(
-        QStringLiteral("main_ui"),
-        QStringLiteral("Logos"),
-        QStringLiteral("qrc:/qt/qml/Basecamp/Icons/assets/settings.svg"),
-        LinkRequestCoordinator::requesterName()));
+    declareShellToIntentsModule();
     m_intentsHost->setPresenter(m_intentPresenter);
     m_intentsHost->setShellProvider([this](const QString& id, const QString& intent,
                                            const QVariantMap& params, const QString& requester) {
@@ -826,6 +866,95 @@ void MainUIBackend::wireIntentsModule()
             this, &MainUIBackend::pushInstalledToIntentsModule);
     connect(m_coreModuleManager, &CoreModuleManager::coreModulesChanged,
             this, &MainUIBackend::keepIntentsModuleRunning);
+}
+
+void MainUIBackend::declareShellToIntentsModule()
+{
+    QStringList extra(m_notificationIntents.cbegin(), m_notificationIntents.cend());
+    extra.sort();
+    m_intentsHost->declareShell(ShellIntents::moduleDeclaration(
+        QStringLiteral("main_ui"),
+        QStringLiteral("Logos"),
+        QStringLiteral("qrc:/qt/qml/Basecamp/Icons/assets/settings.svg"),
+        LinkRequestCoordinator::requesterName(), extra));
+}
+
+QString MainUIBackend::coreModuleDisplayName(const QString& module) const
+{
+    if (module.isEmpty() || !m_uiPluginManager
+        || m_uiPluginManager->uiPluginMetadataSnapshot().contains(module))
+        return {};
+    const QString dir = moduleDirs().value(module);
+    if (dir.isEmpty()) return {};
+    QFile f(QDir(dir).filePath(QStringLiteral("metadata.json")));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QString name = QJsonDocument::fromJson(f.read(64 * 1024)).object()
+                             .value(QStringLiteral("display_name")).toString().trimmed();
+    return name.left(40);
+}
+
+// A notification's button (docs/experiments/NOTIFICATIONS.md): the sender
+// suggests the intent, the person picks who answers it. Never one of
+// Basecamp's own (`basecamp.*`, the package confirmations above all): those
+// would put the shell's dialogs behind a button any sender can label. Only
+// one that something installed or in the catalog provides: a button that can
+// lead nowhere is not shown (🛡️ G1, G2).
+QString MainUIBackend::notificationActionRule(const QString& app, const QString& intent) const
+{
+    QString why;
+    if (!logos::intent::isValidName(intent))
+        why = QStringLiteral("not an intent name");
+    else if (IntentRegistry::isReservedIntent(intent))
+        why = QStringLiteral("Basecamp's own intent");
+    else if (!m_intentRegistry
+             || (!m_intentRegistry->installedProvides(intent)
+                 && m_intentRegistry->installableProvidersFor(intent).isEmpty()))
+        why = QStringLiteral("nothing installed or in the catalog provides it");
+    if (why.isEmpty()) return {};
+    qWarning().noquote() << "Notification from" << app << "refused: its button asks for" << intent
+                         << "(" + why + ")";
+    return QStringLiteral("bad_request");
+}
+
+void MainUIBackend::raiseNotificationIntent(const QString& id, const QString& app,
+                                            const QString& intent, const QVariantMap& params)
+{
+    // Checked again: what provides it may have gone since it was posted.
+    if (!m_intentsHost || !notificationActionRule(app, intent).isEmpty()) return;
+    // The shell asks under its own name, so its declaration has to say it
+    // uses the intent. Re-declared once per new intent; shellRequest waits
+    // for that to land.
+    if (!m_notificationIntents.contains(intent)) {
+        m_notificationIntents.insert(intent);
+        declareShellToIntentsModule();
+    }
+    qInfo().noquote() << "Notification" << id << "from" << app << ": asking for" << intent;
+    m_intentsHost->shellRequest(intent, params, /*asLink=*/false,
+        [id, intent](const QVariantMap& result) {
+            qInfo().noquote() << "Notification" << id << ":" << intent << "answered"
+                              << (result.value(QStringLiteral("ok")).toBool()
+                                      ? QStringLiteral("ok")
+                                      : result.value(QStringLiteral("error")).toString());
+        });
+}
+
+void MainUIBackend::syncModuleStates()
+{
+    if (!m_moduleStates || !m_moduleStatesStarted || !m_coreModuleManager) return;
+    const QStringList loaded = m_coreModuleManager->loadedModules();
+    const QMap<QString, QString> dirs = moduleDirs();
+    QHash<QString, QPair<QString, QString>> specs;
+    for (auto it = dirs.cbegin(); it != dirs.cend(); ++it) {
+        if (!loaded.contains(it.key())) continue;
+        QFile f(QDir(it.value()).filePath(QStringLiteral("metadata.json")));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QVariantMap metadata = QJsonDocument::fromJson(f.read(256 * 1024)).object().toVariantMap();
+        QString method, event;
+        if (ModuleStateNotices::parseSpec(metadata, &method, &event))
+            specs.insert(it.key(), { method, event });
+    }
+    m_moduleStates->setModules(specs);
+    emit notificationAppsChanged();
 }
 
 void MainUIBackend::keepIntentsModuleRunning()
@@ -1707,7 +1836,11 @@ QVariantList MainUIBackend::notificationApps() const
         return out;
     const QStringList muted = m_notifications->mutedApps();
     const QStringList quiet = m_notifications->quietApps();
-    for (const QString& name : m_intentRegistry->modulesUsing(kNotificationsPostIntent)) {
+    QStringList senders = m_intentRegistry->modulesUsing(kNotificationsPostIntent);
+    // Core modules post too (through intents_module), under their display_name.
+    senders += m_intentRegistry->coreModulesUsing(kNotificationsPostIntent);
+    if (m_moduleStates) senders += m_moduleStates->modules();
+    for (const QString& name : std::as_const(senders)) {
         // An app's backend may declare it too; the person sees the app.
         const QString app = m_uiPluginManager->appOfBackend(name).isEmpty()
             ? name : m_uiPluginManager->appOfBackend(name);
@@ -1717,7 +1850,8 @@ QVariantList MainUIBackend::notificationApps() const
         if (seen) continue;
         out << QVariantMap{
             { QStringLiteral("name"), app },
-            { QStringLiteral("displayName"), displayNameFor(app) },
+            { QStringLiteral("displayName"), coreModuleDisplayName(app).isEmpty()
+                                                 ? displayNameFor(app) : coreModuleDisplayName(app) },
             { QStringLiteral("icon"), m_uiPluginManager->pluginIconUrl(app) },
             // "all" (important and activity), "activity" (activity only) or "off".
             { QStringLiteral("mode"), muted.contains(app) ? QStringLiteral("off")

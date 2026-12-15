@@ -176,6 +176,20 @@ public:
     QStringList modulesUsing(const QString& intent) const;
     bool declaresProvide(const QString& moduleName, const QString& intent) const;
 
+    // Notification actions (docs/experiments/NOTIFICATIONS.md, "A button that
+    // asks for an intent"). Whether some installed package other than the
+    // shell provides `intent`: an app (its screen or its backend) or a core
+    // module. A button may only ask for what something here, or in the
+    // catalog (installableProvidersFor), answers.
+    bool installedProvides(const QString& intent) const;
+    // Core modules whose own metadata.json declares `uses` of `intent`
+    // (setModuleDeclarations), sorted. modulesUsing() is apps only.
+    QStringList coreModulesUsing(const QString& intent) const;
+    // `basecamp.*` and the platform's reserved names: the shell's own, which
+    // no app or module may provide, and which a notification's button may
+    // never ask for.
+    static bool isReservedIntent(const QString& intent);
+
     // Core modules' own declarations, for directory() alone. `installDirs`
     // maps each module to its directory; only one whose metadata.json says
     // "type": "core" counts. Nothing here resolves or is checked by a gate:

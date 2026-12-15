@@ -1,0 +1,31 @@
+{
+  "name": "rln_notify_stub",
+  "display_name": "Messaging membership",
+  "version": "0.1.0",
+  "description": "Prototype stub, not a real module: stands in for the RLN module's membership state (none, requesting, waiting_chain, active, failed) so Basecamp can show it as a notification with a button that asks for rln.membership.get.",
+  "author": "xAlisher (prototype)",
+  "type": "core",
+  "category": "testing",
+  "main": "rln_notify_stub_plugin",
+  "dependencies": [],
+  "interface_dependencies": [
+    {"name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module"}
+  ],
+  "uses": [
+    { "intent": "basecamp.notifications.post" }
+  ],
+  "basecamp_state": {
+    "method": "getMembershipState",
+    "event": "membershipStateChanged"
+  },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [] }
+  },
+  "interface": "universal",
+  "codegen": {
+    "impl_class": "RlnNotifyStubImpl",
+    "impl_header": "src/rln_notify_stub_impl.h"
+  }
+}

@@ -78,7 +78,7 @@ Item {
     function notice(tag, level, title, body, actionText, action) {
         root.add({ nid: "basecamp:" + (++root.shellSeq), app: "", tag: tag, level: level,
                    title: title, body: body, icon: "", actionText: actionText || "",
-                   action: JSON.stringify(action || null) })
+                   action: JSON.stringify(action || null), senderLabel: "" })
     }
     function act(t) {
         const a = JSON.parse(t.action || "null")
@@ -124,7 +124,8 @@ Item {
             const calm = n.level === "info" || n.level === "success"
             if (calm && n.app === root.currentApp) return
             root.add({ nid: n.id, app: n.app, tag: n.tag, level: n.level, title: n.title,
-                       body: n.body, icon: n.icon || "", actionText: n.action || "", action: "" })
+                       body: n.body, icon: n.icon || "", actionText: n.action || "", action: "",
+                       senderLabel: n.senderName || "" })
         }
         function onItemsChanged() {
             // Seen or removed: its toast goes with it. Basecamp's own notices
@@ -156,19 +157,21 @@ Item {
                 required property string icon
                 required actionText
                 required property string action
+                required property string senderLabel
                 objectName: "notificationToast." + index
                 width: root.cardWidth
                 raised: true
                 // A toast is what just happened; the same words Activity uses.
                 timeText: qsTr("just now")
-                notification: ({ id: nid, app: toast.app, level: level, title: title, body: body, icon: icon, read: false })
+                notification: ({ id: nid, app: toast.app, level: level, title: title, body: body, icon: icon, read: false,
+                                 senderName: toast.senderLabel })
                 sender: root.appOf(toast.app)
                 // A toast leaves; the notification stays on top of Activity.
                 onDismissed: root.removeId(nid)
                 // An app's: open the app (its action too: the app does it).
                 // Basecamp's own: its action, or nothing but closing.
                 onActivated: toast.app !== "" ? root.center.activate(nid) : root.removeId(nid)
-                onActionTriggered: toast.app !== "" ? root.center.activate(nid)
+                onActionTriggered: toast.app !== "" ? root.center.activateAction(nid)
                                                     : root.act({ nid: nid, action: toast.action })
 
                 // Calm ones go after 6 s (not while pointed at); a warning or

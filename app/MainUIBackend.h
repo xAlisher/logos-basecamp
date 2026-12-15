@@ -564,6 +564,23 @@ private:
     // capabilities. Called once, after UIPluginManager exists.
     void wireIntents();
     void wireIntentsModule();
+    // The shell's declaration for intents_module: its own uses, plus every
+    // intent a notification's button may ask for (declareNotificationIntent).
+    void declareShellToIntentsModule();
+    // A notification's button may ask for `intent` (NotificationCenter's
+    // action rule): "" yes, else the code its post is refused with.
+    QString notificationActionRule(const QString& app, const QString& intent) const;
+    // Basecamp asks for it, on the person's click on that button.
+    void raiseNotificationIntent(const QString& id, const QString& app,
+                                 const QString& intent, const QVariantMap& params);
+    // The sender's display_name from its own metadata.json, for a core
+    // module ("" for an app: the shell's app list names it).
+    QString coreModuleDisplayName(const QString& module) const;
+    QSet<QString> m_notificationIntents;   // intents the shell may ask for, for a button
+    // Loaded core modules that declare `basecamp_state`, shown as notifications.
+    void syncModuleStates();
+    class ModuleStateNotices* m_moduleStates = nullptr;
+    bool m_moduleStatesStarted = false;
     void pushInstalledToIntentsModule();
     // intents_module stopped: load it again, and claim the new one.
     void keepIntentsModuleRunning();

@@ -153,7 +153,7 @@ Item {
                 objectName: "dock.tile." + item.key
                 anchors.centerIn: parent
                 visible: item.isApp && !item.loading
-                label: item.key
+                label: item.label
                 source: item.artwork
                 fallbackColor: Theme.palette.surfaceRaised
                 insetArtwork: !item.fullBleed

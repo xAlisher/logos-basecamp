@@ -57,6 +57,7 @@ TestCase {
         const tile = findChild(dock, "dock.tile.wallet_ui")
         verify(tile, "an app's tile")
         verify(tile.visible)
+        compare(tile.label, "Wallet", "the monogram comes from the app's name, as on home")
         const glyph = findChild(dock, "dock.glyph.wallet_ui")
         verify(!glyph || !glyph.visible, "no blank glyph tile for an app")
     }

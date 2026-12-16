@@ -87,6 +87,7 @@ Item {
                     objectName: "dock.app." + modelData.name
                     key: modelData.name
                     label: modelData.displayName || modelData.name
+                    isApp: true
                     artwork: modelData.iconPath || ""
                     fullBleed: modelData.supportsFullBleedIcon === true
                     loading: (backend.loadingModules || []).indexOf(modelData.name) >= 0
@@ -102,6 +103,7 @@ Item {
         property string key
         property string label
         property url glyph: ""
+        property bool isApp: false
         property string artwork: ""
         property bool fullBleed: false
         property bool loading: false
@@ -130,8 +132,9 @@ Item {
 
             // The shell's own views: a glyph on a surface tile.
             Rectangle {
+                objectName: "dock.glyph." + item.key
                 anchors.fill: parent
-                visible: item.artwork.length === 0
+                visible: !item.isApp
                 radius: Theme.spacing.radiusLarge
                 color: item.pressed ? Theme.palette.primary : Theme.palette.surfaceRaised
 
@@ -144,10 +147,12 @@ Item {
                 }
             }
 
-            // Installed apps: their own artwork, as on home.
+            // Installed apps: their own artwork, as on home, or the tile's
+            // monogram when they ship none.
             LogosTile {
+                objectName: "dock.tile." + item.key
                 anchors.centerIn: parent
-                visible: item.artwork.length > 0 && !item.loading
+                visible: item.isApp && !item.loading
                 label: item.key
                 source: item.artwork
                 fallbackColor: Theme.palette.surfaceRaised

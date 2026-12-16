@@ -51,6 +51,16 @@ TestCase {
         verify(dock.width > 6 * dock.pitch, "every item fits in the panel")
     }
 
+    // An app without an icon still shows a tile (its monogram), never a blank.
+    function test_an_app_without_an_icon_shows_its_tile() {
+        const dock = makeDock()
+        const tile = findChild(dock, "dock.tile.wallet_ui")
+        verify(tile, "an app's tile")
+        verify(tile.visible)
+        const glyph = findChild(dock, "dock.glyph.wallet_ui")
+        verify(!glyph || !glyph.visible, "no blank glyph tile for an app")
+    }
+
     function test_dots_mark_open_windows_and_the_front_one() {
         const dock = makeDock()
         dock.openKeys = ["wallet_ui", "sys:settings"]

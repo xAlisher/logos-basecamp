@@ -251,8 +251,9 @@ IntentDialog {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
 
+                    // As wide as the tile above, so the address lines up with the name.
                     LogosText {
-                        Layout.preferredWidth: 64
+                        Layout.preferredWidth: Math.max(d.iconSize, implicitWidth)
                         Layout.alignment: Qt.AlignTop
                         text: qsTr("From")
                         font.pixelSize: Theme.typography.secondaryText

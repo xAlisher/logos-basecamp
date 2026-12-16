@@ -40,6 +40,7 @@ Item {
                                   || loadFailedDialog.visible
                                   || intentChooserDialog.visible
                                   || intentInstallDialog.visible
+                                  || linkInstallDialog.visible
     property string sidebarTooltipText: ""
     property real   sidebarTooltipY:    0
 
@@ -169,6 +170,16 @@ Item {
 
     }
 
+    // A link's "add this repository and install these apps"
+    // (docs/experiments/DEEPLINK-INSTALL.md): its state in, the answers out.
+    LinkInstallDialog {
+        id: linkInstallDialog
+        linkState: backend.linkInstall
+        onConfirmed: function(names) { backend.confirmLinkInstall(names); }
+        onCancelled: backend.cancelLinkInstall()
+        onRetryRequested: backend.retryLinkInstall()
+    }
+
     ConfirmationDialog {
         id: installErrorDialog
         objectName: "confirmationDialog.installError"
@@ -290,6 +301,10 @@ Item {
 
         function onLoadFailureNoticeRequested(name, errorMessage) {
             loadFailedDialog.openWithLoadError(name, errorMessage);
+        }
+
+        function onLinkInstallNotice(title, message) {
+            loadFailedDialog.openWithLoadError("", message, title);
         }
 
         function onStartupNoticeRequested(title, name, message) {

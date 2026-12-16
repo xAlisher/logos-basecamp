@@ -129,6 +129,21 @@ void LinkRequestCoordinator::handleUrl(const QString& rawUrl)
         if (m_raise) m_raise();
         return;
 
+    case LinkUrl::Request::AddAndInstall:
+        // Its own dialog asks; the broker has nothing to resolve. One link at
+        // a time all the same: the flow refuses a second while one is up.
+        if (m_raise) m_raise();
+        if (!m_addAndInstall) {
+            fail(QStringLiteral("A link could not be opened: installing from a link "
+                                "is not available."));
+            return;
+        }
+        qInfo().noquote() << "LinkRequestCoordinator: add-and-install link for"
+                          << request.apps.size() << "app(s)";
+        if (!m_addAndInstall(request.repository, request.apps))
+            fail(QStringLiteral("Another link is already being handled."));
+        return;
+
     case LinkUrl::Request::Intent:
         break;
     }

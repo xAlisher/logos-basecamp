@@ -25,6 +25,8 @@ class UIPluginManager;
 class IntentRegistry;
 class IntentBroker;
 class LinkRequestCoordinator;
+class LinkInstallFlow;
+class QNetworkAccessManager;
 class IntentBridgeAdapter;
 class UIPluginPresenter;
 class IntentsModuleHost;
@@ -128,6 +130,9 @@ class MainUIBackend : public QObject {
     Q_PROPERTY(QVariantMap sectionApps READ sectionApps CONSTANT)
     Q_PROPERTY(bool packageCatalog READ packageCatalog CONSTANT)
     Q_PROPERTY(bool repositoryManagement READ repositoryManagement CONSTANT)
+    // A link's "add this repository and install these apps", for its dialog
+    // (LinkInstallFlow::state()): phase, repository, apps, single, message.
+    Q_PROPERTY(QVariantMap linkInstall READ linkInstall NOTIFY linkInstallChanged)
     Q_PROPERTY(bool devHost READ devHost CONSTANT)
 
     //   * isMockBackend: this Basecamp is serving FIXTURE DATA. No module is
@@ -418,6 +423,13 @@ public slots:
     Q_INVOKABLE void addRepository(const QString& url);
     Q_INVOKABLE void removeRepository(const QString& url);
     Q_INVOKABLE void setRepositoryEnabled(const QString& url, bool enabled);
+    // The link dialog's answers (LinkInstallFlow). confirmLinkInstall()
+    // returns false when it was refused: a name the dialog didn't offer, too
+    // many, or nothing to do.
+    QVariantMap linkInstall() const;
+    Q_INVOKABLE bool confirmLinkInstall(const QStringList& names);
+    Q_INVOKABLE void cancelLinkInstall();
+    Q_INVOKABLE void retryLinkInstall();
     Q_INVOKABLE void refreshDownloadSource();
     Q_INVOKABLE void setDownloadSource(const QString& source);
     Q_INVOKABLE void chooseOnboardingSource(const QString& source);
@@ -543,6 +555,9 @@ signals:
     // identity the shell can vouch for and rendering its string would be the
     // spoofing surface the chooser is careful to avoid.
     void linkFailed(const QString& reason);
+    void linkInstallChanged();
+    // After the link dialog closed, something went wrong or partly.
+    void linkInstallNotice(const QString& title, const QString& message);
 
 public:
     // Handed down from main() through Window — see Window::setLinkRaiseHandler.
@@ -646,6 +661,9 @@ private:
     // order — see the comment there.
     IntentRegistry*      m_intentRegistry  = nullptr;
     LinkRequestCoordinator* m_linkRequests = nullptr;
+    LinkInstallFlow* m_linkInstall = nullptr;
+    QNetworkAccessManager* m_linkNetwork = nullptr;
+    void wireLinkInstall();
     // False until wireIntents() has done its bootstrap rebuild, so the
     // cold-start link gate opens on a registry that has actually seen disk.
     bool m_intentRegistryBootstrapped = false;

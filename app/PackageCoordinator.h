@@ -144,6 +144,24 @@ public:
                                   const QVariantMap& params,
                                   const QString& requesterName);
 
+    // ── Installs a link started (docs/experiments/DEEPLINK-INSTALL.md) ──
+    //
+    // The person's one click in the link dialog, for `names` from
+    // `repositoryUrl`. Each of App Manager's confirm_install for one of them,
+    // once and within kLinkApprovalMs, is answered as the install dialog's
+    // Continue would be, but only when its plan resolved, nothing in it comes
+    // from another repository and the trust check finished without a block.
+    // Anything else shows the install dialog as always (G2: unexpected asks).
+    // Nothing is remembered beyond it, and no publisher is trusted by it.
+    static constexpr int kLinkApprovalMs = 10 * 60 * 1000;
+    void approveFromLink(const QString& repositoryUrl, const QStringList& names);
+    // Basecamp's catalog lists `name` from `repositoryUrl`.
+    bool catalogLists(const QString& repositoryUrl, const QString& name) const
+    {
+        return m_versionsByRepoAndName.contains(catalogKey(repositoryUrl, name));
+    }
+    QString installedVersionOf(const QString& name) const { return m_installedVersionByName.value(name); }
+
 public slots:
     // Install gate (package_manager_ui-initiated). Answer the pending
     // confirm_install intent; PMU then runs the install itself. Basecamp owns
@@ -753,6 +771,27 @@ private:
         std::function<void()> judgeAgain;
     };
     TrustVerdict m_gateTrust;
+    // approveFromLink()'s grants, and the confirm_install one of them is
+    // answering while its trust is judged.
+    struct LinkApproval {
+        QString repositoryUrl;
+        QStringList names;
+        qint64 until = 0;
+    };
+    QList<LinkApproval> m_linkApprovals;
+    struct LinkGate {
+        QString dispatchId;
+        QString name;
+        QString version;
+        QVariantList changes;
+        QString requester;
+    };
+    LinkGate m_linkGate;
+    bool linkApproves(const QString& name, const QString& repositoryUrl, const QString& requester,
+                      bool take);
+    // Answer m_linkGate once its trust is in, or show its dialog.
+    void settleLinkGate();
+    void showLinkGateDialog(const LinkGate& gate);
     logos::trust::PublisherKeyring* m_publisherKeyring = nullptr;
     void configureTrust();
     // The dispatch id of the confirmation on screen for `name`, or empty.

@@ -5,6 +5,8 @@
 #include <QTabBar>
 #include <QWidget>
 
+#include "ShellFrame.h"
+
 class QStackedWidget;
 class QLabel;
 class QLineEdit;
@@ -39,7 +41,7 @@ private:
     bool m_dragging = false;
 };
 
-class TabArea : public QWidget
+class TabArea : public ShellFrame
 {
     Q_OBJECT
 public:
@@ -48,16 +50,16 @@ public:
     // Opens (or focuses) content under `key`. If `replaceKey` names an open
     // New tab, that tab becomes this content; otherwise a tab is appended.
     void openContent(const QString& key, const QString& title, const QString& iconPath,
-                     QWidget* content, const QString& replaceKey = QString());
-    QString addNewTab();
-    void activate(const QString& key);
-    bool hasKey(const QString& key) const;
+                     QWidget* content, const QString& replaceKey = QString()) override;
+    QString addNewTab() override;
+    void activate(const QString& key) override;
+    bool hasKey(const QString& key) const override;
     // Removes the tab without deleting its content; returns the content.
-    QWidget* takeTab(const QString& key);
-    QString keyFor(QWidget* content) const;
-    QWidget* contentFor(const QString& key) const;
-    QString currentKey() const;
-    QStringList keys() const;
+    QWidget* takeTab(const QString& key) override;
+    QString keyFor(QWidget* content) const override;
+    QWidget* contentFor(const QString& key) const override;
+    QString currentKey() const override;
+    QStringList keys() const override;
     void setTitle(const QString& key, const QString& title);
 
     static bool isNewTabKey(const QString& key) { return key.startsWith(QStringLiteral("new:")); }
@@ -73,17 +75,17 @@ public:
     // Puts a torn-off window's app back as a tab ("Back to tabs").
     void attachTab(const QString& key);
 
-    void nextTab(int delta);
-    void goToTab(int index);  // -1 = last
+    void nextTab(int delta) override;
+    void goToTab(int index) override;  // -1 = last
 
     // The Activity button (tab bar; the one bar at phone width): its badge
     // counts the notifications that need the person (unread), nothing else;
     // held down while the Activity panel is open.
-    void setActivityCount(int count);
-    void setActivityOpen(bool on);
-    QWidget* activityButton() const;   // the one on screen
+    void setActivityCount(int count) override;
+    void setActivityOpen(bool on) override;
+    QWidget* activityButton() const override;   // the one on screen
     // Tabs (by key) whose app posted notifications not seen yet get a dot.
-    void setAttention(const QStringList& keys);
+    void setAttention(const QStringList& keys) override;
 
     // Phone-width layout, one bar at the bottom (docs/experiments/MOBILE.md):
     // [ current app · search ] [ open apps ]. Basecamp's home (the New tab) is
@@ -91,26 +93,16 @@ public:
     // another tab is shown.
     static constexpr int kCompactWidth = 600;
     static constexpr int kBottomBarHeight = 60;
-    bool isCompact() const { return m_compact; }
+    bool isCompact() const override { return m_compact; }
     Q_INVOKABLE void showSwitcher(bool on);
     // Shows home, reusing an open New tab; on home, focuses the bar's search.
-    Q_INVOKABLE void openHome();
+    Q_INVOKABLE void openHome() override;
     // Esc / phone Back: closes the switcher, or leaves home for the last
     // app. False when there was nothing to go back from.
-    Q_INVOKABLE bool handleBack();
+    Q_INVOKABLE bool handleBack() override;
     // Open tabs, not counting New tabs.
     int contentTabCount() const;
     void closeAllTabs();
-
-signals:
-    void closeRequested(const QString& key);
-    void currentKeyChanged(const QString& key);
-    void newTabShown();
-    void compactChanged(bool compact);
-    void activityClicked();
-    // The one bar's search on home, and its Enter.
-    void homeQueryChanged(const QString& text);
-    void homeQueryAccepted();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

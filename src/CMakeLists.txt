@@ -46,6 +46,8 @@ set(SOURCES
     WorkspaceArea.cpp
     ShortcutBridge.h
     ShortcutBridge.cpp
+    ShellFrame.h
+    ShellFrame.cpp
     TabArea.h
     TabArea.cpp
     TabSwitchProbe.h

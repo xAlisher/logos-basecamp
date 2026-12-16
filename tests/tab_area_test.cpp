@@ -1,4 +1,4 @@
-// srcdeps: TabArea.cpp TabSwitchProbe.cpp
+// srcdeps: TabArea.cpp TabSwitchProbe.cpp ShellFrame.cpp
 // libdeps: Logos::DesignSystem
 //
 // Basecamp's tab frame (src/TabArea): the tab bar's Activity button, and the

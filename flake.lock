@@ -112,17 +112,18 @@
         ]
       },
       "locked": {
-        "lastModified": 1796999894,
-        "narHash": "sha256-gz4d9HHorFAFVzFKbxhKm2U08dgdTZ2VoxgYGZSgCTI=",
-        "owner": "logos-co",
-        "repo": "logos-app-manager-ui",
-        "rev": "7433d517b3582de33edbd08af2b1eadd9f78add9",
-        "type": "github"
+        "lastModified": 1797438205,
+        "narHash": "sha256-cPFO0v4Wc7DrOrhmGhiy4887UTnq5DDkVTX52LekNGE=",
+        "ref": "deeplink-install",
+        "rev": "33d6096a7da91bae64aee680118d798e2369870f",
+        "revCount": 58,
+        "type": "git",
+        "url": "file:///extra/tmp/deeplink-install/app-manager-ui"
       },
       "original": {
-        "owner": "logos-co",
-        "repo": "logos-app-manager-ui",
-        "type": "github"
+        "ref": "deeplink-install",
+        "type": "git",
+        "url": "file:///extra/tmp/deeplink-install/app-manager-ui"
       }
     },
     "logos-capability-module": {

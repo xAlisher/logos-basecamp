@@ -131,6 +131,14 @@ IntentDialog {
             : qsTr("Says it is signed by %1. Basecamp checks each signature before it installs.")
                   .arg((d.repository.signers || []).join(", "))
 
+        // " <reason>." from a reason that may or may not end in a stop.
+        function sentence(text) {
+            const t = (text || "").trim()
+            if (t === "")
+                return ""
+            return " " + t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".")
+        }
+
         function statusText(status) {
             switch (status) {
             case "installed": return qsTr("Installed")
@@ -314,7 +322,7 @@ IntentDialog {
             text: (root.phase === "unreachable"
                        ? qsTr("Basecamp couldn't reach this repository.")
                        : qsTr("This address isn't a Basecamp repository."))
-                  + ((root.linkState && root.linkState.message) ? " " + root.linkState.message : "")
+                  + d.sentence(root.linkState ? root.linkState.message : "")
                   + " " + qsTr("Nothing was added or installed.")
             font.pixelSize: Theme.typography.primaryText
             color: Theme.palette.text

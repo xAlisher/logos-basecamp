@@ -5,6 +5,7 @@
 #include <QNetworkRequest>
 #include <QObject>
 #include <QPointer>
+#include <QSslConfiguration>
 #include <QTimer>
 
 #include <memory>
@@ -24,6 +25,17 @@ void get(QNetworkAccessManager* network, const QUrl& url, qint64 maxBytes, int t
     request.setMaximumRedirectsAllowed(5);
     request.setTransferTimeout(timeoutMs);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("LogosBasecamp"));
+#ifdef ENABLE_QML_INSPECTOR
+    // Developer builds only (the ones with the QML inspector; no release has
+    // it): a test CA, so a headless run can serve a repository over https on
+    // 127.0.0.1. Qt reads no SSL_CERT_FILE of its own.
+    const QString extraCa = qEnvironmentVariable("LOGOS_DEV_LINK_EXTRA_CA");
+    if (!extraCa.isEmpty()) {
+        QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
+        ssl.addCaCertificates(extraCa);
+        request.setSslConfiguration(ssl);
+    }
+#endif
 
     QNetworkReply* reply = network->get(request);
     auto answered = std::make_shared<bool>(false);

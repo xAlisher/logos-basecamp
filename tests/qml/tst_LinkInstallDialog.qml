@@ -114,8 +114,13 @@ TestCase {
         tryVerify(function () { return dlg.opened }, 3000)
         compare(dlg.title, "Install apps?")
         compare(dlg.checkedNames, ["a_ui"])
+        // The list sizes itself to its rows once they are laid out.
+        tryVerify(function () {
+            var c = deepFind(dlg.contentItem, "linkInstallAppCheck_b_ui")
+            return c && c.visible
+        }, 3000, "b_ui's checkbox")
+        tryVerify(function () { return deepFind(dlg.contentItem, "linkInstallAppStatus_ghost_ui") !== null }, 3000)
         var b = deepFind(dlg.contentItem, "linkInstallAppCheck_b_ui")
-        verify(b && b.visible)
         b.clicked()
         compare(dlg.checkedNames, ["a_ui", "b_ui"])
         compare(confirmButton(dlg).text, "Add and install 2 apps")

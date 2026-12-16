@@ -13,7 +13,7 @@ class QTimer;
 namespace Logos { class ThemeManager; }
 class WorkspaceArea;
 class ShortcutBridge;
-class TabArea;
+class ShellFrame;
 class QKeyEvent;
 
 // MainContainer — the UI shell. Holds exactly one host-side pointer, an
@@ -157,7 +157,9 @@ private:
     // shell package): the sidebar and content stack stay built but hidden, and
     // every app, App Manager, Package Manager and Settings opens as a tab.
     bool m_tabsLayout = false;
-    TabArea* m_tabArea = nullptr;
+    // The frame holding the open apps: TabArea, or in the desktop layout
+    // (Settings > Appearance > Layout) DesktopFrame, a window per app.
+    ShellFrame* m_tabArea = nullptr;
     QQuickWidget* m_newTabWidget = nullptr;
     // What happened in this Basecamp (ActivityLog), shown in the panel the
     // tab bar's Activity button opens on the window's right edge.

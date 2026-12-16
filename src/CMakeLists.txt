@@ -50,6 +50,8 @@ set(SOURCES
     ShellFrame.cpp
     TabArea.h
     TabArea.cpp
+    DesktopArea.h
+    DesktopArea.cpp
     TabSwitchProbe.h
     TabSwitchProbe.cpp
     ShellDevQml.h
@@ -218,6 +220,7 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/MiningCard.qml
         Basecamp/Shell/EpochCard.qml
         Basecamp/Shell/ResourcesCard.qml
+        Basecamp/Shell/DockPanel.qml
 )
 
 qt_add_qml_module(basecamp_icons_qml
@@ -235,6 +238,7 @@ qt_add_qml_module(basecamp_icons_qml
         Basecamp/Icons/module.svg
         Basecamp/Icons/settings.svg
         Basecamp/Icons/tent.png
+        Basecamp/Icons/glowing-tents.jpg
         Basecamp/Icons/workspace.svg
         Basecamp/Icons/close.svg
         Basecamp/Icons/search.svg

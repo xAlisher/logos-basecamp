@@ -11,6 +11,7 @@
 #include "HomeLayoutStore.h"
 #include "WorkspaceArea.h"
 #include "TabArea.h"
+#include "DesktopArea.h"
 
 #include <QQuickWidget>
 #include <QQmlEngine>
@@ -354,7 +355,35 @@ void MainContainer::setupUi()
                 // A hot reload keeps the phone layout (set again in setupTabsUi).
                 root->setProperty("searchInBar", m_tabArea && m_tabArea->isCompact());
             });
-        m_tabArea = new TabArea(m_newTabWidget, this);
+        const bool desktopLayout = m_shellPrefs->desktopRunning();
+        if (desktopLayout) {
+            // Desktop: the same home, Activity and toasts; apps in windows on
+            // a wallpaper, and a dock floating at the bottom (DesktopFrame).
+            auto* dock = new QQuickWidget(this);
+            dock->setObjectName(QStringLiteral("desktop.dock"));
+            dock->setResizeMode(QQuickWidget::SizeViewToRootObject);
+            dock->setAttribute(Qt::WA_AlwaysStackOnTop);
+            dock->setAttribute(Qt::WA_TranslucentBackground);
+            dock->setClearColor(Qt::transparent);
+            dock->rootContext()->setContextProperty("backend", m_host->backendObject());
+            auto* desktop = new DesktopFrame(m_newTabWidget, dock, this);
+            auto applyWallpaper = [this, desktop]() {
+                desktop->setWallpaper(m_shellPrefs->wallpaperPath(), m_shellPrefs->wallpaperFit());
+            };
+            applyWallpaper();
+            connect(m_shellPrefs, &ShellPrefs::wallpaperChanged, desktop, applyWallpaper);
+            ShellDevQml::load(dock,
+                QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/DockPanel.qml")),
+                [this, desktop](QObject* root) {
+                    connect(root, SIGNAL(homeRequested()), desktop, SLOT(openHome()));
+                    connect(root, SIGNAL(openSystemApp(QString)), this, SLOT(tabOpenSystem(QString)));
+                    connect(root, SIGNAL(launchApp(QString)), this, SLOT(tabLaunchApp(QString)));
+                    desktop->refreshDock();
+                });
+            m_tabArea = desktop;
+        } else {
+            m_tabArea = new TabArea(m_newTabWidget, this);
+        }
         m_mainLayout->addWidget(m_tabArea, 1);
 
         // The Activity panel floats over the tabs' content, outside the layout.
@@ -946,8 +975,8 @@ int MainContainer::sectionForSystemTab(const QString& key) const
 void MainContainer::setupTabsUi()
 {
     setupNotifications();
-    connect(m_tabArea, &TabArea::closeRequested, this, &MainContainer::closeTab);
-    connect(m_tabArea, &TabArea::currentKeyChanged, this, [this](const QString& key) {
+    connect(m_tabArea, &ShellFrame::closeRequested, this, &MainContainer::closeTab);
+    connect(m_tabArea, &ShellFrame::currentKeyChanged, this, [this](const QString& key) {
         if (m_toastWidget && m_toastWidget->rootObject())
             m_toastWidget->rootObject()->setProperty("currentApp", key);
         onNotificationsChanged();   // the tab now shown has been seen
@@ -958,7 +987,7 @@ void MainContainer::setupTabsUi()
         saveTabs();
         noteActivitySeen();
     });
-    connect(m_tabArea, &TabArea::activityClicked, this, [this]() {
+    connect(m_tabArea, &ShellFrame::activityClicked, this, [this]() {
         setActivityOpen(!m_activityWidget->isVisible());
     });
     // Phone width: the one bar's field is home's search, and its Activity
@@ -976,17 +1005,17 @@ void MainContainer::setupTabsUi()
         noteActivitySeen();
     };
     searchInBar(m_tabArea->isCompact());
-    connect(m_tabArea, &TabArea::compactChanged, this, searchInBar);
-    connect(m_tabArea, &TabArea::homeQueryChanged, this, [this](const QString& text) {
+    connect(m_tabArea, &ShellFrame::compactChanged, this, searchInBar);
+    connect(m_tabArea, &ShellFrame::homeQueryChanged, this, [this](const QString& text) {
         if (m_newTabWidget && m_newTabWidget->rootObject())
             m_newTabWidget->rootObject()->setProperty("barQuery", text);
     });
-    connect(m_tabArea, &TabArea::homeQueryAccepted, this, [this]() {
+    connect(m_tabArea, &ShellFrame::homeQueryAccepted, this, [this]() {
         if (m_newTabWidget && m_newTabWidget->rootObject())
             QMetaObject::invokeMethod(m_newTabWidget->rootObject(), "openFirst");
     });
     noteActivitySeen();
-    connect(m_tabArea, &TabArea::newTabShown, this, [this]() {
+    connect(m_tabArea, &ShellFrame::newTabShown, this, [this]() {
         // The home role: a New tab opens the app the person picked as home,
         // while it is installed and still provides home.show
         // (docs/experiments/APP-ROLES.md). Otherwise Basecamp's own home.

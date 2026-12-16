@@ -1,0 +1,603 @@
+From 33d6096a7da91bae64aee680118d798e2369870f Mon Sep 17 00:00:00 2001
+From: Alisher <xAlisher@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 17:23:25 +0100
+Subject: [PATCH] apps.install: a batch of apps from one repository, with its
+ progress on the section's title
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Basecamp's link dialog (its request only) sends apps.install with `names`:
+the apps of one repository the person checked there. They install one
+after another, so Basecamp is asked about one at a time, and the
+repository's title row shows "Installing 2 of 3 · 45%", then "Installed 3
+of 3" or "Installed 2 of 3 · 1 not installed". A batch waits for a
+repository just added to be listed; a second batch for a repository whose
+batch runs is refused; another app's request with `names` is refused.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ metadata.json                 |   3 +-
+ src/AppManager.cpp            | 181 ++++++++++++++++++++++++++++++++++
+ src/AppManager.h              |  43 ++++++++
+ src/AppManagerBackend.cpp     |   1 +
+ src/app_manager_ui.rep        |   4 +
+ src/qml/AppManagerView.qml    |   1 +
+ src/qml/AppSectionHeader.qml  |  37 +++++++
+ src/qml/AppTiles.qml          |   3 +
+ tests/cpp/tst_app_manager.cpp | 140 ++++++++++++++++++++++++++
+ 9 files changed, 412 insertions(+), 1 deletion(-)
+
+diff --git a/metadata.json b/metadata.json
+index a5c5697..cdeb8e8 100644
+--- a/metadata.json
++++ b/metadata.json
+@@ -29,7 +29,8 @@
+       "intent": "apps.install",
+       "handoff": true,
+       "params": [{"name": "name", "type": "string", "required": true},
+-                 {"name": "repositoryUrl", "type": "string", "required": false}]
++                 {"name": "repositoryUrl", "type": "string", "required": false},
++                 {"name": "names", "type": "array", "required": false}]
+     },
+     {
+       "intent": "apps.search",
+diff --git a/src/AppManager.cpp b/src/AppManager.cpp
+index 5550cd7..33ebdda 100644
+--- a/src/AppManager.cpp
++++ b/src/AppManager.cpp
+@@ -16,6 +16,7 @@
+ #include <QPointer>
+ #include <QTimer>
+ 
++#include <algorithm>
+ #include <memory>
+ #include <utility>
+ 
+@@ -143,8 +144,27 @@ void AppManager::setModules(PackageModules* packages, InstallModules* installs,
+                 // fail with nothing installed.
+                 if (!m_detailsName.isEmpty()) readTrustedKeys();
+                 emit finished(name, static_cast<int>(outcome), error);
++                // The batch it was part of goes on with the next.
++                for (auto it = m_batches.begin(); it != m_batches.end(); ++it) {
++                    if (it->current != name) continue;
++                    it->current.clear();
++                    if (outcome == Installer::Outcome::Done) ++it->done;
++                    else ++it->failed;
++                    const QString repositoryUrl = it.key();
++                    QTimer::singleShot(0, this, [this, repositoryUrl] { runBatch(repositoryUrl); });
++                    emit batchesChanged();
++                    break;
++                }
+             });
+     connect(m_installer, &Installer::changeEnded, this, &AppManager::changeEnded);
++    // A batch's line follows its app from downloading to installing.
++    connect(m_progress, &InstallProgress::planStageChanged, this, [this](const QString& topLevel) {
++        for (const Batch& b : std::as_const(m_batches))
++            if (b.running && b.current == topLevel) {
++                emit batchesChanged();
++                return;
++            }
++    });
+ }
+ 
+ void AppManager::setIconFetch(IconFetcher::Fetch fetch)
+@@ -206,6 +226,11 @@ void AppManager::onDownloadProgress(const QString& name, quint64 received, quint
+                                     const QString& transport)
+ {
+     m_progress->setDownloadProgress(name, received, total, transport);
++    for (const Batch& b : std::as_const(m_batches))
++        if (b.running && !b.current.isEmpty()) {
++            emit batchesChanged();
++            break;
++        }
+ }
+ 
+ QAbstractItemModel* AppManager::apps() const
+@@ -417,6 +442,8 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
+                          Respond respond)
+ {
+     if (!provides(intent) || !respond) return false;
++    if (intent == kAppsInstall && params.contains(QStringLiteral("names")))
++        return deliverBatch(params, requester, std::move(respond));
+     if (intent == kAppsSearch) {
+         closeDetails();
+         emit searchRequested(params.value(QStringLiteral("query")).toString());
+@@ -447,8 +474,162 @@ bool AppManager::deliver(const QString& intent, const QVariantMap& params, const
+     return true;
+ }
+ 
++// ── Batches from Basecamp's link dialog ─────────────────────────────────────
++
++bool AppManager::deliverBatch(const QVariantMap& params, const QString& requester, Respond respond)
++{
++    // Basecamp's own request is the person's click in its dialog; another
++    // app's would be an install nobody here was asked about.
++    if (requester != kShell) {
++        qWarning().noquote() << "AppManager: a batch install from" << requester << "refused";
++        respond(false, QStringLiteral("bad_request"));
++        return true;
++    }
++    const QString repositoryUrl = params.value(QStringLiteral("repositoryUrl")).toString();
++    QStringList names;
++    for (const QVariant& v : params.value(QStringLiteral("names")).toList()) {
++        const QString n = v.toString();
++        if (!n.isEmpty() && n != kShell && !names.contains(n)) names.append(n);
++    }
++    if (repositoryUrl.isEmpty() || names.isEmpty() || names.size() > kMaxBatch) {
++        respond(false, QStringLiteral("bad_request"));
++        return true;
++    }
++    // One at a time per repository, so its count says what it means.
++    if (m_batches.contains(repositoryUrl) && m_batches.value(repositoryUrl).running) {
++        respond(false, QStringLiteral("failed"));
++        return true;
++    }
++    for (const PendingBatch& p : std::as_const(m_pendingBatches))
++        if (p.repositoryUrl == repositoryUrl) {
++            respond(false, QStringLiteral("failed"));
++            return true;
++        }
++    // The repository was just added: the list may not have it yet. It waits
++    // for a load that does, or for the deadline.
++    const quint64 serial = ++m_batchSerial;
++    m_pendingBatches.append({serial, repositoryUrl, names, std::move(respond)});
++    QTimer::singleShot(m_batchWaitMs, this, [this, serial] { takePendingBatches(true, serial); });
++    takePendingBatches(false);
++    return true;
++}
++
++bool AppManager::batchListed(const QString& repositoryUrl, const QStringList& names) const
++{
++    if (!m_catalog || !m_catalog->hasLoaded() || loading()) return false;
++    for (const QString& n : names) {
++        const int row = m_model->rowOf(n, repositoryUrl);
++        if (row < 0 || !isApp(m_model->rowAt(row)) || !fromEnabledSource(m_model->rowAt(row))) return false;
++    }
++    return true;
++}
++
++void AppManager::takePendingBatches(bool deadline, quint64 serial)
++{
++    for (int i = 0; i < m_pendingBatches.size();) {
++        const PendingBatch& p = m_pendingBatches.at(i);
++        const bool listed = batchListed(p.repositoryUrl, p.names);
++        if (!listed && !(deadline && p.serial == serial)) {
++            ++i;
++            continue;
++        }
++        PendingBatch taken = m_pendingBatches.takeAt(i);
++        // At the deadline, those listed go; the rest count as not installed.
++        bool any = listed;
++        for (const QString& n : std::as_const(taken.names))
++            if (m_model->rowOf(n, taken.repositoryUrl) >= 0) any = true;
++        if (!any) {
++            taken.respond(false, QStringLiteral("failed"));
++            continue;
++        }
++        beginBatch(taken.repositoryUrl, taken.names);
++        taken.respond(true, {});
++    }
++}
++
++void AppManager::beginBatch(const QString& repositoryUrl, const QStringList& names)
++{
++    qInfo().noquote() << "AppManager: installing" << names.size() << "apps from" << repositoryUrl
++                      << "as Basecamp's link dialog asked";
++    Batch b;
++    b.names = names;
++    b.serial = ++m_batchSerial;
++    m_batches.insert(repositoryUrl, b);
++    emit batchesChanged();
++    runBatch(repositoryUrl);
++}
++
++void AppManager::runBatch(const QString& repositoryUrl)
++{
++    auto it = m_batches.find(repositoryUrl);
++    if (it == m_batches.end() || !it->running || !it->current.isEmpty()) return;
++    while (it->next < it->names.size()) {
++        const QString name = it->names.at(it->next++);
++        const int row = m_model->rowOf(name, repositoryUrl);
++        if (row < 0) {
++            ++it->failed;
++            continue;
++        }
++        it->current = name;   // before install(): its finished() may come at once
++        if (install(name, repositoryUrl)) {
++            emit batchesChanged();
++            return;
++        }
++        // Nothing to do: installed already, or it can't be installed here.
++        it->current.clear();
++        if (isInstalledRow(m_model->rowAt(row))) ++it->done;
++        else ++it->failed;
++    }
++    it->running = false;
++    qInfo().noquote() << "AppManager: batch from" << repositoryUrl << "ended:" << it->done
++                      << "installed," << it->failed << "not";
++    emit batchesChanged();
++    if (it->failed > 0) return;
++    const quint64 serial = it->serial;
++    QTimer::singleShot(m_batchClearMs, this, [this, repositoryUrl, serial] {
++        const auto b = m_batches.find(repositoryUrl);
++        if (b == m_batches.end() || b->serial != serial || b->running) return;
++        m_batches.erase(b);
++        emit batchesChanged();
++    });
++}
++
++QVariantMap AppManager::batches() const
++{
++    QVariantMap out;
++    for (auto it = m_batches.cbegin(); it != m_batches.cend(); ++it) {
++        const Batch& b = it.value();
++        const int total = b.names.size();
++        double fraction = 0;
++        if (!b.current.isEmpty()) {
++            const InstallStage stage = m_progress->planStage(b.current);
++            if (stage == InstallStage::Installing || stage == InstallStage::Installed) {
++                fraction = 0.95;
++            } else {
++                const quint64 got = m_progress->planDownloadReceived(b.current);
++                const quint64 all = m_progress->planDownloadTotal(b.current);
++                if (all > 0) fraction = 0.9 * double(std::min(got, all)) / double(all);
++            }
++        }
++        const int percent = total > 0 ? int(100.0 * (b.done + b.failed + fraction) / total) : 0;
++        out.insert(it.key(), QVariantMap{
++            {QStringLiteral("state"), b.running ? QStringLiteral("installing")
++                                     : b.failed > 0 ? QStringLiteral("failed") : QStringLiteral("done")},
++            {QStringLiteral("total"), total},
++            {QStringLiteral("done"), b.done},
++            {QStringLiteral("failed"), b.failed},
++            {QStringLiteral("current"), b.current},
++            // The one being installed, counted from 1, for "Installing 2 of 3".
++            {QStringLiteral("position"), std::min(total, b.done + b.failed + 1)},
++            {QStringLiteral("percent"), std::clamp(percent, 0, 100)},
++        });
++    }
++    return out;
++}
++
+ void AppManager::takeDeliveries()
+ {
++    takePendingBatches(false);
+     const QList<Delivery> waiting = std::exchange(m_deliveries, {});
+     for (const Delivery& d : waiting) {
+         const bool taken = openByName(d.name, d.install, d.repositoryUrl);
+diff --git a/src/AppManager.h b/src/AppManager.h
+index b48171a..d5f7fe3 100644
+--- a/src/AppManager.h
++++ b/src/AppManager.h
+@@ -138,6 +138,21 @@ public:
+     // How long a delivery waits for the catalog.
+     void setDeliveryTimeout(int ms) { m_deliveryTimeoutMs = ms; }
+ 
++    // A batch from Basecamp's link dialog (apps.install with `names`, only
++    // Basecamp's request): the apps of one repository the person checked
++    // there, installed one after another so Basecamp is asked about one at a
++    // time. Each still asks Basecamp, which answers those its dialog approved.
++    // Per repository URL: {state: "installing"|"done"|"failed", total, done,
++    // failed, current, percent}. A batch that installed everything goes after
++    // the clear delay; one that didn't stays until the next for that
++    // repository.
++    QVariantMap batches() const;
++    static constexpr int kMaxBatch = 20;
++    // For tests: how long a batch waits for its apps to be listed, and how
++    // long a finished one stays.
++    void setBatchWaitTimeout(int ms) { m_batchWaitMs = ms; }
++    void setBatchClearDelay(int ms) { m_batchClearMs = ms; }
++
+     void showDetails(const QString& name, const QString& repositoryUrl);
+     void closeDetails();
+     // Every role of the open app's row, by name, and `packages`: what it
+@@ -172,6 +187,7 @@ signals:
+     void changeEnded(const QString& change);
+     // The page is asked to search for `query`, in its own field.
+     void searchRequested(const QString& query);
++    void batchesChanged();
+ 
+ private:
+     struct Delivery {
+@@ -183,6 +199,33 @@ private:
+     };
+ 
+     int rowOf(const QString& name, const QString& repositoryUrl) const;
++
++    struct Batch {
++        QStringList names;
++        int next = 0;
++        int done = 0;
++        int failed = 0;
++        QString current;
++        bool running = true;
++        quint64 serial = 0;
++    };
++    struct PendingBatch {
++        quint64 serial = 0;
++        QString repositoryUrl;
++        QStringList names;
++        Respond respond;
++    };
++    bool deliverBatch(const QVariantMap& params, const QString& requester, Respond respond);
++    // Every name is an app of `repositoryUrl` the list has now.
++    bool batchListed(const QString& repositoryUrl, const QStringList& names) const;
++    void beginBatch(const QString& repositoryUrl, const QStringList& names);
++    void runBatch(const QString& repositoryUrl);
++    void takePendingBatches(bool deadline, quint64 serial = 0);
++    QHash<QString, Batch> m_batches;
++    QList<PendingBatch> m_pendingBatches;
++    quint64 m_batchSerial = 0;
++    int m_batchWaitMs = 30 * 1000;
++    int m_batchClearMs = 10 * 1000;
+     // `name`'s details, from `repositoryUrl` when it has it as an app, else
+     // the first repository that does, and with `install`, install() too.
+     bool openByName(const QString& name, bool install, const QString& repositoryUrl = {});
+diff --git a/src/AppManagerBackend.cpp b/src/AppManagerBackend.cpp
+index 06ddea0..9487142 100644
+--- a/src/AppManagerBackend.cpp
++++ b/src/AppManagerBackend.cpp
+@@ -65,6 +65,7 @@ AppManagerBackend::AppManagerBackend(QObject* parent)
+             [this](const QString& error) { emit loadFailed(error); });
+     connect(m_manager, &AppManager::searchRequested, this,
+             [this](const QString& query) { emit searchRequested(query); });
++    connect(m_manager, &AppManager::batchesChanged, this, [this] { setBatches(m_manager->batches()); });
+ 
+     // The filters the view pushes.
+     connect(this, &AppManagerUiSimpleSource::searchTextChanged, this,
+diff --git a/src/app_manager_ui.rep b/src/app_manager_ui.rep
+index 382f770..8f55659 100644
+--- a/src/app_manager_ui.rep
++++ b/src/app_manager_ui.rep
+@@ -44,6 +44,10 @@ class AppManagerUi
+ 
+     // The open app's row, every role by name; empty with none open.
+     PROP(QVariantMap details READONLY)
++    // Batches from Basecamp's link dialog, by repository URL:
++    // {state, total, done, failed, current, position, percent}
++    // (AppManager::batches()). The repository's title row shows its own.
++    PROP(QVariantMap batches READONLY)
+     // Role name to id in `apps`, for reading the model by hand (tests).
+     PROP(QVariantMap appRoleIds READONLY)
+ 
+diff --git a/src/qml/AppManagerView.qml b/src/qml/AppManagerView.qml
+index db603d7..21e3b8c 100644
+--- a/src/qml/AppManagerView.qml
++++ b/src/qml/AppManagerView.qml
+@@ -413,6 +413,7 @@ Rectangle {
+                                     Layout.fillWidth: true
+                                     model: root.apps
+                                     viewMode: d.viewMode
++                                    batches: root.backend && root.backend.batches ? root.backend.batches : ({})
+                                     onAppClicked: (name, repositoryUrl, current) =>
+                                         d.activate(name, repositoryUrl, current)
+                                     onOpenRequested: (name) => root.openRequested(name)
+diff --git a/src/qml/AppSectionHeader.qml b/src/qml/AppSectionHeader.qml
+index 4db3036..6fc44a5 100644
+--- a/src/qml/AppSectionHeader.qml
++++ b/src/qml/AppSectionHeader.qml
+@@ -12,6 +12,23 @@ ColumnLayout {
+     property string title: ""
+     property int count: 0
+     property bool first: false
++    // This repository's batch from Basecamp's link dialog, or undefined:
++    // {state, total, done, failed, position, percent} (AppManager::batches()).
++    property var progress: undefined
++
++    QtObject {
++        id: d
++
++        readonly property bool hasProgress: !!root.progress && root.progress.total > 0
++        readonly property bool installing: d.hasProgress && root.progress.state === "installing"
++        readonly property string progressText: !d.hasProgress ? ""
++            : d.installing ? qsTr("Installing %1 of %2 · %3%").arg(root.progress.position)
++                                 .arg(root.progress.total).arg(root.progress.percent)
++            : root.progress.failed > 0 ? qsTr("Installed %1 of %2 · %3 not installed")
++                                             .arg(root.progress.done).arg(root.progress.total)
++                                             .arg(root.progress.failed)
++            : qsTr("Installed %1 of %2").arg(root.progress.done).arg(root.progress.total)
++    }
+ 
+     spacing: 0
+ 
+@@ -38,6 +55,26 @@ ColumnLayout {
+             }
+         }
+ 
++        // One line for the whole batch, on the title's own row.
++        LogosProgressBar {
++            objectName: "appSection.progressBar"
++            Layout.preferredWidth: Theme.spacing.large * 4
++            Layout.alignment: Qt.AlignVCenter
++            visible: d.installing
++            from: 0
++            to: 100
++            value: d.installing ? root.progress.percent : 0
++        }
++
++        LogosText {
++            objectName: "appSection.progress"
++            visible: d.hasProgress
++            text: d.progressText
++            font.pixelSize: Theme.typography.secondaryText
++            color: d.hasProgress && !d.installing && root.progress.failed > 0
++                   ? Theme.palette.error : Theme.palette.textSecondary
++        }
++
+         LogosText {
+             objectName: "appSection.count"
+             text: "(" + root.count + ")"
+diff --git a/src/qml/AppTiles.qml b/src/qml/AppTiles.qml
+index 77e2b40..cba44c2 100644
+--- a/src/qml/AppTiles.qml
++++ b/src/qml/AppTiles.qml
+@@ -14,6 +14,8 @@ Flow {
+     // ─── Public API ───
+     property var model: null
+     property string viewMode: "grid"
++    // The backend's batches, by repository URL (a section's key).
++    property var batches: ({})
+     // `current`: installed, and nothing it brings needs a change.
+     signal appClicked(string name, string repositoryUrl, bool current)
+     signal openRequested(string name)
+@@ -53,6 +55,7 @@ Flow {
+                     objectName: "appManager.section." + (cell.row.sectionKey || "")
+                     title: cell.row.sectionTitle || ""
+                     count: cell.row.sectionCount || 0
++                    progress: (root.batches || {})[cell.row.sectionKey || ""]
+                     first: index === 0
+                 }
+             }
+diff --git a/tests/cpp/tst_app_manager.cpp b/tests/cpp/tst_app_manager.cpp
+index a8ab7d4..5a8cb51 100644
+--- a/tests/cpp/tst_app_manager.cpp
++++ b/tests/cpp/tst_app_manager.cpp
+@@ -1451,4 +1451,144 @@ TEST(a_failed_load_says_so_until_one_reads_everything) {
+     CHECK_EQ(a.lines(), (QStringList{"§Logos 1", "wallet_ui"}));
+ }
+ 
++// ── Batches from Basecamp's link dialog ──────────────────────────────────
++
++namespace {
++
++bool shellAsksBatch(App& a, const QString& repositoryUrl, const QStringList& names,
++                    const QString& requester = QStringLiteral("main_ui"), QString* error = nullptr)
++{
++    const auto taken = std::make_shared<bool>(false);
++    const auto why = std::make_shared<QString>();
++    QVariantList list;
++    for (const QString& n : names) list << n;
++    a.manager.deliver("apps.install",
++                      {{"name", names.value(0)}, {"repositoryUrl", repositoryUrl}, {"names", list}},
++                      requester, [taken, why](bool ok, const QString& e) { *taken = ok; *why = e; });
++    if (error) *error = *why;
++    return *taken;
++}
++
++Consent::Answer approvingAll(const QString&, const QVariantMap& params)
++{
++    const QString name = params.value("name").toString();
++    return fakes::approve({{"plan", QVariantList{fakes::release(params.value("repositoryUrl").toString(), name,
++                                                                params.value("version").toString(),
++                                                                name.left(1).toUpper())}}});
++}
++
++}  // namespace
++
++TEST(a_batch_installs_its_apps_one_after_another) {
++    App a;
++    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A"), app(kMine, "b_ui", "1.0.0", "B"),
++                         app(kMine, "c_ui", "1.0.0", "C")};
++    for (const QString& n : QStringList{"a_ui", "b_ui", "c_ui"}) a.modules.serve(n, "1.0.0", n.left(1).toUpper());
++    a.manager.setBatchClearDelay(0);
++    a.manager.load();
++    QSignalSpy changed(&a.manager, &AppManager::batchesChanged);
++
++    CHECK(shellAsksBatch(a, kMine, {"a_ui", "b_ui", "c_ui"}));
++    // One at a time: Basecamp is asked about the first alone.
++    CHECK_EQ(a.basecamp.asked.size(), 1);
++    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("a_ui"));
++    QVariantMap b = a.manager.batches().value(kMine).toMap();
++    CHECK_EQ(b.value("state").toString(), QStringLiteral("installing"));
++    CHECK_EQ(b.value("total").toInt(), 3);
++    CHECK_EQ(b.value("position").toInt(), 1);
++    CHECK_EQ(b.value("percent").toInt(), 0);
++    // No details panel opens for a batch.
++    CHECK(a.manager.details().isEmpty());
++
++    a.basecamp.decide = approvingAll;
++    a.basecamp.waiting.takeFirst()(approvingAll("", a.lastParams()));
++    SPIN(50);
++    CHECK_EQ(a.changes(), (QStringList{"install a_ui", "install b_ui", "install c_ui"}));
++    b = a.manager.batches().value(kMine).toMap();
++    // Cleared after the delay (0 here) once everything installed.
++    CHECK(b.isEmpty() || b.value("state").toString() == QLatin1String("done"));
++    CHECK(changed.count() >= 3);
++}
++
++TEST(a_batch_goes_on_after_one_is_cancelled_and_says_so) {
++    App a;
++    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A"), app(kMine, "b_ui", "1.0.0", "B")};
++    a.modules.serve("b_ui", "1.0.0", "B");
++    a.manager.load();
++    CHECK(shellAsksBatch(a, kMine, {"a_ui", "b_ui"}));
++    a.basecamp.waiting.takeFirst()(fakes::refuse("cancelled"));
++    SPIN(20);
++    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("b_ui"));
++    QVariantMap b = a.manager.batches().value(kMine).toMap();
++    CHECK_EQ(b.value("position").toInt(), 2);
++    CHECK_EQ(b.value("percent").toInt(), 50);
++    a.basecamp.waiting.takeFirst()(approvingAll("", a.lastParams()));
++    SPIN(20);
++    b = a.manager.batches().value(kMine).toMap();
++    CHECK_EQ(b.value("state").toString(), QStringLiteral("failed"));
++    CHECK_EQ(b.value("done").toInt(), 1);
++    CHECK_EQ(b.value("failed").toInt(), 1);
++    CHECK_EQ(b.value("percent").toInt(), 100);
++}
++
++TEST(only_basecamp_starts_a_batch) {
++    App a;
++    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A")};
++    a.manager.load();
++    QString error;
++    CHECK(!shellAsksBatch(a, kMine, {"a_ui"}, "chat_ui", &error));
++    CHECK_EQ(error, QStringLiteral("bad_request"));
++    CHECK(a.basecamp.asked.isEmpty());
++    CHECK(a.manager.batches().isEmpty());
++}
++
++TEST(a_second_batch_for_a_repository_waits_its_turn_by_being_refused) {
++    App a;
++    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A"), app(kMine, "b_ui", "1.0.0", "B")};
++    a.manager.load();
++    CHECK(shellAsksBatch(a, kMine, {"a_ui"}));
++    QString error;
++    CHECK(!shellAsksBatch(a, kMine, {"b_ui"}, "main_ui", &error));
++    CHECK_EQ(error, QStringLiteral("failed"));
++    CHECK_EQ(a.basecamp.asked.size(), 1);
++}
++
++TEST(a_batch_refuses_what_is_malformed) {
++    App a;
++    a.modules.catalog = {app(kMine, "a_ui", "1.0.0", "A")};
++    a.manager.load();
++    QStringList many;
++    for (int i = 0; i <= AppManager::kMaxBatch; ++i) many << QStringLiteral("x%1_ui").arg(i);
++    CHECK(!shellAsksBatch(a, kMine, many));
++    CHECK(!shellAsksBatch(a, QString(), {"a_ui"}));
++    CHECK(!shellAsksBatch(a, kMine, {}));
++    CHECK(a.basecamp.asked.isEmpty());
++}
++
++TEST(a_batch_waits_for_a_repository_just_added_then_counts_what_never_came) {
++    App a;
++    a.modules.catalog = {app(kDefault, "wallet_ui", "1.0.0", "W")};
++    a.manager.setBatchWaitTimeout(50);
++    a.manager.load();
++    Responses r;
++    QVariantList names{"a_ui", "ghost_ui"};
++    CHECK(a.manager.deliver("apps.install", {{"name", "a_ui"}, {"repositoryUrl", kMine}, {"names", names}},
++                            "main_ui", r.respond()));
++    CHECK(r.got.isEmpty());   // not listed yet: it waits
++    a.modules.catalog << app(kMine, "a_ui", "1.0.0", "A");
++    a.manager.refresh();
++    SPIN(20);
++    CHECK(r.got.isEmpty());   // ghost_ui still missing
++    SPIN(100);
++    CHECK_EQ(r.got.size(), 1);
++    CHECK(r.got.first().first);
++    CHECK_EQ(a.lastParams().value("name").toString(), QStringLiteral("a_ui"));
++    const QVariantMap b = a.manager.batches().value(kMine).toMap();
++    CHECK_EQ(b.value("total").toInt(), 2);
++    CHECK_EQ(b.value("failed").toInt(), 0);   // ghost_ui is counted when its turn comes
++    a.basecamp.waiting.takeFirst()(fakes::refuse("cancelled"));
++    SPIN(20);
++    CHECK_EQ(a.manager.batches().value(kMine).toMap().value("failed").toInt(), 2);
++}
++
+ CHECK_MAIN()
+-- 
+2.43.0
+

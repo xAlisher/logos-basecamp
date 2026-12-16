@@ -600,6 +600,11 @@ pkgs.stdenv.mkDerivation rec {
       echo "Copying logos-qt-mcp source for inspector..."
       mkdir -p ./logos-qt-mcp
       cp -r ${logosQtMcp}/* ./logos-qt-mcp/
+      # Listen on this machine only: the inspector drives the UI, so it must not be
+      # reachable from the LAN or a VPN. Upstream listens on every interface.
+      chmod -R u+w ./logos-qt-mcp
+      substituteInPlace ./logos-qt-mcp/qt-plugin/inspectorserver.cpp \
+        --replace-fail 'listen(QHostAddress::Any, port)' 'listen(QHostAddress::LocalHost, port)'
     ''}
 
     # $cmakeFlags FIRST. This hand-rolled configurePhase bypasses the cmake

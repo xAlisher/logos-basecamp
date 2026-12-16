@@ -72,6 +72,14 @@ Rectangle {
     property string homeApp: ""
     property var homeCandidates: []
     signal homeSelectRequested(string app)
+    // The Basecamp shell's layout and the desktop's wallpaper (AppearanceView).
+    property string chosenLayout:  "tabs"
+    property string runningLayout: "tabs"
+    signal layoutSelectRequested(string layout)
+    property string wallpaper: "basecamp"
+    property string wallpaperFit: "fit"
+    signal wallpaperSelectRequested(string id)
+    signal wallpaperFitSelectRequested(string fit)
 
     function reportRepositoryResult(operation, url, success, error) {
         repositoriesView.reportOperationResult(operation, url, success, error)
@@ -213,6 +221,13 @@ Rectangle {
                 homeApp:        root.homeApp
                 homeCandidates: root.homeCandidates
                 onHomeSelectRequested: app => root.homeSelectRequested(app)
+                chosenLayout:  root.chosenLayout
+                runningLayout: root.runningLayout
+                onLayoutSelectRequested: layout => root.layoutSelectRequested(layout)
+                wallpaper:        root.wallpaper
+                wallpaperFit:     root.wallpaperFit
+                onWallpaperSelectRequested: id => root.wallpaperSelectRequested(id)
+                onWallpaperFitSelectRequested: fit => root.wallpaperFitSelectRequested(fit)
             }
 
             // 4 — Notifications.

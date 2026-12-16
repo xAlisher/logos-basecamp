@@ -30,6 +30,61 @@ Item {
     property var homeCandidates: []
     signal homeSelectRequested(string app)
 
+    // The Basecamp shell's layout: "tabs" (default) or "desktop". Like the
+    // shell, `chosenLayout` applies the next time Basecamp opens;
+    // `runningLayout` is the one on screen ("" in Basecamp Legacy).
+    property string chosenLayout: "tabs"
+    property string runningLayout: "tabs"
+    signal layoutSelectRequested(string layout)
+
+    // The desktop layout's wallpaper: "basecamp" (the photo) or "plain", and
+    // how the photo fits: "fit", "fill" or "stretch". Applies at once.
+    property string wallpaper: "basecamp"
+    property string wallpaperFit: "fit"
+    signal wallpaperSelectRequested(string id)
+    signal wallpaperFitSelectRequested(string fit)
+
+    // A radio with a title and an optional line under it; the title is a tap target too.
+    component ChoiceRow: RowLayout {
+        id: choice
+        property string choiceName
+        property string title
+        property string detail
+        property bool selected: false
+        signal chosen()
+
+        Layout.fillWidth: true
+        spacing: Theme.spacing.small
+
+        LogosRadioButton {
+            objectName: choice.choiceName
+            Layout.alignment: Qt.AlignTop
+            Accessible.name: choice.title
+            checked: choice.selected
+            onClicked: choice.chosen()
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            LogosText {
+                Layout.fillWidth: true
+                text: choice.title
+                font.pixelSize: Theme.typography.primaryText
+                color: Theme.palette.text
+                wrapMode: Text.Wrap
+                TapHandler { onTapped: choice.chosen() }
+            }
+            LogosText {
+                Layout.fillWidth: true
+                visible: choice.detail.length > 0
+                text: choice.detail
+                font.pixelSize: Theme.typography.secondaryText
+                color: Theme.palette.textSecondary
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
     // `result` is Logos::ThemeManager::install()'s
     // { ok, id, name, errors, warnings }. A clean install is a toast; problems
     // stay on the page until dismissed, so they can be read.
@@ -250,6 +305,106 @@ Item {
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.textSecondary
                     wrapMode: Text.Wrap
+                }
+            }
+
+            // Layout of the Basecamp shell (not Legacy): tabs, or a desktop.
+            ColumnLayout {
+                objectName: "appearance.layout"
+                Layout.fillWidth: true
+                visible: root.runningShell === "basecampium"
+                spacing: Theme.spacing.tiny
+
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Layout")
+                    font.pixelSize: Theme.typography.subtitleText
+                    font.weight: Theme.typography.weightMedium
+                    color: Theme.palette.text
+                }
+
+                ChoiceRow {
+                    choiceName: "appearance.layout.tabs"
+                    title: qsTr("Tabs")
+                    detail: qsTr("Apps open as tabs in one window.")
+                    selected: root.chosenLayout === "tabs"
+                    onChosen: root.layoutSelectRequested("tabs")
+                }
+                ChoiceRow {
+                    choiceName: "appearance.layout.desktop"
+                    title: qsTr("Desktop")
+                    detail: qsTr("Full screen, with a wallpaper and a dock; every app opens in its own window.")
+                    selected: root.chosenLayout === "desktop"
+                    onChosen: root.layoutSelectRequested("desktop")
+                }
+
+                LogosText {
+                    objectName: "appearance.layout.next"
+                    Layout.fillWidth: true
+                    visible: root.chosenLayout !== root.runningLayout
+                    text: qsTr("Basecamp switches the next time you open it.")
+                    font.pixelSize: Theme.typography.secondaryText
+                    color: Theme.palette.textSecondary
+                    wrapMode: Text.Wrap
+                }
+            }
+
+            // Wallpaper: only where there is one, the desktop layout.
+            ColumnLayout {
+                objectName: "appearance.wallpaper"
+                Layout.fillWidth: true
+                visible: root.runningShell === "basecampium" && root.runningLayout === "desktop"
+                spacing: Theme.spacing.tiny
+
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Wallpaper")
+                    font.pixelSize: Theme.typography.subtitleText
+                    font.weight: Theme.typography.weightMedium
+                    color: Theme.palette.text
+                }
+
+                ChoiceRow {
+                    choiceName: "appearance.wallpaper.basecamp"
+                    title: qsTr("Glowing Tents")
+                    detail: qsTr("Basecamp's photo.")
+                    selected: root.wallpaper === "basecamp"
+                    onChosen: root.wallpaperSelectRequested("basecamp")
+                }
+                ChoiceRow {
+                    choiceName: "appearance.wallpaper.plain"
+                    title: qsTr("Plain")
+                    detail: qsTr("The theme's background colour.")
+                    selected: root.wallpaper === "plain"
+                    onChosen: root.wallpaperSelectRequested("plain")
+                }
+
+                LogosText {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacing.small
+                    visible: root.wallpaper === "basecamp"
+                    wrapMode: Text.Wrap
+                    text: qsTr("Photo size")
+                    font.pixelSize: Theme.typography.primaryText
+                    font.weight: Theme.typography.weightMedium
+                    color: Theme.palette.text
+                }
+                Repeater {
+                    model: root.wallpaper === "basecamp" ? [
+                        { id: "fit",     title: qsTr("Fit"),     text: qsTr("The whole photo; the room around it is blurred.") },
+                        { id: "fill",    title: qsTr("Fill"),    text: qsTr("Covers the screen; the edges may be cut.") },
+                        { id: "stretch", title: qsTr("Stretch"), text: qsTr("Covers the screen, out of proportion.") }
+                    ] : []
+                    delegate: ChoiceRow {
+                        required property var modelData
+                        choiceName: "appearance.wallpaperFit." + modelData.id
+                        title: modelData.title
+                        detail: modelData.text
+                        selected: root.wallpaperFit === modelData.id
+                        onChosen: root.wallpaperFitSelectRequested(modelData.id)
+                    }
                 }
             }
 

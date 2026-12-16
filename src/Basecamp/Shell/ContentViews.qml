@@ -149,6 +149,13 @@ Item {
         // Re-read when the installed apps change.
         homeCandidates: { backend.launcherApps; return backend.roleCandidates ? backend.roleCandidates("home") : [] }
         onHomeSelectRequested: app => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.chooseHome(app) }
+        chosenLayout:  typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.layout : "tabs"
+        runningLayout: typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.runningLayout : "tabs"
+        onLayoutSelectRequested: layout => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.chooseLayout(layout) }
+        wallpaper:        typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.wallpaper : "basecamp"
+        wallpaperFit:     typeof shellPrefs !== "undefined" && shellPrefs ? shellPrefs.wallpaperFit : "fit"
+        onWallpaperSelectRequested: id => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.wallpaper = id }
+        onWallpaperFitSelectRequested: fit => { if (typeof shellPrefs !== "undefined" && shellPrefs) shellPrefs.wallpaperFit = fit }
         onThemeRemoveRequested: themeId =>
             settingsView.showThemeRemoveResult(themeManager.remove(themeId))
 

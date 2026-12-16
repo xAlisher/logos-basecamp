@@ -202,6 +202,7 @@ void Window::setupUi(const LogosBasecamp::HostProfile& hostProfile, IntentsModul
         shellSettings.remove(startingKey);
         shellSettings.remove(strikesKey);
         shellSettings.setValue(ShellChoice::settingsKey(), ShellChoice::legacyValue());
+        shellSettings.remove(ShellChoice::layoutKey());
     }
     if (chosen && shellNotice.isEmpty()) {
         shellSettings.setValue(startingKey, chosenShell);

@@ -4,7 +4,21 @@
 
 #include <QSettings>
 
-ShellPrefs::ShellPrefs(QObject* parent) : QObject(parent) {}
+namespace {
+const char* kWallpaperKey = "BasecampShell/wallpaper";
+const char* kFitKey = "BasecampShell/wallpaperFit";
+const char* kBuiltinWallpaper = ":/qt/qml/Basecamp/Icons/Basecamp/Icons/glowing-tents.jpg";
+} // namespace
+
+ShellPrefs::ShellPrefs(QObject* parent) : QObject(parent)
+{
+#ifdef BASECAMPIUM
+    // Read once: the layout is built at start-up and changes on the next one.
+    // BASECAMP_LAYOUT=tabs|desktop overrides it for one run (tests, safe start).
+    const QString env = qEnvironmentVariable("BASECAMP_LAYOUT");
+    m_runningLayout = (env == QLatin1String("tabs") || env == QLatin1String("desktop")) ? env : layout();
+#endif
+}
 
 QString ShellPrefs::chosen() const
 {
@@ -23,6 +37,30 @@ QString ShellPrefs::running() const
 #else
     return ShellChoice::legacyValue();
 #endif
+}
+
+QString ShellPrefs::layout() const
+{
+    return QSettings().value(ShellChoice::layoutKey()).toString() == QLatin1String("desktop")
+               ? QStringLiteral("desktop") : QStringLiteral("tabs");
+}
+
+void ShellPrefs::chooseLayout(const QString& layout)
+{
+    if ((layout != QLatin1String("tabs") && layout != QLatin1String("desktop")) || layout == this->layout())
+        return;
+    QSettings s;
+    if (layout == QLatin1String("tabs"))
+        s.remove(ShellChoice::layoutKey());
+    else
+        s.setValue(ShellChoice::layoutKey(), layout);
+    // A deliberate choice starts clean, as a shell choice does, and counts as
+    // choosing this shell: if it then fails to start, Basecamp falls back to
+    // Legacy at the first strike (ShellChoice::strikesToFallBack).
+    s.remove(QStringLiteral("BasecampShell/strikes"));
+    if (!s.contains(ShellChoice::settingsKey()))
+        s.setValue(ShellChoice::settingsKey(), running());
+    emit layoutChanged();
 }
 
 void ShellPrefs::choose(const QString& id)
@@ -69,4 +107,38 @@ void ShellPrefs::setToastsMuted(bool muted)
     else
         s.remove(QStringLiteral("BasecampShell/toastsMuted"));
     emit toastsMutedChanged();
+}
+
+QString ShellPrefs::wallpaper() const
+{
+    const QString v = QSettings().value(QLatin1String(kWallpaperKey)).toString();
+    return v == QLatin1String("plain") ? v : QStringLiteral("basecamp");
+}
+
+void ShellPrefs::setWallpaper(const QString& id)
+{
+    if ((id != QLatin1String("basecamp") && id != QLatin1String("plain")) || id == wallpaper())
+        return;
+    QSettings().setValue(QLatin1String(kWallpaperKey), id);
+    emit wallpaperChanged();
+}
+
+QString ShellPrefs::wallpaperFit() const
+{
+    const QString v = QSettings().value(QLatin1String(kFitKey)).toString();
+    return (v == QLatin1String("fill") || v == QLatin1String("stretch")) ? v : QStringLiteral("fit");
+}
+
+void ShellPrefs::setWallpaperFit(const QString& fit)
+{
+    if ((fit != QLatin1String("fit") && fit != QLatin1String("fill") && fit != QLatin1String("stretch"))
+        || fit == wallpaperFit())
+        return;
+    QSettings().setValue(QLatin1String(kFitKey), fit);
+    emit wallpaperChanged();
+}
+
+QString ShellPrefs::wallpaperPath() const
+{
+    return wallpaper() == QLatin1String("plain") ? QString() : QLatin1String(kBuiltinWallpaper);
 }

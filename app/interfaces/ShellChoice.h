@@ -16,6 +16,10 @@ namespace ShellChoice {
 inline QString defaultShell() { return QStringLiteral("basecampium"); }
 inline QString legacyValue() { return QStringLiteral("legacy"); }
 inline QString settingsKey() { return QStringLiteral("BasecampShell/shell"); }
+// The Basecamp shell's layout ("desktop", or missing = tabs). The host only
+// clears it: a fallback to Legacy puts the layout back to tabs too, so trying
+// Basecamp again doesn't start in the layout that failed.
+inline QString layoutKey() { return QStringLiteral("BasecampShell/layout"); }
 
 inline bool isLegacy(const QString& id)
 {

@@ -307,4 +307,48 @@ TestCase {
         verify(text.text.indexOf("%1") < 0, "shortcut placeholder left unfilled")
         verify(text.lineCount > 1, "description should wrap, not run off the page")
     }
+
+    // Layout (tabs or desktop) is the Basecamp shell's, so only shown there;
+    // a change applies at the next start, as a shell change does.
+    function test_layout_is_offered_in_the_basecamp_shell_only() {
+        const view = makeView()
+        verify(findChild(view, "appearance.layout").visible)
+        view.runningShell = "legacy"
+        verify(!findChild(view, "appearance.layout").visible)
+    }
+
+    function test_picking_a_layout_asks_and_says_when_it_applies() {
+        const view = makeView()
+        const spy = createTemporaryObject(spyComp, testCase,
+                                          { target: view, signalName: "layoutSelectRequested" })
+        verify(findChild(view, "appearance.layout.tabs").checked)
+        verify(!findChild(view, "appearance.layout.next").visible)
+        findChild(view, "appearance.layout.desktop").clicked()  // may be scrolled out of the 600 px view
+        compare(spy.count, 1)
+        compare(spy.signalArguments[0][0], "desktop")
+        view.chosenLayout = "desktop"
+        verify(findChild(view, "appearance.layout.desktop").checked)
+        verify(findChild(view, "appearance.layout.next").visible)
+    }
+
+    // The wallpaper only exists in the desktop layout; the fit only for the photo.
+    function test_wallpaper_shows_in_the_desktop_layout() {
+        const view = makeView()
+        verify(!findChild(view, "appearance.wallpaper").visible)
+        view.runningLayout = "desktop"
+        view.chosenLayout = "desktop"
+        verify(findChild(view, "appearance.wallpaper").visible)
+        verify(findChild(view, "appearance.wallpaper.basecamp").checked)
+        verify(findChild(view, "appearance.wallpaperFit.fit").checked)
+        const pick = createTemporaryObject(spyComp, testCase,
+                                           { target: view, signalName: "wallpaperSelectRequested" })
+        const fit = createTemporaryObject(spyComp, testCase,
+                                          { target: view, signalName: "wallpaperFitSelectRequested" })
+        findChild(view, "appearance.wallpaperFit.fill").clicked()  // may be scrolled out of the 600 px view
+        compare(fit.signalArguments[0][0], "fill")
+        findChild(view, "appearance.wallpaper.plain").clicked()  // may be scrolled out of the 600 px view
+        compare(pick.signalArguments[0][0], "plain")
+        view.wallpaper = "plain"
+        verify(!findChild(view, "appearance.wallpaperFit.fit"), "no fit for a plain wallpaper")
+    }
 }

@@ -165,7 +165,8 @@ TestCase {
         verify(!confirmButton(dlg).visible)
         var problem = deepFind(dlg.contentItem, "linkInstallProblem")
         verify(problem.visible)
-        verify(problem.text.indexOf("it timed out") >= 0)
+        // The reason as a sentence: capitalised, with a stop.
+        verify(problem.text.indexOf("It timed out.") >= 0)
         for (var i = 0; i < dlg.rightActions.length; ++i)
             if (dlg.rightActions[i].objectName === "linkInstallRetry") {
                 verify(dlg.rightActions[i].visible)

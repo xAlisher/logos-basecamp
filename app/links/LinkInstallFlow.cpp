@@ -279,9 +279,15 @@ void LinkInstallFlow::build(const QVariantMap& descriptor, const QVariantList& p
         rows.append(byName.contains(n) && byName.value(n).app ? QVariant(byName.value(n).row)
                                                                : QVariant(missing(n)));
     } else {
+        // What the link named first, in its order (one it can't have is seen
+        // without scrolling), then the rest of the repository by name.
+        for (const QString& n : std::as_const(m_requested))
+            rows.append(byName.contains(n) && byName.value(n).app ? QVariant(byName.value(n).row)
+                                                                   : QVariant(missing(n)));
         QList<QVariantMap> apps;
         for (const Entry& e : std::as_const(byName))
-            if (e.app) apps.append(e.row);
+            if (e.app && !m_requested.contains(e.row.value(QStringLiteral("name")).toString()))
+                apps.append(e.row);
         std::sort(apps.begin(), apps.end(), [](const QVariantMap& a, const QVariantMap& b) {
             const int c = a.value(QStringLiteral("displayName")).toString().compare(
                 b.value(QStringLiteral("displayName")).toString(), Qt::CaseInsensitive);
@@ -289,8 +295,6 @@ void LinkInstallFlow::build(const QVariantMap& descriptor, const QVariantList& p
                                         < b.value(QStringLiteral("name")).toString();
         });
         for (const QVariantMap& a : apps) rows.append(a);
-        for (const QString& n : std::as_const(m_requested))
-            if (!byName.contains(n) || !byName.value(n).app) rows.append(missing(n));
     }
 
     // Checked: what the link named, or the whole repository when it named

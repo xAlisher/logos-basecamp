@@ -125,7 +125,9 @@ App rows:
 | `not_app` | named by the link but the package is not an app: "Not an app", no checkbox |
 
 One-app link: only that app's row is shown (Alisher: "app checked + one button"). Several apps
-or the whole repository: every app the repository lists, then the named ones it doesn't.
+or the whole repository: the apps the link names first, in its order (also the ones the
+repository doesn't have, so they are seen without scrolling), then every other app the
+repository lists, by name. The list shows four and a half rows, so a cut row says there is more.
 
 Primary button: "Add and install" / "Install" / "Add and install N apps" / "Install N apps" /
 "Add repository" (nothing checked, repository not added). Disabled when it would do nothing

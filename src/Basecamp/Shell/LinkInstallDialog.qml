@@ -333,7 +333,8 @@ IntentDialog {
         LogosListView {
             objectName: "linkInstallApps"
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, 4 * d.rowHeight + 3 * Theme.spacing.small)
+            // Four and a half rows: a cut row says the list goes on.
+            Layout.preferredHeight: Math.min(contentHeight, 4.5 * d.rowHeight + 4 * Theme.spacing.small)
             visible: root.phase === "ready"
             model: d.apps
             interactive: contentHeight > height

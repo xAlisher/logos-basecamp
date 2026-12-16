@@ -145,6 +145,7 @@ class TestLinkInstallFlow : public QObject
 private slots:
     void readyListsTheRepositoryApps();
     void oneAppLinkShowsOnlyThatApp();
+    void namedAppsComeFirstInTheLinksOrder();
     void wholeRepositoryChecksEveryApp();
     void appStatuses();
     void waitsUntilBasecampIsReady();
@@ -199,6 +200,20 @@ void TestLinkInstallFlow::oneAppLinkShowsOnlyThatApp()
     QCOMPARE(apps.size(), 1);
     QCOMPARE(apps.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("b_ui"));
     QCOMPARE(apps.first().toMap().value(QStringLiteral("checked")).toBool(), true);
+}
+
+void TestLinkInstallFlow::namedAppsComeFirstInTheLinksOrder()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("c_ui"), QStringLiteral("ghost_ui"), QStringLiteral("a_ui")}));
+    QStringList order;
+    for (const QVariant& v : flow.state().value(QStringLiteral("apps")).toList())
+        order.append(v.toMap().value(QStringLiteral("name")).toString());
+    QCOMPARE(order.mid(0, 3), (QStringList{QStringLiteral("c_ui"), QStringLiteral("ghost_ui"), QStringLiteral("a_ui")}));
+    QVERIFY(order.contains(QStringLiteral("b_ui")));
+    QCOMPARE(order.count(QStringLiteral("a_ui")), 1);
 }
 
 void TestLinkInstallFlow::wholeRepositoryChecksEveryApp()

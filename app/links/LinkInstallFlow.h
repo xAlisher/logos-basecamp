@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <QByteArray>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -17,15 +18,17 @@
 //
 // A LINK MAY SUGGEST, NEVER DECIDE. Everything it carries came from a web page
 // with no identity Basecamp can vouch for. This class reads the repository the
-// link names (a read, nothing more), shows what it holds through `state`, and
-// does exactly what the person's click picked from what it showed: never a name
-// it did not list, never from another repository, never more than kMaxLinkApps.
-// Unknown, unreachable and malformed all stop before anything is added.
+// link names (a read, nothing more), has Basecamp's own trust check judge what
+// it lists (Host::judge), shows all that through `state`, and does exactly what
+// the person's click picked from what it showed: never a name it did not list
+// as installable, never from another repository, never more than kMaxLinkApps.
+// Unknown, unreachable, unjudged and malformed all stop before anything is
+// added (G2).
 //
-// The flow lives here, not in QML: it outlives the dialog (the dialog closes on
-// the click while the repository is added and the installs are handed over),
-// and every module call it needs comes in through Host, so the whole of it is
-// tested without modules.
+// The flow lives here, not in QML: the dialog stays up through the installs
+// and their results, but the person may hide it and the installs go on, so
+// the work is not the view's. Every module call it needs comes in through
+// Host, so the whole of it is tested without modules.
 class LinkInstallFlow : public QObject {
     Q_OBJECT
 public:
@@ -42,6 +45,12 @@ public:
         std::function<QVariantList()> repositories;
         // The installed version of a package, "" when it isn't installed.
         std::function<QString(const QString& name)> installedVersion;
+        // Basecamp's own trust check (the install dialog's), for each app as
+        // it would be installed: `plans` is {app: [{name, version, rootHash,
+        // repositoryUrl, versions}]}, the app first, then what it would
+        // download, each with the index's entries for it. Answers with
+        // {app: summary} (logos::trust::summary(): byName, blocked, packages).
+        std::function<void(const QVariantMap& plans, std::function<void(const QVariantMap& byApp)>)> judge;
 
         // After the click, in this order.
         std::function<void(const QString& url, std::function<void(bool ok, const QString& error)>)>
@@ -55,12 +64,18 @@ public:
             awaitCatalog;
         // The click's consent for these, from this repository, for one batch.
         std::function<void(const QString& url, const QStringList& names)> approve;
-        // App Manager's apps.install {name, repositoryUrl, names}.
+        // App Manager's apps.install {name, repositoryUrl, names}. It answers
+        // when the batch is over, with one result per name: {name, outcome,
+        // error}; outcome "installed", "failed", "cancelled", "not_listed",
+        // "unavailable" or "installed_already". A refusal answers at once,
+        // without results.
         std::function<void(const QString& url, const QStringList& names,
-                           std::function<void(bool ok, const QString& error)>)>
+                           std::function<void(bool ok, const QString& error, const QVariantList& results)>)>
             handOff;
-        // Applications to the front, where the progress shows.
+        // Applications to the front.
         std::function<void()> showApps;
+        // Opens an installed app in a tab.
+        std::function<void(const QString& name)> openApp;
     };
 
     // Bounds on what is read; see the spec's validation table.
@@ -73,22 +88,51 @@ public:
     // or being carried out.
     bool start(const QString& repositoryUrl, const QStringList& apps);
 
-    // What the dialog shows. `phase`: "idle", "loading", "ready",
-    // "unreachable" (with `message`) or "invalid" (with `message`);
-    // `repository`: {url, name, displayName, description, added, enabled,
-    // sameNameAs, signers, unsigned}; `apps`: [{name, displayName, version,
-    // size, description, status, checked}] where status is "available",
-    // "installed", "no_build", "not_found" or "not_app"; `single`: the link
-    // named one app.
+    // What the dialog shows (docs/experiments/DEEPLINK-INSTALL.md, "State"):
+    //   phase       "idle", "loading", "ready", "unreachable" or "invalid"
+    //               (with `message`), "working", "results"
+    //   single      the link named one app
+    //   repository  {url, host, name, displayName, description, homepage,
+    //               added, enabled, sameNameAs, trust, appCount}; `trust` is
+    //               the verdict most of its apps share, {} while judged
+    //   apps        [{name, displayName, version, size, downloadSize,
+    //               description, homepage, releasedAt, platforms, status,
+    //               checked, trust, ownTrust, blockedBy, packages}]; status
+    //               "available", "installed", "no_build", "not_found",
+    //               "not_app" or "blocked"; `trust` {pending: true} until
+    //               judged; `ownTrust` when it differs from the repository's;
+    //               `packages` [{name, version, size, state}] with state
+    //               "install", "have" or "outside"
+    //   judging     some app's trust is still being checked
+    //   progress    in working and results: {step ("adding", "listing",
+    //               "installing", ""), hidden, repositoryOnly, added,
+    //               repositoryError, items: [{name, displayName, version,
+    //               state, reason, error, fraction}]}; state "waiting",
+    //               "installing", "installed", "failed" or "skipped"
     QVariantMap state() const { return m_state; }
 
     // The person's click, with the names checked. False when refused (G3): a
-    // name the dialog did not offer as available, more than kMaxLinkApps, not
-    // `ready`, or nothing to do. Nothing happens then.
+    // name the dialog did not offer as available, one whose trust is not
+    // judged, more than kMaxLinkApps, not `ready`, or nothing to do. Nothing
+    // happens then.
     bool confirm(const QStringList& names);
+    // Escape or Cancel: before the click nothing changes; while working it
+    // hides the dialog; on the results it closes them.
     void cancel();
     // `unreachable` only: read the repository again.
     void retry();
+    // While working: the dialog goes, the installs go on, and a notice says
+    // how they ended.
+    void hide();
+    // Opens `name`: only an app this dialog shows as installed.
+    bool openApp(const QString& name);
+    // Applications to the front; the results close.
+    void showApplications();
+
+    // What Basecamp sees while the installs run: a package's bytes, and that
+    // the installed packages were read again.
+    void packageProgress(const QString& name, qint64 received, qint64 total);
+    void installedChanged();
 
     // Normalised as package_downloader does it, for comparing with the added
     // repositories: lower-case scheme and host, no :443.
@@ -96,17 +140,22 @@ public:
 
 signals:
     void stateChanged();
-    // Something after the dialog closed went wrong, or partly: for a notice.
-    void notice(const QString& title, const QString& message);
+    // The installs ended while the dialog was hidden: for a notification.
+    // `ok`: everything chosen installed.
+    void notice(const QString& title, const QString& message, bool ok);
 
 private:
     void setPhase(const QString& phase, const QString& message = {});
     void read();
     void readIndex(const QUrl& indexUrl, const QVariantMap& descriptor);
     void build(const QVariantMap& descriptor, const QVariantList& packages);
+    void judged(const QVariantMap& byApp);
     void carryOut(const QStringList& names, bool add, bool enable);
     void handOver(const QStringList& names);
+    void ended(bool ok, const QString& error, const QVariantList& results);
     void finish();
+    void setProgress(const QVariantMap& progress);
+    QVariantMap progress() const { return m_state.value(QStringLiteral("progress")).toMap(); }
 
     Host m_host;
     QVariantMap m_state;
@@ -114,6 +163,8 @@ private:
     QStringList m_requested;
     // Bumped on every start/cancel: an answer for an older read is dropped.
     quint64 m_epoch = 0;
-    // Between the click and the hand-over: the dialog is gone, the flow is not.
-    bool m_carrying = false;
+    // Each item's packages, by package name, for its download progress:
+    // package -> app, and package -> {received, total}.
+    QHash<QString, QString> m_packageOwner;
+    QHash<QString, QPair<qint64, qint64>> m_bytes;
 };

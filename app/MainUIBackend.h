@@ -131,7 +131,7 @@ class MainUIBackend : public QObject {
     Q_PROPERTY(bool packageCatalog READ packageCatalog CONSTANT)
     Q_PROPERTY(bool repositoryManagement READ repositoryManagement CONSTANT)
     // A link's "add this repository and install these apps", for its dialog
-    // (LinkInstallFlow::state()): phase, repository, apps, single, message.
+    // (LinkInstallFlow::state()): phase, repository, apps, progress, ...
     Q_PROPERTY(QVariantMap linkInstall READ linkInstall NOTIFY linkInstallChanged)
     Q_PROPERTY(bool devHost READ devHost CONSTANT)
 
@@ -425,11 +425,15 @@ public slots:
     Q_INVOKABLE void setRepositoryEnabled(const QString& url, bool enabled);
     // The link dialog's answers (LinkInstallFlow). confirmLinkInstall()
     // returns false when it was refused: a name the dialog didn't offer, too
-    // many, or nothing to do.
+    // many, not judged yet, or nothing to do. dismissLinkInstall() is Cancel
+    // before the click, Hide while installing, Done on the results.
+    // openLinkInstallApp() opens only an app the dialog shows as installed.
     QVariantMap linkInstall() const;
     Q_INVOKABLE bool confirmLinkInstall(const QStringList& names);
-    Q_INVOKABLE void cancelLinkInstall();
+    Q_INVOKABLE void dismissLinkInstall();
     Q_INVOKABLE void retryLinkInstall();
+    Q_INVOKABLE bool openLinkInstallApp(const QString& name);
+    Q_INVOKABLE void showApplicationsFromLink();
     Q_INVOKABLE void refreshDownloadSource();
     Q_INVOKABLE void setDownloadSource(const QString& source);
     Q_INVOKABLE void chooseOnboardingSource(const QString& source);
@@ -556,8 +560,6 @@ signals:
     // spoofing surface the chooser is careful to avoid.
     void linkFailed(const QString& reason);
     void linkInstallChanged();
-    // After the link dialog closed, something went wrong or partly.
-    void linkInstallNotice(const QString& title, const QString& message);
 
 public:
     // Handed down from main() through Window — see Window::setLinkRaiseHandler.

@@ -298,7 +298,10 @@ void PackageCoordinator::subscribeToPackageDownloaderEvents()
     });
     // [packageName, received, total, transport], while its bytes are on the wire.
     logos.package_downloader.on("downloadProgress", [this](const QVariantList& data) {
-        if (!data.isEmpty()) emit packageOnItsWay(data.at(0).toString());
+        if (data.isEmpty()) return;
+        emit packageOnItsWay(data.at(0).toString());
+        if (data.size() >= 3)
+            emit packageDownloadProgress(data.at(0).toString(), data.at(1).toLongLong(), data.at(2).toLongLong());
     });
 
     // A reloaded instance starts stopped, and the next operation here starts it.
@@ -2866,6 +2869,48 @@ void PackageCoordinator::publishTrust(int epoch, const QVariantMap& trust, const
 }
 
 // ── Installs a link started ─────────────────────────────────────────────────
+
+void PackageCoordinator::judgeLinkApps(const QVariantMap& plans, std::function<void(const QVariantMap&)> done)
+{
+    QPointer<PackageCoordinator> self(this);
+    withInstalledAndTrustedKeys([self, plans, done]() {
+        if (!self) return;
+        self->whenCatalogLoaded([self, plans, done]() {
+            if (!self) return;
+            self->readLogosNames([self, plans, done]() {
+                if (!self) return;
+                // The link's repository is judged by its own index, which the
+                // flow read: not Basecamp's catalog, which may not have it yet.
+                const auto versionsOf = [](const QVariantMap& row) {
+                    return row.value(QStringLiteral("versions")).toList();
+                };
+                QVariantMap out;
+                for (auto it = plans.cbegin(); it != plans.cend(); ++it) {
+                    const QVariantList typed = logos::trust::withTypes(it.value().toList(), versionsOf);
+                    const QList<logos::trust::Package> packages = logos::trust::judgePlan(
+                        it.key(), typed,
+                        [self](const QVariantMap& row) {
+                            const QString n = row.value(QStringLiteral("name")).toString();
+                            return depAction(self->m_installedVersionByName.value(n),
+                                             row.value(QStringLiteral("version")).toString(),
+                                             self->m_installedHashByName.value(n),
+                                             row.value(QStringLiteral("rootHash")).toString())
+                                == QLatin1String("installed");
+                        },
+                        versionsOf,
+                        [self](const QVariantMap& row) {
+                            return self->installedRecord(row.value(QStringLiteral("name")).toString());
+                        },
+                        logos::trust::trustedDids(self->m_publisherKeyring->keys()),
+                        logos::trust::reservedFor(self->m_bundledNames, self->m_installedPackagesCache, typed),
+                        self->officialNames());
+                    out.insert(it.key(), self->trustSummary(it.key(), packages));
+                }
+                done(out);
+            });
+        });
+    });
+}
 
 void PackageCoordinator::approveFromLink(const QString& repositoryUrl, const QStringList& names)
 {

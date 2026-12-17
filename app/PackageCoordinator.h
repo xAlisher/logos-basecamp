@@ -161,6 +161,14 @@ public:
         return m_versionsByRepoAndName.contains(catalogKey(repositoryUrl, name));
     }
     QString installedVersionOf(const QString& name) const { return m_installedVersionByName.value(name); }
+    // The install dialog's trust check, for apps a link offers from a
+    // repository that may not be added yet: `plans` is {app: [{name, version,
+    // rootHash, repositoryUrl, versions}]}, the app first, then what it would
+    // download, judged against that repository's own entries (`versions`).
+    // `done` gets {app: trustSummary()} once the keyring, what is installed
+    // and Logos's names are read: the same verdict, in the same words, as the
+    // install dialog and Applications give.
+    void judgeLinkApps(const QVariantMap& plans, std::function<void(const QVariantMap&)> done);
 
 public slots:
     // Install gate (package_manager_ui-initiated). Answer the pending
@@ -280,6 +288,8 @@ signals:
     void installedPackagesRead(const QVariantList& packages);
     // A package's download moving, or done (package_downloader's events).
     void packageOnItsWay(const QString& name);
+    // package_downloader's downloadProgress: a package's bytes.
+    void packageDownloadProgress(const QString& name, qint64 received, qint64 total);
     // A package's files installed or removed (package_manager's events).
     void packageFilesChanged();
     void uninstallPlanRequested(const QVariantMap& plan);

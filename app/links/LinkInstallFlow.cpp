@@ -8,9 +8,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QPointer>
-#include <QHash>
 #include <QSet>
-#include <QSysInfo>
 
 #include <algorithm>
 
@@ -21,12 +19,23 @@ const QString kLoading     = QStringLiteral("loading");
 const QString kReady       = QStringLiteral("ready");
 const QString kUnreachable = QStringLiteral("unreachable");
 const QString kInvalid     = QStringLiteral("invalid");
+const QString kWorking     = QStringLiteral("working");
+const QString kResults     = QStringLiteral("results");
 
 const QString kAvailable = QStringLiteral("available");
 const QString kInstalled = QStringLiteral("installed");
 const QString kNoBuild   = QStringLiteral("no_build");
 const QString kNotFound  = QStringLiteral("not_found");
 const QString kNotApp    = QStringLiteral("not_app");
+const QString kBlocked   = QStringLiteral("blocked");
+
+// A progress item's states.
+const QString kWaiting    = QStringLiteral("waiting");
+const QString kInstalling = QStringLiteral("installing");
+const QString kFailed     = QStringLiteral("failed");
+const QString kSkipped    = QStringLiteral("skipped");
+
+QString key(const char* k) { return QString::fromLatin1(k); }
 
 // What a repository says about itself is shown beside what Basecamp knows
 // (the package name, the address), never instead of it, and never at length.
@@ -35,6 +44,19 @@ QString shortText(const QVariant& v, int max)
     QString s = v.toString().simplified();
     if (s.size() > max) s = s.left(max - 1) + QChar(0x2026);
     return s;
+}
+
+// A web address the repository gives, shown as text to copy (never opened
+// from here): https with a host, no user info, else nothing.
+QString httpsAddress(const QVariant& v)
+{
+    const QString raw = v.toString().trimmed();
+    if (raw.isEmpty() || raw.size() > 512) return {};
+    const QUrl url(raw, QUrl::StrictMode);
+    if (!url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty()
+        || !url.userInfo().isEmpty())
+        return {};
+    return url.toString(QUrl::FullyEncoded);
 }
 
 // Major.minor.patch, numerically; anything after is ignored. Enough to pick
@@ -69,18 +91,41 @@ QString hostOs()
 #endif
 }
 
+// The systems a manifest has a native part for; none for an app that is QML
+// only and runs wherever Basecamp does.
+QStringList platformsOf(const QVariantMap& manifest)
+{
+    const QVariant main = manifest.value(QStringLiteral("main"));
+    if (main.typeId() != QMetaType::QVariantMap) return {};
+    QStringList out;
+    for (const QString& k : main.toMap().keys()) out << shortText(k, 32);
+    out.sort();
+    return out;
+}
+
 // No build for this OS at all, by what the manifest itself lists. Only the
 // certain negative: an architecture or flavour mismatch is left to the install,
 // which knows the host's variants (G8: no guess shown as a fact).
 bool noBuildForThisOs(const QVariantMap& manifest)
 {
-    const QVariant main = manifest.value(QStringLiteral("main"));
-    if (main.typeId() != QMetaType::QVariantMap) return false;
-    const QVariantMap byVariant = main.toMap();
-    if (byVariant.isEmpty()) return false;
-    for (auto it = byVariant.cbegin(); it != byVariant.cend(); ++it)
-        if (it.key().startsWith(hostOs())) return false;
+    const QStringList platforms = platformsOf(manifest);
+    if (platforms.isEmpty()) return false;
+    for (const QString& p : platforms)
+        if (p.startsWith(hostOs())) return false;
     return true;
+}
+
+// A manifest's dependencies by name: entries are names or {name, version}.
+QStringList dependenciesOf(const QVariantMap& manifest)
+{
+    QStringList out;
+    for (const QVariant& d : manifest.value(QStringLiteral("dependencies")).toList()) {
+        const QString n = d.typeId() == QMetaType::QVariantMap
+                              ? d.toMap().value(QStringLiteral("name")).toString()
+                              : d.toString();
+        if (LinkUrl::isValidAppName(n) && !out.contains(n)) out << n;
+    }
+    return out;
 }
 
 bool parseObject(const QByteArray& body, QVariantMap* out)
@@ -90,6 +135,24 @@ bool parseObject(const QByteArray& body, QVariantMap* out)
     if (error.error != QJsonParseError::NoError || !doc.isObject()) return false;
     *out = doc.object().toVariantMap();
     return true;
+}
+
+// The same verdict is the same words: compared as canonical JSON.
+QByteArray verdictKey(const QVariantMap& verdict)
+{
+    return QJsonDocument(QJsonObject::fromVariantMap(verdict)).toJson(QJsonDocument::Compact);
+}
+
+bool unsure(const QString& status)
+{
+    return status.isEmpty() || status == QLatin1String("unknown") || status == QLatin1String("invalid");
+}
+
+QVariantMap rowByName(const QVariantList& rows, const QString& name)
+{
+    for (const QVariant& r : rows)
+        if (r.toMap().value(QStringLiteral("name")).toString() == name) return r.toMap();
+    return {};
 }
 
 } // namespace
@@ -113,7 +176,7 @@ QString LinkInstallFlow::normalizedRepositoryUrl(const QString& raw)
 
 bool LinkInstallFlow::start(const QString& repositoryUrl, const QStringList& apps)
 {
-    if (m_carrying || m_state.value(QStringLiteral("phase")).toString() != kIdle) {
+    if (m_state.value(QStringLiteral("phase")).toString() != kIdle) {
         qWarning() << "LinkInstallFlow: a link is already being handled; refusing another";
         return false;
     }
@@ -126,11 +189,18 @@ bool LinkInstallFlow::start(const QString& repositoryUrl, const QStringList& app
     ++m_epoch;
     m_url = normalizedRepositoryUrl(repositoryUrl);
     m_requested = apps;
+    m_packageOwner.clear();
+    m_bytes.clear();
+    const QUrl url(m_url);
     m_state = {
         {QStringLiteral("phase"), kLoading},
         {QStringLiteral("message"), QString()},
         {QStringLiteral("single"), apps.size() == 1},
-        {QStringLiteral("repository"), QVariantMap{{QStringLiteral("url"), m_url}}},
+        {QStringLiteral("judging"), false},
+        {QStringLiteral("repository"), QVariantMap{
+             {QStringLiteral("url"), m_url},
+             {QStringLiteral("host"), url.port() > 0 ? QStringLiteral("%1:%2").arg(url.host()).arg(url.port())
+                                                     : url.host()}}},
         {QStringLiteral("apps"), QVariantList{}},
     };
     emit stateChanged();
@@ -147,6 +217,12 @@ void LinkInstallFlow::setPhase(const QString& phase, const QString& message)
 {
     m_state.insert(QStringLiteral("phase"), phase);
     m_state.insert(QStringLiteral("message"), message);
+    emit stateChanged();
+}
+
+void LinkInstallFlow::setProgress(const QVariantMap& progress)
+{
+    m_state.insert(QStringLiteral("progress"), progress);
     emit stateChanged();
 }
 
@@ -221,80 +297,121 @@ void LinkInstallFlow::build(const QVariantMap& descriptor, const QVariantList& p
             sameNameAs = otherDisplay.isEmpty() ? otherName : otherDisplay;
     }
 
-    // ── Its apps, at their newest version ───────────────────────────────
-    struct Entry { QVariantMap row; bool app = false; };
+    // ── Every package, at its newest version ────────────────────────────
+    struct Entry {
+        QVariantMap newest;     // the index's entry
+        QVariantMap manifest;
+        QVariantList versions;  // all of its entries, for Basecamp's trust check
+    };
     QHash<QString, Entry> byName;
-    QStringList signers;
-    bool anySigned = false;
     for (const QVariant& p : packages) {
         const QVariantMap pkg = p.toMap();
         const QString pkgName = pkg.value(QStringLiteral("name")).toString();
         if (!LinkUrl::isValidAppName(pkgName) || byName.contains(pkgName)) continue;
-        QVariantMap newest;
-        for (const QVariant& v : pkg.value(QStringLiteral("versions")).toList()) {
+        Entry e;
+        e.versions = pkg.value(QStringLiteral("versions")).toList();
+        for (const QVariant& v : std::as_const(e.versions)) {
             const QVariantMap version = v.toMap();
             const QString number = version.value(QStringLiteral("manifest")).toMap()
                                        .value(QStringLiteral("version")).toString();
-            if (newest.isEmpty()
-                || newerThan(number, newest.value(QStringLiteral("manifest")).toMap()
-                                         .value(QStringLiteral("version")).toString()))
-                newest = version;
+            if (e.newest.isEmpty()
+                || newerThan(number, e.manifest.value(QStringLiteral("version")).toString())) {
+                e.newest = version;
+                e.manifest = version.value(QStringLiteral("manifest")).toMap();
+            }
         }
-        if (newest.isEmpty()) continue;
-        const QVariantMap manifest = newest.value(QStringLiteral("manifest")).toMap();
-        Entry e;
-        e.app = manifest.value(QStringLiteral("type")).toString() == QStringLiteral("ui_qml");
-        const QString shown = shortText(manifest.value(QStringLiteral("display_name")), 64);
-        QString status = kAvailable;
-        if (!m_host.installedVersion(pkgName).isEmpty()) status = kInstalled;
-        else if (noBuildForThisOs(manifest)) status = kNoBuild;
-        e.row = {
-            {QStringLiteral("name"), pkgName},
-            {QStringLiteral("displayName"), shown.isEmpty() ? pkgName : shown},
-            {QStringLiteral("version"), shortText(manifest.value(QStringLiteral("version")), 32)},
-            {QStringLiteral("size"), newest.value(QStringLiteral("size")).toLongLong()},
-            {QStringLiteral("description"), shortText(manifest.value(QStringLiteral("description")), 200)},
-            {QStringLiteral("status"), status},
-        };
-        byName.insert(pkgName, e);
-        if (!e.app) continue;
-        const QVariantMap signature = newest.value(QStringLiteral("signature")).toMap();
-        if (!signature.isEmpty()) {
-            anySigned = true;
-            const QString signer = shortText(signature.value(QStringLiteral("signer")).toMap()
-                                                 .value(QStringLiteral("name")), 48);
-            if (!signer.isEmpty() && !signers.contains(signer)) signers.append(signer);
-        }
+        if (!e.newest.isEmpty()) byName.insert(pkgName, e);
     }
-
-    const bool single = m_requested.size() == 1;
-    QVariantList rows;
-    const auto missing = [&byName](const QString& n) {
-        return QVariantMap{{QStringLiteral("name"), n}, {QStringLiteral("displayName"), n},
-                           {QStringLiteral("status"),
-                            byName.contains(n) ? kNotApp : kNotFound}};
+    const auto isApp = [&byName](const QString& n) {
+        return byName.contains(n)
+               && byName.value(n).manifest.value(QStringLiteral("type")).toString() == QStringLiteral("ui_qml");
     };
-    if (single) {
-        const QString n = m_requested.first();
-        rows.append(byName.contains(n) && byName.value(n).app ? QVariant(byName.value(n).row)
-                                                               : QVariant(missing(n)));
-    } else {
-        // What the link named first, in its order (one it can't have is seen
-        // without scrolling), then the rest of the repository by name.
-        for (const QString& n : std::as_const(m_requested))
-            rows.append(byName.contains(n) && byName.value(n).app ? QVariant(byName.value(n).row)
-                                                                   : QVariant(missing(n)));
-        QList<QVariantMap> apps;
-        for (const Entry& e : std::as_const(byName))
-            if (e.app && !m_requested.contains(e.row.value(QStringLiteral("name")).toString()))
-                apps.append(e.row);
-        std::sort(apps.begin(), apps.end(), [](const QVariantMap& a, const QVariantMap& b) {
+
+    // What installing `app` brings: from this repository what isn't installed
+    // (and what that brings), what is installed already, and what this
+    // repository doesn't have (another repository may; the install asks).
+    const auto packagesOf = [this, &byName](const QString& app) {
+        QVariantList out;
+        QStringList seen{app};
+        QStringList queue = dependenciesOf(byName.value(app).manifest);
+        while (!queue.isEmpty()) {
+            const QString n = queue.takeFirst();
+            if (seen.contains(n)) continue;
+            seen << n;
+            const QString have = m_host.installedVersion(n);
+            if (!have.isEmpty()) {
+                out << QVariantMap{{key("name"), n}, {key("version"), shortText(have, 32)},
+                                   {key("state"), QStringLiteral("have")}};
+            } else if (byName.contains(n)) {
+                const Entry& e = byName[n];
+                out << QVariantMap{{key("name"), n},
+                                   {key("version"), shortText(e.manifest.value(QStringLiteral("version")), 32)},
+                                   {key("size"), e.newest.value(QStringLiteral("size")).toLongLong()},
+                                   {key("state"), QStringLiteral("install")}};
+                queue << dependenciesOf(e.manifest);
+            } else {
+                out << QVariantMap{{key("name"), n}, {key("state"), QStringLiteral("outside")}};
+            }
+        }
+        return out;
+    };
+
+    const auto appRow = [&](const QString& n) {
+        const Entry& e = byName[n];
+        const QString shown = shortText(e.manifest.value(QStringLiteral("display_name")), 64);
+        QString status = kAvailable;
+        if (!m_host.installedVersion(n).isEmpty()) status = kInstalled;
+        else if (noBuildForThisOs(e.manifest)) status = kNoBuild;
+        const QVariantList brings = packagesOf(n);
+        const qint64 size = e.newest.value(QStringLiteral("size")).toLongLong();
+        qint64 download = size;
+        for (const QVariant& p : brings) download += p.toMap().value(QStringLiteral("size")).toLongLong();
+        QVariantMap row{
+            {key("name"), n},
+            {key("displayName"), shown.isEmpty() ? n : shown},
+            {key("version"), shortText(e.manifest.value(QStringLiteral("version")), 32)},
+            {key("size"), size},
+            {key("downloadSize"), download},
+            {key("description"), shortText(e.manifest.value(QStringLiteral("description")), 400)},
+            {key("homepage"), httpsAddress(e.manifest.value(QStringLiteral("homepage")))},
+            {key("releasedAt"), shortText(e.newest.value(QStringLiteral("releasedAt")), 40)},
+            {key("platforms"), platformsOf(e.manifest)},
+            {key("packages"), brings},
+            {key("status"), status},
+        };
+        // Judged by Basecamp below; until then it is not installable (G2).
+        if (status == kAvailable) row.insert(key("trust"), QVariantMap{{key("pending"), true}});
+        return row;
+    };
+    const auto missing = [&](const QString& n) {
+        return QVariantMap{{key("name"), n}, {key("displayName"), n},
+                           {key("status"), byName.contains(n) ? kNotApp : kNotFound}};
+    };
+
+    int appCount = 0;
+    QStringList others;
+    for (auto it = byName.cbegin(); it != byName.cend(); ++it)
+        if (isApp(it.key())) {
+            ++appCount;
+            if (!m_requested.contains(it.key())) others << it.key();
+        }
+
+    QVariantList rows;
+    const bool single = m_requested.size() == 1;
+    // What the link named first, in its order (one it can't have is seen
+    // without scrolling), then, unless it named one, the rest by name.
+    for (const QString& n : std::as_const(m_requested))
+        rows.append(isApp(n) ? appRow(n) : missing(n));
+    if (!single) {
+        QList<QVariantMap> rest;
+        for (const QString& n : std::as_const(others)) rest << appRow(n);
+        std::sort(rest.begin(), rest.end(), [](const QVariantMap& a, const QVariantMap& b) {
             const int c = a.value(QStringLiteral("displayName")).toString().compare(
                 b.value(QStringLiteral("displayName")).toString(), Qt::CaseInsensitive);
             return c != 0 ? c < 0 : a.value(QStringLiteral("name")).toString()
                                         < b.value(QStringLiteral("name")).toString();
         });
-        for (const QVariantMap& a : apps) rows.append(a);
+        for (const QVariantMap& a : rest) rows.append(a);
     }
 
     // Checked: what the link named, or the whole repository when it named
@@ -306,36 +423,129 @@ void LinkInstallFlow::build(const QVariantMap& descriptor, const QVariantList& p
         QVariantMap row = r.toMap();
         const bool canCheck = row.value(QStringLiteral("status")).toString() == kAvailable;
         const bool named = m_requested.contains(row.value(QStringLiteral("name")).toString());
-        row.insert(QStringLiteral("checked"),
+        row.insert(key("checked"),
                    canCheck && (named || (m_requested.isEmpty() && available <= LinkUrl::kMaxLinkApps)));
         r = row;
     }
 
-    m_state.insert(QStringLiteral("repository"), QVariantMap{
-        {QStringLiteral("url"), m_url},
-        {QStringLiteral("name"), name},
-        {QStringLiteral("displayName"), displayName.isEmpty() ? (name.isEmpty() ? QUrl(m_url).host() : name)
-                                                              : displayName},
-        {QStringLiteral("description"), shortText(descriptor.value(QStringLiteral("description")), 200)},
-        {QStringLiteral("added"), added},
-        {QStringLiteral("enabled"), enabled},
-        {QStringLiteral("sameNameAs"), sameNameAs},
-        {QStringLiteral("signers"), signers},
-        {QStringLiteral("unsigned"), !anySigned},
-    });
-    m_state.insert(QStringLiteral("apps"), rows);
+    QVariantMap repository = m_state.value(QStringLiteral("repository")).toMap();
+    repository.insert(key("name"), name);
+    repository.insert(key("displayName"), displayName.isEmpty() ? (name.isEmpty() ? QUrl(m_url).host() : name)
+                                                                 : displayName);
+    repository.insert(key("description"), shortText(descriptor.value(QStringLiteral("description")), 400));
+    repository.insert(key("homepage"), httpsAddress(descriptor.value(QStringLiteral("homepage"))));
+    repository.insert(key("added"), added);
+    repository.insert(key("enabled"), enabled);
+    repository.insert(key("sameNameAs"), sameNameAs);
+    repository.insert(key("trust"), QVariantMap{});
+    repository.insert(key("appCount"), appCount);
+    m_state.insert(key("repository"), repository);
+    m_state.insert(key("apps"), rows);
+
+    // ── Basecamp's own trust check, for each app as it would install ────
+    QVariantMap plans;
+    for (const QVariant& r : std::as_const(rows)) {
+        const QVariantMap row = r.toMap();
+        if (row.value(QStringLiteral("status")).toString() != kAvailable) continue;
+        const QString app = row.value(QStringLiteral("name")).toString();
+        const auto planRow = [&](const QString& n) {
+            const Entry& e = byName[n];
+            return QVariantMap{{key("name"), n},
+                               {key("version"), e.manifest.value(QStringLiteral("version"))},
+                               {key("rootHash"), e.newest.value(QStringLiteral("rootHash"))},
+                               {key("repositoryUrl"), m_url},
+                               {key("versions"), e.versions}};
+        };
+        QVariantList plan{planRow(app)};
+        for (const QVariant& p : row.value(QStringLiteral("packages")).toList())
+            if (p.toMap().value(QStringLiteral("state")).toString() == QLatin1String("install"))
+                plan << planRow(p.toMap().value(QStringLiteral("name")).toString());
+        plans.insert(app, plan);
+    }
+    m_state.insert(key("judging"), !plans.isEmpty());
     setPhase(kReady);
+    if (plans.isEmpty()) return;
+
+    const quint64 epoch = m_epoch;
+    QPointer<LinkInstallFlow> self(this);
+    m_host.judge(plans, [self, epoch](const QVariantMap& byApp) {
+        if (self && self->m_epoch == epoch) self->judged(byApp);
+    });
+}
+
+void LinkInstallFlow::judged(const QVariantMap& byApp)
+{
+    QVariantList rows = m_state.value(QStringLiteral("apps")).toList();
+    for (QVariant& r : rows) {
+        QVariantMap row = r.toMap();
+        if (!row.value(QStringLiteral("trust")).toMap().value(QStringLiteral("pending")).toBool()) continue;
+        const QString app = row.value(QStringLiteral("name")).toString();
+        const QVariantMap summary = byApp.value(app).toMap();
+        QVariantMap verdict = summary.value(QStringLiteral("byName")).toMap().value(app).toMap();
+        if (verdict.isEmpty()) verdict = {{key("status"), QStringLiteral("unknown")}};
+        // G2: damaged, wrongly signed, or not checked, the app or anything it
+        // brings, and it is not installable from here.
+        QString blockedBy;
+        if (unsure(verdict.value(QStringLiteral("status")).toString())) blockedBy = app;
+        for (const QVariant& p : summary.value(QStringLiteral("packages")).toList()) {
+            if (!blockedBy.isEmpty()) break;
+            const QVariantMap pkg = p.toMap();
+            if (unsure(pkg.value(QStringLiteral("status")).toString()))
+                blockedBy = pkg.value(QStringLiteral("name")).toString();
+        }
+        if (blockedBy.isEmpty() && summary.value(QStringLiteral("blocked")).toBool()) blockedBy = app;
+        row.insert(key("trust"), verdict);
+        if (!blockedBy.isEmpty()) {
+            row.insert(key("status"), kBlocked);
+            row.insert(key("checked"), false);
+            row.insert(key("blockedBy"), blockedBy);
+        }
+        r = row;
+    }
+
+    // The verdict most of its apps share is the repository's, said once;
+    // an app that differs says its own.
+    QHash<QByteArray, int> counts;
+    QByteArray shared;
+    QVariantMap sharedVerdict;
+    for (const QVariant& r : std::as_const(rows)) {
+        const QVariantMap row = r.toMap();
+        const QString status = row.value(QStringLiteral("status")).toString();
+        if (status != kAvailable && status != kBlocked) continue;
+        const QVariantMap verdict = row.value(QStringLiteral("trust")).toMap();
+        if (verdict.value(QStringLiteral("pending")).toBool()) continue;
+        const QByteArray k = verdictKey(verdict);
+        if (++counts[k] > counts.value(shared)) {
+            shared = k;
+            sharedVerdict = verdict;
+        }
+    }
+    for (QVariant& r : rows) {
+        QVariantMap row = r.toMap();
+        if (row.contains(QStringLiteral("trust")))
+            row.insert(key("ownTrust"), verdictKey(row.value(QStringLiteral("trust")).toMap()) != shared);
+        r = row;
+    }
+    QVariantMap repository = m_state.value(QStringLiteral("repository")).toMap();
+    repository.insert(key("trust"), sharedVerdict);
+    m_state.insert(key("repository"), repository);
+    m_state.insert(key("apps"), rows);
+    m_state.insert(key("judging"), false);
+    emit stateChanged();
 }
 
 bool LinkInstallFlow::confirm(const QStringList& picked)
 {
-    if (m_carrying || m_state.value(QStringLiteral("phase")).toString() != kReady) return false;
+    if (m_state.value(QStringLiteral("phase")).toString() != kReady) return false;
 
-    // G3, where it is acted on: only names this dialog listed as available.
+    // G3, where it is acted on: only names this dialog listed as available,
+    // and only once Basecamp's check judged them (G2).
+    const QVariantList rows = m_state.value(QStringLiteral("apps")).toList();
     QSet<QString> offered;
-    for (const QVariant& r : m_state.value(QStringLiteral("apps")).toList()) {
+    for (const QVariant& r : rows) {
         const QVariantMap row = r.toMap();
-        if (row.value(QStringLiteral("status")).toString() == kAvailable)
+        if (row.value(QStringLiteral("status")).toString() == kAvailable
+            && !row.value(QStringLiteral("trust")).toMap().value(QStringLiteral("pending")).toBool())
             offered.insert(row.value(QStringLiteral("name")).toString());
     }
     QStringList names;
@@ -358,10 +568,43 @@ bool LinkInstallFlow::confirm(const QStringList& picked)
 
     qInfo().noquote() << "LinkInstallFlow: confirmed" << m_url << "add:" << add
                       << "enable:" << enable << "install:" << names.join(QLatin1Char(','));
-    m_carrying = true;
+
+    // What the results will speak of: the chosen apps, then what the link
+    // named that couldn't be installed from here, with why.
+    QVariantList items;
+    m_packageOwner.clear();
+    m_bytes.clear();
+    for (const QString& n : std::as_const(names)) {
+        const QVariantMap row = rowByName(rows, n);
+        items << QVariantMap{{key("name"), n}, {key("displayName"), row.value(QStringLiteral("displayName"))},
+                             {key("version"), row.value(QStringLiteral("version"))},
+                             {key("state"), kWaiting}, {key("reason"), QString()},
+                             {key("error"), QString()}, {key("fraction"), 0.0}};
+        m_packageOwner.insert(n, n);
+        for (const QVariant& p : row.value(QStringLiteral("packages")).toList())
+            if (p.toMap().value(QStringLiteral("state")).toString() == QLatin1String("install"))
+                m_packageOwner.insert(p.toMap().value(QStringLiteral("name")).toString(), n);
+    }
+    for (const QString& n : std::as_const(m_requested)) {
+        const QVariantMap row = rowByName(rows, n);
+        const QString status = row.value(QStringLiteral("status")).toString();
+        if (names.contains(n) || status == kAvailable || row.isEmpty()) continue;
+        items << QVariantMap{{key("name"), n}, {key("displayName"), row.value(QStringLiteral("displayName"))},
+                             {key("version"), row.value(QStringLiteral("version"))},
+                             {key("state"), kSkipped}, {key("reason"), status},
+                             {key("error"), QString()}, {key("fraction"), 0.0}};
+    }
+    m_state.insert(key("progress"), QVariantMap{
+        {key("step"), add || enable ? QStringLiteral("adding") : QStringLiteral("installing")},
+        {key("hidden"), false},
+        {key("repositoryOnly"), names.isEmpty()},
+        {key("added"), add},
+        {key("enabled"), enable},
+        {key("repositoryError"), QString()},
+        {key("items"), items},
+    });
     ++m_epoch;
-    setPhase(kIdle);   // the dialog closes; the flow goes on
-    if (m_host.showApps) m_host.showApps();
+    setPhase(kWorking);
     carryOut(names, add, enable);
     return true;
 }
@@ -373,8 +616,18 @@ void LinkInstallFlow::carryOut(const QStringList& names, bool add, bool enable)
     const auto afterRepository = [self, names](bool ok, const QString& error) {
         if (!self) return;
         if (!ok) {
-            emit self->notice(tr("Couldn't add the repository"),
-                              tr("Nothing was installed. %1").arg(error));
+            QVariantMap progress = self->progress();
+            progress.insert(key("repositoryError"), error.isEmpty() ? tr("it didn't answer") : error);
+            QVariantList items = progress.value(QStringLiteral("items")).toList();
+            for (QVariant& v : items) {
+                QVariantMap item = v.toMap();
+                if (item.value(QStringLiteral("state")).toString() != kWaiting) continue;
+                item.insert(key("state"), kFailed);
+                item.insert(key("reason"), QStringLiteral("repository"));
+                v = item;
+            }
+            progress.insert(key("items"), items);
+            self->m_state.insert(key("progress"), progress);
             self->finish();
             return;
         }
@@ -391,47 +644,234 @@ void LinkInstallFlow::handOver(const QStringList& names)
         finish();
         return;
     }
+    QVariantMap progress = this->progress();
+    progress.insert(key("step"), QStringLiteral("listing"));
+    setProgress(progress);
     QPointer<LinkInstallFlow> self(this);
     const QString url = m_url;
     m_host.awaitCatalog(url, names, [self, url, names](const QStringList& listed) {
         if (!self) return;
         // G3 again: Basecamp's own catalog, from this URL, is what installs.
-        QStringList go, dropped;
-        for (const QString& n : names) (listed.contains(n) ? go : dropped).append(n);
-        if (!dropped.isEmpty())
-            emit self->notice(tr("Some apps weren't found"),
-                              tr("Basecamp's catalog doesn't list %1 from this repository, so "
-                                 "they weren't installed.").arg(dropped.join(QStringLiteral(", "))));
+        QStringList go;
+        QVariantMap progress = self->progress();
+        QVariantList items = progress.value(QStringLiteral("items")).toList();
+        for (QVariant& v : items) {
+            QVariantMap item = v.toMap();
+            const QString n = item.value(QStringLiteral("name")).toString();
+            if (!names.contains(n)) continue;
+            if (listed.contains(n)) {
+                go << n;
+                continue;
+            }
+            item.insert(key("state"), kFailed);
+            item.insert(key("reason"), QStringLiteral("not_listed"));
+            v = item;
+        }
+        progress.insert(key("items"), items);
+        progress.insert(key("step"), QStringLiteral("installing"));
+        self->setProgress(progress);
         if (go.isEmpty()) {
             self->finish();
             return;
         }
         self->m_host.approve(url, go);
-        self->m_host.handOff(url, go, [self](bool ok, const QString& error) {
-            if (!self) return;
-            if (!ok)
-                emit self->notice(tr("The installs didn't start"),
-                                  tr("App Manager couldn't take them (%1).").arg(error));
-            self->finish();
+        self->m_host.handOff(url, go, [self](bool ok, const QString& error, const QVariantList& results) {
+            if (self) self->ended(ok, error, results);
         });
     });
 }
 
+void LinkInstallFlow::ended(bool ok, const QString& error, const QVariantList& results)
+{
+    QHash<QString, QVariantMap> byName;
+    for (const QVariant& r : results) byName.insert(r.toMap().value(QStringLiteral("name")).toString(), r.toMap());
+
+    QVariantMap progress = this->progress();
+    QVariantList items = progress.value(QStringLiteral("items")).toList();
+    for (QVariant& v : items) {
+        QVariantMap item = v.toMap();
+        const QString state = item.value(QStringLiteral("state")).toString();
+        if (state != kWaiting && state != kInstalling && state != kInstalled) continue;
+        const QString n = item.value(QStringLiteral("name")).toString();
+        const QVariantMap result = byName.value(n);
+        const QString outcome = result.value(QStringLiteral("outcome")).toString();
+        QString to = kFailed, reason, why = result.value(QStringLiteral("error")).toString().left(2000);
+        if (!ok) {
+            // Refused at once, or Basecamp stopped waiting: what is on disk says.
+            reason = QStringLiteral("handoff");
+            why = error;
+            if (!m_host.installedVersion(n).isEmpty()) to = kInstalled;
+        } else if (outcome == QLatin1String("installed")) {
+            to = kInstalled;
+        } else if (outcome == QLatin1String("cancelled")) {
+            to = kSkipped;
+            reason = QStringLiteral("cancelled");
+        } else if (outcome == QLatin1String("installed_already")) {
+            to = kSkipped;
+            reason = kInstalled;
+        } else if (outcome == QLatin1String("not_listed") || outcome == QLatin1String("unavailable")) {
+            reason = outcome;
+        } else if (outcome == QLatin1String("failed")) {
+            reason = QStringLiteral("error");
+        } else {
+            // No word about it: what is on disk says whether it installed.
+            reason = QStringLiteral("unknown");
+            if (!m_host.installedVersion(n).isEmpty()) to = kInstalled;
+        }
+        item.insert(key("state"), to);
+        item.insert(key("reason"), to == kInstalled ? QString() : reason);
+        item.insert(key("error"), to == kInstalled ? QString() : why);
+        item.insert(key("fraction"), to == kInstalled ? 1.0 : item.value(QStringLiteral("fraction")).toDouble());
+        v = item;
+    }
+    progress.insert(key("items"), items);
+    m_state.insert(key("progress"), progress);
+    finish();
+}
+
 void LinkInstallFlow::finish()
 {
-    m_carrying = false;
+    QVariantMap progress = this->progress();
+    progress.insert(key("step"), QString());
+    m_state.insert(key("progress"), progress);
+    if (!progress.value(QStringLiteral("hidden")).toBool()) {
+        setPhase(kResults);
+        return;
+    }
+    // Hidden: a notice says how it ended, and the flow is free for the next link.
+    const QString repo = m_state.value(QStringLiteral("repository")).toMap()
+                             .value(QStringLiteral("displayName")).toString();
+    QString title, message;
+    bool ok = true;
+    const QString repositoryError = progress.value(QStringLiteral("repositoryError")).toString();
+    if (!repositoryError.isEmpty()) {
+        ok = false;
+        title = tr("Couldn't add %1").arg(repo);
+        message = tr("Nothing was installed. %1").arg(repositoryError);
+    } else if (progress.value(QStringLiteral("repositoryOnly")).toBool()) {
+        title = tr("%1 added").arg(repo);
+    } else {
+        int chosen = 0, installed = 0;
+        QStringList notInstalled;
+        QString only;
+        for (const QVariant& v : progress.value(QStringLiteral("items")).toList()) {
+            const QVariantMap item = v.toMap();
+            const QString reason = item.value(QStringLiteral("reason")).toString();
+            const QString state = item.value(QStringLiteral("state")).toString();
+            // What the link named and the dialog showed as not installable
+            // wasn't chosen.
+            if (state == kSkipped && reason != QLatin1String("cancelled")) continue;
+            ++chosen;
+            only = item.value(QStringLiteral("displayName")).toString();
+            if (state == kInstalled) ++installed;
+            else notInstalled << item.value(QStringLiteral("displayName")).toString();
+        }
+        ok = installed == chosen;
+        title = ok ? (chosen == 1 ? tr("Installed %1").arg(only) : tr("Installed %1 apps from %2").arg(QString::number(chosen), repo))
+                   : tr("Installed %1 of %2 apps from %3").arg(QString::number(installed), QString::number(chosen), repo);
+        if (!ok) message = tr("Not installed: %1. Applications says why.").arg(notInstalled.join(QStringLiteral(", ")));
+    }
+    qInfo().noquote() << "LinkInstallFlow: ended while hidden:" << title;
     m_state = {{QStringLiteral("phase"), kIdle}};
     emit stateChanged();
+    emit notice(title, message, ok);
 }
 
 void LinkInstallFlow::cancel()
 {
-    if (m_carrying) return;   // the click was given; the dialog is gone
-    if (m_state.value(QStringLiteral("phase")).toString() == kIdle) return;
-    qInfo().noquote() << "LinkInstallFlow: cancelled" << m_url;
+    const QString phase = m_state.value(QStringLiteral("phase")).toString();
+    if (phase == kIdle) return;
+    if (phase == kWorking) {   // the click was given: nothing to take back
+        hide();
+        return;
+    }
+    if (phase != kResults) qInfo().noquote() << "LinkInstallFlow: cancelled" << m_url;
     ++m_epoch;
     m_state = {{QStringLiteral("phase"), kIdle}};
     emit stateChanged();
+}
+
+void LinkInstallFlow::hide()
+{
+    if (m_state.value(QStringLiteral("phase")).toString() != kWorking) return;
+    QVariantMap progress = this->progress();
+    if (progress.value(QStringLiteral("hidden")).toBool()) return;
+    progress.insert(key("hidden"), true);
+    setProgress(progress);
+    // Where the installs show while the dialog is away.
+    m_host.showApps();
+}
+
+bool LinkInstallFlow::openApp(const QString& name)
+{
+    const QString phase = m_state.value(QStringLiteral("phase")).toString();
+    bool shown = false;
+    if (phase == kReady)
+        shown = rowByName(m_state.value(QStringLiteral("apps")).toList(), name)
+                    .value(QStringLiteral("status")).toString() == kInstalled;
+    else if (phase == kWorking || phase == kResults)
+        shown = rowByName(progress().value(QStringLiteral("items")).toList(), name)
+                    .value(QStringLiteral("state")).toString() == kInstalled;
+    if (!shown || name.isEmpty()) return false;
+    m_host.openApp(name);
+    return true;
+}
+
+void LinkInstallFlow::showApplications()
+{
+    m_host.showApps();
+    if (m_state.value(QStringLiteral("phase")).toString() == kResults) cancel();
+}
+
+void LinkInstallFlow::packageProgress(const QString& name, qint64 received, qint64 total)
+{
+    if (m_state.value(QStringLiteral("phase")).toString() != kWorking) return;
+    const QString owner = m_packageOwner.value(name);
+    if (owner.isEmpty()) return;
+    m_bytes.insert(name, {std::max<qint64>(0, received), std::max<qint64>(0, total)});
+    qint64 got = 0, all = 0;
+    for (auto it = m_packageOwner.cbegin(); it != m_packageOwner.cend(); ++it) {
+        if (it.value() != owner || !m_bytes.contains(it.key())) continue;
+        const auto bytes = m_bytes.value(it.key());
+        got += std::min(bytes.first, bytes.second);
+        all += bytes.second;
+    }
+    QVariantMap progress = this->progress();
+    QVariantList items = progress.value(QStringLiteral("items")).toList();
+    for (QVariant& v : items) {
+        QVariantMap item = v.toMap();
+        if (item.value(QStringLiteral("name")).toString() != owner) continue;
+        const QString state = item.value(QStringLiteral("state")).toString();
+        if (state != kWaiting && state != kInstalling) return;
+        item.insert(key("state"), kInstalling);
+        // The download is most of it; what is left is the install.
+        item.insert(key("fraction"), all > 0 ? 0.9 * double(got) / double(all) : 0.0);
+        v = item;
+    }
+    progress.insert(key("items"), items);
+    setProgress(progress);
+}
+
+void LinkInstallFlow::installedChanged()
+{
+    if (m_state.value(QStringLiteral("phase")).toString() != kWorking) return;
+    QVariantMap progress = this->progress();
+    QVariantList items = progress.value(QStringLiteral("items")).toList();
+    bool changed = false;
+    for (QVariant& v : items) {
+        QVariantMap item = v.toMap();
+        const QString state = item.value(QStringLiteral("state")).toString();
+        if ((state != kWaiting && state != kInstalling)
+            || m_host.installedVersion(item.value(QStringLiteral("name")).toString()).isEmpty())
+            continue;
+        item.insert(key("state"), kInstalled);
+        item.insert(key("fraction"), 1.0);
+        v = item;
+        changed = true;
+    }
+    if (!changed) return;
+    progress.insert(key("items"), items);
+    setProgress(progress);
 }
 
 void LinkInstallFlow::retry()

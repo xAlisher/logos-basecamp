@@ -38,19 +38,39 @@ QJsonObject package(const QString& name, const QJsonArray& versions)
     return QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("versions"), versions}};
 }
 
-// The fake: a repository at kRepo, what is added and installed, and a log of
-// every change the flow asked for.
+// The fake: a repository at kRepo, what is added and installed, Basecamp's
+// trust check, and a log of every change the flow asked for.
 struct Fake {
     QHash<QString, QByteArray> bodies;      // url -> body; absent = unreachable
     QVariantList repositories;
     QHash<QString, QString> installed;
     QStringList catalogLists;               // what Basecamp's catalog lists after adding
     bool addOk = true;
-    bool handOffOk = true;
     bool deferReady = false;
     std::function<void()> pendingReady;
+    // Basecamp's trust check: every app unsigned unless `verdicts` says
+    // otherwise ({app: summary}); held while deferJudge.
+    QVariantMap verdicts;
+    bool deferJudge = false;
+    std::function<void()> pendingJudge;
+    QVariantMap judgedPlans;
+    // App Manager's answer: {name: outcome} ("installed" when absent);
+    // `handOffError` refuses the batch; deferHandOff holds the answer.
+    QHash<QString, QString> outcomes;
+    QHash<QString, QString> errors;
+    QString handOffError;
+    bool deferHandOff = false;
+    std::function<void()> pendingHandOff;
 
-    QStringList log;                         // "add <url>", "enable <url>", "approve a,b", "handOff a,b"
+    QStringList log;                         // "add <url>", "enable <url>", "approve a,b", "handOff a,b", "open x"
+
+    static QVariantMap unsignedSummary(const QString& app)
+    {
+        return {{QStringLiteral("byName"),
+                 QVariantMap{{app, QVariantMap{{QStringLiteral("status"), QStringLiteral("unsigned")}}}}},
+                {QStringLiteral("blocked"), false},
+                {QStringLiteral("packages"), QVariantList{}}};
+    }
 
     LinkInstallFlow::Host host()
     {
@@ -69,6 +89,15 @@ struct Fake {
         };
         h.repositories = [this]() { return repositories; };
         h.installedVersion = [this](const QString& n) { return installed.value(n); };
+        h.judge = [this](const QVariantMap& plans, std::function<void(const QVariantMap&)> done) {
+            judgedPlans = plans;
+            QVariantMap out;
+            for (auto it = plans.cbegin(); it != plans.cend(); ++it)
+                out.insert(it.key(), verdicts.contains(it.key()) ? verdicts.value(it.key())
+                                                                 : QVariant(unsignedSummary(it.key())));
+            if (deferJudge) pendingJudge = [done, out]() { done(out); };
+            else done(out);
+        };
         h.addRepository = [this](const QString& url, std::function<void(bool, const QString&)> done) {
             log << QStringLiteral("add ") + url;
             done(addOk, addOk ? QString() : QStringLiteral("no route"));
@@ -87,11 +116,19 @@ struct Fake {
             log << QStringLiteral("approve ") + names.join(QLatin1Char(','));
         };
         h.handOff = [this](const QString&, const QStringList& names,
-                           std::function<void(bool, const QString&)> done) {
+                           std::function<void(bool, const QString&, const QVariantList&)> done) {
             log << QStringLiteral("handOff ") + names.join(QLatin1Char(','));
-            done(handOffOk, handOffOk ? QString() : QStringLiteral("failed"));
+            if (!handOffError.isEmpty()) { done(false, handOffError, {}); return; }
+            QVariantList results;
+            for (const QString& n : names)
+                results << QVariantMap{{QStringLiteral("name"), n},
+                                       {QStringLiteral("outcome"), outcomes.value(n, QStringLiteral("installed"))},
+                                       {QStringLiteral("error"), errors.value(n)}};
+            if (deferHandOff) pendingHandOff = [done, results]() { done(true, {}, results); };
+            else done(true, {}, results);
         };
         h.showApps = [this]() { log << QStringLiteral("showApps"); };
+        h.openApp = [this](const QString& n) { log << QStringLiteral("open ") + n; };
         return h;
     }
 
@@ -109,18 +146,32 @@ struct Fake {
         bodies.insert(kRepo, QJsonDocument(QJsonObject{
             {QStringLiteral("name"), QStringLiteral("example-apps")},
             {QStringLiteral("displayName"), QStringLiteral("Example Apps")},
+            {QStringLiteral("description"), QStringLiteral("Apps for the tests.")},
+            {QStringLiteral("homepage"), QStringLiteral("https://apps.example.org/")},
             {QStringLiteral("indexUrl"), kIndex}}).toJson());
         const QJsonArray packages{
             package(QStringLiteral("a_ui"), {version(QStringLiteral("a_ui"), QStringLiteral("1.2.0"), QStringLiteral("ui_qml")),
-                                             version(QStringLiteral("a_ui"), QStringLiteral("1.10.0"), QStringLiteral("ui_qml"))}),
+                                             version(QStringLiteral("a_ui"), QStringLiteral("1.10.0"), QStringLiteral("ui_qml"),
+                QJsonObject{{QStringLiteral("dependencies"), QJsonArray{
+                                QJsonObject{{QStringLiteral("name"), QStringLiteral("a_module")},
+                                            {QStringLiteral("version"), QStringLiteral(">=1.0.0")}},
+                                QStringLiteral("have_module"),
+                                QStringLiteral("elsewhere_module")}},
+                            {QStringLiteral("description"), QStringLiteral("The A app.")},
+                            {QStringLiteral("main"), QJsonObject{{QStringLiteral("linux-amd64"), QStringLiteral("a.so")},
+                                                                 {QStringLiteral("darwin-arm64"), QStringLiteral("a.dylib")}}}})}),
             package(QStringLiteral("b_ui"), {version(QStringLiteral("b_ui"), QStringLiteral("0.1.0"), QStringLiteral("ui_qml"))}),
             package(QStringLiteral("c_ui"), {version(QStringLiteral("c_ui"), QStringLiteral("0.1.0"), QStringLiteral("ui_qml"))}),
             package(QStringLiteral("mac_ui"), {version(QStringLiteral("mac_ui"), QStringLiteral("1.0.0"), QStringLiteral("ui_qml"),
                 QJsonObject{{QStringLiteral("main"), QJsonObject{{QStringLiteral("darwin-arm64"), QStringLiteral("x.dylib")}}}})}),
-            package(QStringLiteral("a_module"), {version(QStringLiteral("a_module"), QStringLiteral("1.0.0"), QStringLiteral("core"))}),
+            package(QStringLiteral("a_module"), {version(QStringLiteral("a_module"), QStringLiteral("1.0.0"), QStringLiteral("core"),
+                QJsonObject{{QStringLiteral("dependencies"), QJsonArray{QStringLiteral("deep_module")}}})}),
+            package(QStringLiteral("deep_module"), {version(QStringLiteral("deep_module"), QStringLiteral("2.0.0"), QStringLiteral("core"))}),
+            package(QStringLiteral("have_module"), {version(QStringLiteral("have_module"), QStringLiteral("3.0.0"), QStringLiteral("core"))}),
         };
         bodies.insert(kIndex, QJsonDocument(QJsonObject{{QStringLiteral("packages"), packages}}).toJson());
         catalogLists = {QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui")};
+        installed.insert(QStringLiteral("have_module"), QStringLiteral("3.0.0"));
     }
 };
 
@@ -134,6 +185,19 @@ QVariantMap rowOf(const LinkInstallFlow& flow, const QString& name)
 QString phaseOf(const LinkInstallFlow& flow)
 {
     return flow.state().value(QStringLiteral("phase")).toString();
+}
+
+QVariantMap itemOf(const LinkInstallFlow& flow, const QString& name)
+{
+    for (const QVariant& v : flow.state().value(QStringLiteral("progress")).toMap()
+                                 .value(QStringLiteral("items")).toList())
+        if (v.toMap().value(QStringLiteral("name")).toString() == name) return v.toMap();
+    return {};
+}
+
+QVariantMap progressOf(const LinkInstallFlow& flow)
+{
+    return flow.state().value(QStringLiteral("progress")).toMap();
 }
 
 } // namespace
@@ -164,6 +228,20 @@ private slots:
     void sameNameIsFlagged();
     void secondLinkRefusedWhileOneIsUp();
     void nonHttpsRefusedAtStart();
+    // v2: Basecamp's verdict, the details behind the drill, the results.
+    void trustIsBasecampsOwnCheck();
+    void trustSharedByTheRepositoryIsShownOnce();
+    void trustBeingCheckedBlocksTheClick();
+    void blockedOrUnknownTrustIsNotOffered();
+    void packagesSplitIntoInstallHaveAndOutside();
+    void detailsComeFromTheIndex();
+    void resultsSayWhatHappenedToEachApp();
+    void progressFollowsDownloadsAndWhatIsInstalled();
+    void hiddenInstallsEndInANotice();
+    void cancelWhileWorkingHides();
+    void openOnlyWhatIsInstalled();
+    void repositoryOnlyAddsAndSaysHowManyApps();
+    void handOffRefusedFailsEveryApp();
 };
 
 void TestLinkInstallFlow::readyListsTheRepositoryApps()
@@ -177,7 +255,7 @@ void TestLinkInstallFlow::readyListsTheRepositoryApps()
     const QVariantMap repo = flow.state().value(QStringLiteral("repository")).toMap();
     QCOMPARE(repo.value(QStringLiteral("displayName")).toString(), QStringLiteral("Example Apps"));
     QCOMPARE(repo.value(QStringLiteral("added")).toBool(), false);
-    QCOMPARE(repo.value(QStringLiteral("unsigned")).toBool(), true);
+    QCOMPARE(repo.value(QStringLiteral("host")).toString(), QStringLiteral("apps.example.org"));
 
     // Apps only, never a core module; the newest version by number, not order.
     QVERIFY(rowOf(flow, QStringLiteral("a_module")).isEmpty());
@@ -327,11 +405,17 @@ void TestLinkInstallFlow::confirmAddsApprovesAndHandsOver()
     QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
     QSignalSpy notices(&flow, &LinkInstallFlow::notice);
     QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("c_ui")}));   // the person's picks
-    QCOMPARE(fake.changes(), (QStringList{QStringLiteral("showApps"), QStringLiteral("add ") + kRepo,
+    QCOMPARE(fake.changes(), (QStringList{QStringLiteral("add ") + kRepo,
                                           QStringLiteral("approve a_ui,c_ui"),
                                           QStringLiteral("handOff a_ui,c_ui")}));
-    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+    // The dialog stays, now with what happened.
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("added")).toBool(), true);
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+    QCOMPARE(itemOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
     QCOMPARE(notices.count(), 0);
+    flow.cancel();   // Done
+    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
 }
 
 void TestLinkInstallFlow::confirmRefusesWhatWasNotOffered()
@@ -393,9 +477,12 @@ void TestLinkInstallFlow::addFailureInstallsNothing()
     QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
     QSignalSpy notices(&flow, &LinkInstallFlow::notice);
     QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
-    QCOMPARE(fake.changes(), (QStringList{QStringLiteral("showApps"), QStringLiteral("add ") + kRepo}));
-    QCOMPARE(notices.count(), 1);
-    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+    QCOMPARE(fake.changes(), (QStringList{QStringLiteral("add ") + kRepo}));
+    // Said on the results, not in a notice: the dialog is up.
+    QCOMPARE(notices.count(), 0);
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("repositoryError")).toString(), QStringLiteral("no route"));
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
 }
 
 void TestLinkInstallFlow::appMissingFromCatalogIsDropped()
@@ -409,8 +496,11 @@ void TestLinkInstallFlow::appMissingFromCatalogIsDropped()
     QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
     QVERIFY(fake.changes().contains(QStringLiteral("handOff a_ui")));
     QVERIFY(!fake.changes().contains(QStringLiteral("handOff a_ui,b_ui")));
-    QCOMPARE(notices.count(), 1);
-    QVERIFY(notices.first().at(1).toString().contains(QStringLiteral("b_ui")));
+    QCOMPARE(notices.count(), 0);
+    // Never looked up elsewhere: it failed, and says why.
+    QCOMPARE(itemOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+    QCOMPARE(itemOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("reason")).toString(), QStringLiteral("not_listed"));
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
 }
 
 void TestLinkInstallFlow::alreadyAddedSkipsTheAdd()
@@ -428,6 +518,10 @@ void TestLinkInstallFlow::alreadyAddedSkipsTheAdd()
     QVERIFY(flow.state().value(QStringLiteral("repository")).toMap().value(QStringLiteral("sameNameAs")).toString().isEmpty());
     QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
     for (const QString& l : fake.changes()) QVERIFY2(!l.startsWith(QStringLiteral("add ")), qPrintable(l));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("added")).toBool(), false);
+    // Another link waits for the results to close.
+    QVERIFY(!flow.start(kRepo, {QStringLiteral("a_ui")}));
+    flow.cancel();
     // Nothing to add and nothing checked: nothing to do, refused.
     QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
     QVERIFY(!flow.confirm({}));
@@ -474,6 +568,318 @@ void TestLinkInstallFlow::nonHttpsRefusedAtStart()
     QVERIFY(!flow.start(QStringLiteral("http://apps.example.org/logos-repo.json"), {}));
     QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
     QVERIFY(fake.log.isEmpty());
+}
+
+
+// ── v2 ──────────────────────────────────────────────────────────────────────
+
+namespace {
+
+QVariantMap summaryWith(const QString& app, const QVariantMap& verdict, bool blocked = false,
+                        const QVariantList& packages = {})
+{
+    return {{QStringLiteral("byName"), QVariantMap{{app, verdict}}},
+            {QStringLiteral("blocked"), blocked},
+            {QStringLiteral("packages"), packages}};
+}
+
+QVariantMap verdict(const QString& status, const QString& publisher = {})
+{
+    QVariantMap v{{QStringLiteral("status"), status}};
+    if (!publisher.isEmpty()) v.insert(QStringLiteral("publisher"), publisher);
+    return v;
+}
+
+QStringList namesOf(const QVariantList& rows)
+{
+    QStringList out;
+    for (const QVariant& r : rows) out << r.toMap().value(QStringLiteral("name")).toString();
+    return out;
+}
+
+} // namespace
+
+void TestLinkInstallFlow::trustIsBasecampsOwnCheck()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.verdicts.insert(QStringLiteral("a_ui"), summaryWith(QStringLiteral("a_ui"),
+                                                             verdict(QStringLiteral("untrusted"), QStringLiteral("Acme"))));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    // Each app installable here is judged as it would be installed: itself,
+    // then what it downloads from this repository, never what is installed
+    // already or what this repository doesn't have.
+    QVERIFY(fake.judgedPlans.contains(QStringLiteral("a_ui")));
+    QVERIFY(fake.judgedPlans.contains(QStringLiteral("b_ui")));
+    QVERIFY(!fake.judgedPlans.contains(QStringLiteral("mac_ui")));
+    const QVariantList plan = fake.judgedPlans.value(QStringLiteral("a_ui")).toList();
+    QCOMPARE(namesOf(plan), (QStringList{QStringLiteral("a_ui"), QStringLiteral("a_module"), QStringLiteral("deep_module")}));
+    const QVariantMap first = plan.first().toMap();
+    QCOMPARE(first.value(QStringLiteral("version")).toString(), QStringLiteral("1.10.0"));
+    QCOMPARE(first.value(QStringLiteral("repositoryUrl")).toString(), kRepo);
+    QCOMPARE(first.value(QStringLiteral("versions")).toList().size(), 2);
+    // The verdict on the row is Basecamp's, not the index's say.
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("trust")).toMap()
+                 .value(QStringLiteral("status")).toString(), QStringLiteral("untrusted"));
+    QCOMPARE(flow.state().value(QStringLiteral("judging")).toBool(), false);
+}
+
+void TestLinkInstallFlow::trustSharedByTheRepositoryIsShownOnce()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.verdicts.insert(QStringLiteral("c_ui"), summaryWith(QStringLiteral("c_ui"),
+                                                             verdict(QStringLiteral("trusted"), QStringLiteral("Logos"))));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {}));
+    // a_ui and b_ui are unsigned, c_ui signed: the repository says what most say.
+    const QVariantMap repoTrust = flow.state().value(QStringLiteral("repository")).toMap()
+                                      .value(QStringLiteral("trust")).toMap();
+    QCOMPARE(repoTrust.value(QStringLiteral("status")).toString(), QStringLiteral("unsigned"));
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("ownTrust")).toBool(), false);
+    QCOMPARE(rowOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("ownTrust")).toBool(), false);
+    QCOMPARE(rowOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("ownTrust")).toBool(), true);
+}
+
+void TestLinkInstallFlow::trustBeingCheckedBlocksTheClick()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.deferJudge = true;
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QCOMPARE(flow.state().value(QStringLiteral("judging")).toBool(), true);
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("trust")).toMap()
+                 .value(QStringLiteral("pending")).toBool(), true);
+    // G2: not judged yet is not installable yet.
+    QVERIFY(!flow.confirm({QStringLiteral("a_ui")}));
+    QVERIFY(fake.changes().isEmpty());
+    fake.pendingJudge();
+    QCOMPARE(flow.state().value(QStringLiteral("judging")).toBool(), false);
+    QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
+}
+
+void TestLinkInstallFlow::blockedOrUnknownTrustIsNotOffered()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    // Damaged, couldn't be checked, or something it brings blocks it.
+    fake.verdicts.insert(QStringLiteral("a_ui"), summaryWith(QStringLiteral("a_ui"), verdict(QStringLiteral("invalid")), true));
+    fake.verdicts.insert(QStringLiteral("b_ui"), summaryWith(QStringLiteral("b_ui"), verdict(QStringLiteral("unknown"))));
+    fake.verdicts.insert(QStringLiteral("c_ui"), summaryWith(QStringLiteral("c_ui"), verdict(QStringLiteral("unsigned")), false,
+        {QVariantMap{{QStringLiteral("name"), QStringLiteral("evil_module")}, {QStringLiteral("status"), QStringLiteral("invalid")}}}));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui")}));
+    for (const QString& n : {QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui")}) {
+        QCOMPARE(rowOf(flow, n).value(QStringLiteral("status")).toString(), QStringLiteral("blocked"));
+        QCOMPARE(rowOf(flow, n).value(QStringLiteral("checked")).toBool(), false);
+        QVERIFY2(!flow.confirm({n}), qPrintable(n));
+    }
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("blockedBy")).toString(), QStringLiteral("a_ui"));
+    QCOMPARE(rowOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("blockedBy")).toString(), QStringLiteral("evil_module"));
+    QVERIFY(fake.changes().isEmpty());
+}
+
+void TestLinkInstallFlow::packagesSplitIntoInstallHaveAndOutside()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QHash<QString, QVariantMap> byName;
+    for (const QVariant& v : rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("packages")).toList())
+        byName.insert(v.toMap().value(QStringLiteral("name")).toString(), v.toMap());
+    QCOMPARE(byName.value(QStringLiteral("a_module")).value(QStringLiteral("state")).toString(), QStringLiteral("install"));
+    QCOMPARE(byName.value(QStringLiteral("deep_module")).value(QStringLiteral("state")).toString(), QStringLiteral("install"));
+    QCOMPARE(byName.value(QStringLiteral("have_module")).value(QStringLiteral("state")).toString(), QStringLiteral("have"));
+    QCOMPARE(byName.value(QStringLiteral("have_module")).value(QStringLiteral("version")).toString(), QStringLiteral("3.0.0"));
+    QCOMPARE(byName.value(QStringLiteral("elsewhere_module")).value(QStringLiteral("state")).toString(), QStringLiteral("outside"));
+    QCOMPARE(byName.size(), 4);
+    // What the click downloads: the app and the two it brings from here.
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("downloadSize")).toLongLong(), 3 * 2048);
+}
+
+void TestLinkInstallFlow::detailsComeFromTheIndex()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {}));
+    const QVariantMap a = rowOf(flow, QStringLiteral("a_ui"));
+    QCOMPARE(a.value(QStringLiteral("description")).toString(), QStringLiteral("The A app."));
+    QCOMPARE(a.value(QStringLiteral("platforms")).toStringList(),
+             (QStringList{QStringLiteral("darwin-arm64"), QStringLiteral("linux-amd64")}));
+    // No native part: it runs anywhere Basecamp does.
+    QCOMPARE(rowOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("platforms")).toStringList(), QStringList{});
+    const QVariantMap repo = flow.state().value(QStringLiteral("repository")).toMap();
+    QCOMPARE(repo.value(QStringLiteral("description")).toString(), QStringLiteral("Apps for the tests."));
+    QCOMPARE(repo.value(QStringLiteral("homepage")).toString(), QStringLiteral("https://apps.example.org/"));
+    QCOMPARE(repo.value(QStringLiteral("appCount")).toInt(), 4);
+
+    // A homepage that isn't https is not shown.
+    Fake fake2;
+    fake2.serveStandardRepository();
+    fake2.bodies.insert(kRepo, QJsonDocument(QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("x")}, {QStringLiteral("homepage"), QStringLiteral("javascript:alert(1)")},
+        {QStringLiteral("indexUrl"), kIndex}}).toJson());
+    LinkInstallFlow flow2(fake2.host());
+    QVERIFY(flow2.start(kRepo, {}));
+    QVERIFY(flow2.state().value(QStringLiteral("repository")).toMap().value(QStringLiteral("homepage")).toString().isEmpty());
+}
+
+void TestLinkInstallFlow::resultsSayWhatHappenedToEachApp()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.catalogLists << QStringLiteral("a_ui");
+    fake.outcomes.insert(QStringLiteral("b_ui"), QStringLiteral("failed"));
+    fake.errors.insert(QStringLiteral("b_ui"), QStringLiteral("b_ui v0.1.0 is not signed as you approved it, so nothing was installed."));
+    fake.outcomes.insert(QStringLiteral("c_ui"), QStringLiteral("cancelled"));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui"),
+                               QStringLiteral("ghost_ui"), QStringLiteral("mac_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+    const QVariantMap b = itemOf(flow, QStringLiteral("b_ui"));
+    QCOMPARE(b.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+    QVERIFY(b.value(QStringLiteral("error")).toString().contains(QStringLiteral("not signed as you approved")));
+    QCOMPARE(itemOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("skipped"));
+    QCOMPARE(itemOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("reason")).toString(), QStringLiteral("cancelled"));
+    // What the link named and the dialog couldn't install is skipped, with why.
+    QCOMPARE(itemOf(flow, QStringLiteral("ghost_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("skipped"));
+    QCOMPARE(itemOf(flow, QStringLiteral("ghost_ui")).value(QStringLiteral("reason")).toString(), QStringLiteral("not_found"));
+#if !defined(Q_OS_MACOS)
+    QCOMPARE(itemOf(flow, QStringLiteral("mac_ui")).value(QStringLiteral("reason")).toString(), QStringLiteral("no_build"));
+#endif
+    // Rows the link didn't name and nobody ticked aren't results.
+    QVERIFY(itemOf(flow, QStringLiteral("b_ui")).contains(QStringLiteral("name")));
+    QVERIFY(!flow.state().value(QStringLiteral("apps")).toList().isEmpty());
+}
+
+void TestLinkInstallFlow::progressFollowsDownloadsAndWhatIsInstalled()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.deferHandOff = true;
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("working"));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("step")).toString(), QStringLiteral("installing"));
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("waiting"));
+    // A package a_ui brings starts downloading: a_ui is on its way.
+    flow.packageProgress(QStringLiteral("a_module"), 1024, 2048);
+    QVariantMap a = itemOf(flow, QStringLiteral("a_ui"));
+    QCOMPARE(a.value(QStringLiteral("state")).toString(), QStringLiteral("installing"));
+    QVERIFY(a.value(QStringLiteral("fraction")).toDouble() > 0.0);
+    QVERIFY(a.value(QStringLiteral("fraction")).toDouble() < 0.9);
+    // A package nobody here brings changes nothing.
+    flow.packageProgress(QStringLiteral("unrelated"), 1, 2);
+    QCOMPARE(itemOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("waiting"));
+    // Installed on disk, by package_manager's list: it says so before the batch ends.
+    fake.installed.insert(QStringLiteral("a_ui"), QStringLiteral("1.10.0"));
+    flow.installedChanged();
+    QCOMPARE(itemOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+    // b_ui's turn: one that started and isn't on disk when the next starts has ended without installing.
+    flow.packageProgress(QStringLiteral("b_ui"), 10, 100);
+    QCOMPARE(itemOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installing"));
+    fake.pendingHandOff();
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(itemOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+}
+
+void TestLinkInstallFlow::hiddenInstallsEndInANotice()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.deferHandOff = true;
+    fake.outcomes.insert(QStringLiteral("b_ui"), QStringLiteral("failed"));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    flow.hide();   // only while working
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QSignalSpy notices(&flow, &LinkInstallFlow::notice);
+    flow.hide();
+    QCOMPARE(progressOf(flow).value(QStringLiteral("hidden")).toBool(), true);
+    QVERIFY(fake.changes().contains(QStringLiteral("showApps")));
+    // Still carrying it out: another link waits.
+    QVERIFY(!flow.start(kRepo, {QStringLiteral("c_ui")}));
+    fake.pendingHandOff();
+    QCOMPARE(notices.count(), 1);
+    QCOMPARE(notices.first().at(2).toBool(), false);   // not everything installed
+    QVERIFY(notices.first().at(0).toString().contains(QStringLiteral("1 of 2")));
+    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+}
+
+void TestLinkInstallFlow::cancelWhileWorkingHides()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.deferHandOff = true;
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
+    flow.cancel();   // Escape: the click was given, nothing to take back
+    QCOMPARE(phaseOf(flow), QStringLiteral("working"));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("hidden")).toBool(), true);
+    fake.pendingHandOff();
+    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+}
+
+void TestLinkInstallFlow::openOnlyWhatIsInstalled()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.installed.insert(QStringLiteral("c_ui"), QStringLiteral("0.1.0"));
+    fake.outcomes.insert(QStringLiteral("b_ui"), QStringLiteral("failed"));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui"), QStringLiteral("c_ui")}));
+    // Before the click: only what is installed already.
+    QVERIFY(!flow.openApp(QStringLiteral("a_ui")));
+    QVERIFY(flow.openApp(QStringLiteral("c_ui")));
+    QVERIFY(!flow.openApp(QStringLiteral("evil_ui")));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QVERIFY(flow.openApp(QStringLiteral("a_ui")));
+    QVERIFY(!flow.openApp(QStringLiteral("b_ui")));
+    QCOMPARE(fake.changes().filter(QStringLiteral("open ")),
+             (QStringList{QStringLiteral("open c_ui"), QStringLiteral("open a_ui")}));
+    // Opening keeps the results up.
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+}
+
+void TestLinkInstallFlow::repositoryOnlyAddsAndSaysHowManyApps()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {}));
+    QVERIFY(flow.confirm({}));
+    QCOMPARE(fake.changes(), (QStringList{QStringLiteral("add ") + kRepo}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(progressOf(flow).value(QStringLiteral("repositoryOnly")).toBool(), true);
+    QCOMPARE(progressOf(flow).value(QStringLiteral("items")).toList().size(), 0);
+    flow.showApplications();
+    QCOMPARE(fake.changes().last(), QStringLiteral("showApps"));
+    QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+}
+
+void TestLinkInstallFlow::handOffRefusedFailsEveryApp()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.handOffError = QStringLiteral("failed");
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui"), QStringLiteral("b_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    for (const QString& n : {QStringLiteral("a_ui"), QStringLiteral("b_ui")}) {
+        QCOMPARE(itemOf(flow, n).value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
+        QCOMPARE(itemOf(flow, n).value(QStringLiteral("reason")).toString(), QStringLiteral("handoff"));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestLinkInstallFlow)

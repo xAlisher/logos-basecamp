@@ -6,197 +6,581 @@ import "../../src/Basecamp/Shell"
 // The link dialog (docs/experiments/DEEPLINK-INSTALL.md), instantiated for
 // real: what each phase shows, and what a click reports. The backend's checks
 // are unit-tested (link_install_flow_test); here the dialog must not send
-// more than the person checked, and Cancel must send nothing but cancel.
+// more than the person checked, must say what Basecamp's check said and what
+// blocks, and must never offer a button that would install while something
+// is unknown (G2).
 TestCase {
     id: testCase
     name: "LinkInstallDialog"
     when: windowShown
     width: 640
-    height: 720
+    height: 900
 
     readonly property var repo: ({
-        url: "https://apps.example.org/logos-repo.json",
-        displayName: "Example Apps", added: false, enabled: false,
-        unsigned: true, signers: [], sameNameAs: ""
-    })
+            url: "https://apps.example.org/logos-repo.json",
+            host: "apps.example.org",
+            displayName: "Example Apps",
+            description: "Apps for the tests.",
+            homepage: "https://apps.example.org/",
+            added: false,
+            enabled: false,
+            sameNameAs: "",
+            trust: {
+                status: "unsigned"
+            },
+            appCount: 4
+        })
+
+    readonly property var appA: ({
+            name: "a_ui",
+            displayName: "A",
+            version: "1.0.0",
+            size: 2048,
+            downloadSize: 6144,
+            description: "The A app.",
+            platforms: ["linux-amd64"],
+            status: "available",
+            checked: true,
+            trust: {
+                status: "unsigned"
+            },
+            ownTrust: false,
+            packages: [
+                {
+                    name: "a_module",
+                    version: "1.0.0",
+                    size: 2048,
+                    state: "install"
+                },
+                {
+                    name: "deep_module",
+                    version: "2.0.0",
+                    size: 2048,
+                    state: "install"
+                },
+                {
+                    name: "have_module",
+                    version: "3.0.0",
+                    state: "have"
+                },
+                {
+                    name: "elsewhere_module",
+                    state: "outside"
+                }
+            ]
+        })
+    readonly property var appB: ({
+            name: "b_ui",
+            displayName: "B",
+            version: "0.1.0",
+            size: 2048,
+            downloadSize: 2048,
+            status: "available",
+            checked: false,
+            platforms: [],
+            trust: {
+                status: "untrusted",
+                publisher: "Acme"
+            },
+            ownTrust: true,
+            packages: []
+        })
+    readonly property var appC: ({
+            name: "c_ui",
+            displayName: "C",
+            version: "0.1.0",
+            status: "installed",
+            checked: false,
+            trust: {
+                status: "unsigned"
+            },
+            packages: []
+        })
+    readonly property var ghost: ({
+            name: "ghost_ui",
+            displayName: "ghost_ui",
+            status: "not_found",
+            checked: false
+        })
+    readonly property var appD: ({
+            name: "d_ui",
+            displayName: "D",
+            version: "1.0.0",
+            status: "blocked",
+            checked: false,
+            trust: {
+                status: "invalid"
+            },
+            ownTrust: true,
+            blockedBy: "d_ui",
+            packages: []
+        })
 
     function readyState(apps, single, repoOverride) {
-        return { phase: "ready", single: single, message: "",
-                 repository: repoOverride || testCase.repo, apps: apps }
+        return {
+            phase: "ready",
+            single: single,
+            message: "",
+            judging: false,
+            repository: repoOverride || testCase.repo,
+            apps: apps
+        };
     }
-
-    readonly property var threeApps: [
-        { name: "a_ui", displayName: "A", version: "1.0.0", size: 2048, status: "available", checked: true },
-        { name: "b_ui", displayName: "B", version: "1.0.0", size: 2048, status: "available", checked: false },
-        { name: "c_ui", displayName: "C", version: "1.0.0", size: 0, status: "installed", checked: false },
-        { name: "ghost_ui", displayName: "ghost_ui", status: "not_found", checked: false }
-    ]
 
     Component {
         id: dialogComp
         LinkInstallDialog {}
     }
 
-    SignalSpy { id: confirmedSpy; signalName: "confirmed" }
-    SignalSpy { id: cancelledSpy; signalName: "cancelled" }
-    SignalSpy { id: retrySpy; signalName: "retryRequested" }
+    SignalSpy {
+        id: confirmedSpy
+        signalName: "confirmed"
+    }
+    SignalSpy {
+        id: dismissedSpy
+        signalName: "dismissed"
+    }
+    SignalSpy {
+        id: retrySpy
+        signalName: "retryRequested"
+    }
+    SignalSpy {
+        id: openSpy
+        signalName: "openRequested"
+    }
+    SignalSpy {
+        id: appsSpy
+        signalName: "applicationsRequested"
+    }
 
     function deepFind(node, name) {
         if (!node)
-            return null
+            return null;
         if (node.objectName === name)
-            return node
-        var kids = []
+            return node;
+        var kids = [];
         if (node.children)
             for (var i = 0; i < node.children.length; ++i)
-                kids.push(node.children[i])
+                kids.push(node.children[i]);
         if (node.contentItem && kids.indexOf(node.contentItem) < 0)
-            kids.push(node.contentItem)
+            kids.push(node.contentItem);
         for (var j = 0; j < kids.length; ++j) {
-            var hit = deepFind(kids[j], name)
+            var hit = deepFind(kids[j], name);
             if (hit)
-                return hit
+                return hit;
         }
-        return null
+        return null;
+    }
+
+    // The visible one: a page pushed and popped leaves none behind, but a
+    // repeated delegate can be on its way out.
+    function find(dlg, name) {
+        return deepFind(dlg.contentItem, name);
     }
 
     function make() {
-        var dlg = dialogComp.createObject(testCase)
-        confirmedSpy.target = dlg; confirmedSpy.clear()
-        cancelledSpy.target = dlg; cancelledSpy.clear()
-        retrySpy.target = dlg; retrySpy.clear()
-        return dlg
+        var dlg = dialogComp.createObject(testCase);
+        var spies = [confirmedSpy, dismissedSpy, retrySpy, openSpy, appsSpy];
+        for (var i = 0; i < spies.length; ++i) {
+            spies[i].target = dlg;
+            spies[i].clear();
+        }
+        return dlg;
     }
 
-    function confirmButton(dlg) {
-        for (var i = 0; i < dlg.rightActions.length; ++i)
-            if (dlg.rightActions[i].objectName === "linkInstallConfirm")
-                return dlg.rightActions[i]
-        return null
+    function button(dlg, name) {
+        var all = [];
+        for (var i = 0; i < dlg.leftActions.length; ++i)
+            all.push(dlg.leftActions[i]);
+        for (var j = 0; j < dlg.rightActions.length; ++j)
+            all.push(dlg.rightActions[j]);
+        for (var k = 0; k < all.length; ++k)
+            if (all[k].objectName === name)
+                return all[k];
+        return null;
+    }
+
+    // The footer's buttons that show, left to right, by text.
+    function shownButtons(dlg) {
+        var out = [];
+        var all = [];
+        for (var i = 0; i < dlg.leftActions.length; ++i)
+            all.push(dlg.leftActions[i]);
+        for (var j = 0; j < dlg.rightActions.length; ++j)
+            all.push(dlg.rightActions[j]);
+        for (var k = 0; k < all.length; ++k)
+            if (all[k].visible)
+                out.push(all[k].text);
+        return out;
+    }
+
+    function openWith(state) {
+        var dlg = make();
+        dlg.linkState = state;
+        tryVerify(function () {
+            return dlg.opened;
+        }, 3000);
+        return dlg;
+    }
+
+    function waitFor(dlg, name) {
+        tryVerify(function () {
+            var x = find(dlg, name);
+            return x !== null && x.visible;
+        }, 3000, name);
+        return find(dlg, name);
     }
 
     function test_opens_on_loading_and_closes_on_idle() {
-        var dlg = make()
-        verify(!dlg.visible)
-        dlg.linkState = { phase: "loading", repository: { url: testCase.repo.url } }
-        tryVerify(function () { return dlg.opened }, 3000)
-        compare(dlg.title, "Opening a link")
-        verify(deepFind(dlg.contentItem, "linkInstallSpinner").visible)
-        dlg.linkState = { phase: "idle" }
-        tryVerify(function () { return !dlg.visible }, 3000)
-        // Closed by the backend: not the person's cancel.
-        compare(cancelledSpy.count, 0)
-        dlg.destroy()
-    }
-
-    function test_one_app_is_checked_and_one_button_names_it() {
-        var dlg = make()
-        dlg.linkState = readyState([testCase.threeApps[0]], true)
-        tryVerify(function () { return dlg.opened }, 3000)
-        compare(dlg.title, "Install A?")
-        var button = confirmButton(dlg)
-        compare(button.text, "Add and install")
-        verify(button.enabled)
-        compare(dlg.checkedNames, ["a_ui"])
-        verify(deepFind(dlg.contentItem, "linkInstallProvenance").visible)
-        button.clicked()
-        compare(confirmedSpy.count, 1)
-        compare(confirmedSpy.signalArguments[0][0], ["a_ui"])
-        dlg.linkState = { phase: "idle" }
-        tryVerify(function () { return !dlg.visible }, 3000)
-        compare(cancelledSpy.count, 0)
-        dlg.destroy()
-    }
-
-    function test_several_apps_check_and_uncheck() {
-        var dlg = make()
-        dlg.linkState = readyState(testCase.threeApps, false)
-        tryVerify(function () { return dlg.opened }, 3000)
-        compare(dlg.title, "Install apps?")
-        compare(dlg.checkedNames, ["a_ui"])
-        // The list sizes itself to its rows once they are laid out.
+        var dlg = openWith({
+            phase: "loading",
+            repository: {
+                url: testCase.repo.url,
+                host: testCase.repo.host
+            }
+        });
+        compare(dlg.title, "Opening a link");
+        verify(find(dlg, "linkInstallSpinner").visible);
+        compare(shownButtons(dlg), ["Cancel"]);
+        dlg.linkState = {
+            phase: "idle"
+        };
         tryVerify(function () {
-            var c = deepFind(dlg.contentItem, "linkInstallAppCheck_b_ui")
-            return c && c.visible
-        }, 3000, "b_ui's checkbox")
-        tryVerify(function () { return deepFind(dlg.contentItem, "linkInstallAppStatus_ghost_ui") !== null }, 3000)
-        var b = deepFind(dlg.contentItem, "linkInstallAppCheck_b_ui")
-        b.clicked()
-        compare(dlg.checkedNames, ["a_ui", "b_ui"])
-        compare(confirmButton(dlg).text, "Add and install 2 apps")
-        // Installed and missing rows carry a status, never a checkbox.
-        verify(!deepFind(dlg.contentItem, "linkInstallAppCheck_c_ui").visible)
-        compare(deepFind(dlg.contentItem, "linkInstallAppStatus_c_ui").text, "Installed")
-        compare(deepFind(dlg.contentItem, "linkInstallAppStatus_ghost_ui").text, "Not in this repository")
-        deepFind(dlg.contentItem, "linkInstallAppCheck_a_ui").clicked()
-        deepFind(dlg.contentItem, "linkInstallAppCheck_b_ui").clicked()
-        compare(dlg.checkedNames, [])
-        // Nothing checked, repository not added: it can still add the repository alone.
-        compare(confirmButton(dlg).text, "Add repository")
-        dlg.destroy()
+            return !dlg.visible;
+        }, 3000);
+        // Closed by the backend: not the person's answer.
+        compare(dismissedSpy.count, 0);
+        dlg.destroy();
     }
 
-    function test_nothing_to_do_disables_the_button() {
-        var dlg = make()
-        var added = Object.assign({}, testCase.repo, { added: true, enabled: true })
-        dlg.linkState = readyState([testCase.threeApps[2]], true, added)
-        tryVerify(function () { return dlg.opened }, 3000)
-        verify(!confirmButton(dlg).enabled)
-        compare(deepFind(dlg.contentItem, "linkInstallRepositoryState").text, "Already in your repositories.")
-        dlg.destroy()
+    function test_one_app_says_what_the_click_does() {
+        var dlg = openWith(readyState([testCase.appA], true));
+        compare(dlg.title, "Install A?");
+        // A new repository: adding it alone is always on offer.
+        compare(shownButtons(dlg), ["Cancel", "Add repository only", "Add and install (1)"]);
+        compare(dlg.checkedNames, ["a_ui"]);
+        // G1: where it came from, first.
+        verify(find(dlg, "linkInstallProvenance").visible);
+        // The source: its name, NEW, its host only, and Basecamp's verdict once.
+        compare(find(dlg, "linkInstallSourceName").text, "Example Apps");
+        verify(find(dlg, "linkInstallSourceNew").visible);
+        compare(find(dlg, "linkInstallSourceHost").text, "apps.example.org");
+        compare(find(dlg, "linkInstallSourceTrust").text, "Not signed: nobody vouches for it");
+        // Shared with the source: no chip of its own.
+        waitFor(dlg, "linkInstallApp_a_ui");
+        verify(!find(dlg, "linkInstallAppTrust_a_ui").visible);
+        compare(find(dlg, "linkInstallSummary").text, "Adds 1 repository · installs 1 app + 2 packages · 6.0 KB");
+        button(dlg, "linkInstallConfirm").clicked();
+        compare(confirmedSpy.count, 1);
+        compare(confirmedSpy.signalArguments[0][0], ["a_ui"]);
+        dlg.destroy();
     }
 
-    function test_cancel_sends_only_cancel() {
-        var dlg = make()
-        dlg.linkState = readyState(testCase.threeApps, false)
-        tryVerify(function () { return dlg.opened }, 3000)
-        dlg.close()
-        tryVerify(function () { return !dlg.visible }, 3000)
-        compare(cancelledSpy.count, 1)
-        compare(confirmedSpy.count, 0)
-        dlg.destroy()
+    function test_add_repository_only_sends_no_apps() {
+        var dlg = openWith(readyState([testCase.appA], true));
+        button(dlg, "linkInstallRepositoryOnly").clicked();
+        compare(confirmedSpy.count, 1);
+        compare(confirmedSpy.signalArguments[0][0], []);
+        dlg.destroy();
+    }
+
+    function test_several_apps_title_and_footer_follow_the_ticks() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appB, testCase.appC, testCase.ghost], false));
+        compare(dlg.title, "Install A?");
+        waitFor(dlg, "linkInstallAppCheck_b_ui").clicked();
+        compare(dlg.checkedNames, ["a_ui", "b_ui"]);
+        compare(dlg.title, "Install 2 apps from Example Apps?");
+        compare(button(dlg, "linkInstallConfirm").text, "Add and install (2)");
+        find(dlg, "linkInstallAppCheck_a_ui").clicked();
+        find(dlg, "linkInstallAppCheck_b_ui").clicked();
+        compare(dlg.checkedNames, []);
+        // Nothing ticked: the click adds the repository alone, and says so.
+        compare(dlg.title, "Add Example Apps?");
+        compare(shownButtons(dlg), ["Cancel", "Add repository"]);
+        compare(find(dlg, "linkInstallSummary").text, "Adds 1 repository");
+        dlg.destroy();
+    }
+
+    function test_blocked_rows_say_why_instead_of_a_checkbox() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appC, testCase.ghost, testCase.appD], false));
+        waitFor(dlg, "linkInstallApp_d_ui");
+        verify(!find(dlg, "linkInstallAppCheck_c_ui").visible);
+        compare(find(dlg, "linkInstallAppStatus_c_ui").text, "Installed");
+        compare(find(dlg, "linkInstallAppStatus_ghost_ui").text, "Not in this repository");
+        verify(!find(dlg, "linkInstallAppCheck_d_ui").visible);
+        compare(find(dlg, "linkInstallAppStatus_d_ui").text, "Blocked");
+        // What blocks it is on the row, in Basecamp's words.
+        compare(find(dlg, "linkInstallAppTrust_d_ui").text, "Damaged, or its signature doesn't hold");
+        dlg.destroy();
+    }
+
+    function test_a_signer_basecamp_cannot_vouch_for_says_so() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appB], false));
+        var words = waitFor(dlg, "linkInstallAppTrust_b_ui");
+        // G8: the name is what it claims; the check is not passed.
+        compare(words.text, "Signed by Acme, not verified");
+        dlg.destroy();
+    }
+
+    function test_trust_still_checked_blocks_the_button() {
+        var pending = Object.assign({}, testCase.appA, {
+            trust: {
+                pending: true
+            }
+        });
+        var state = readyState([pending], true, Object.assign({}, testCase.repo, {
+            trust: {}
+        }));
+        state.judging = true;
+        var dlg = openWith(state);
+        compare(find(dlg, "linkInstallSourceTrust").text, "Checking who signed it…");
+        verify(!button(dlg, "linkInstallConfirm").enabled);
+        verify(!button(dlg, "linkInstallRepositoryOnly").enabled);
+        state = readyState([testCase.appA], true);
+        dlg.linkState = state;
+        verify(button(dlg, "linkInstallConfirm").enabled);
+        dlg.destroy();
+    }
+
+    function test_repository_added_installs_only() {
+        var added = Object.assign({}, testCase.repo, {
+            added: true,
+            enabled: true
+        });
+        var dlg = openWith(readyState([testCase.appA], true, added));
+        compare(shownButtons(dlg), ["Cancel", "Install (1)"]);
+        verify(!find(dlg, "linkInstallSourceNew").visible);
+        compare(find(dlg, "linkInstallSummary").text, "Installs 1 app + 2 packages · 6.0 KB");
+        dlg.destroy();
+    }
+
+    function test_everything_installed_offers_open() {
+        var added = Object.assign({}, testCase.repo, {
+            added: true,
+            enabled: true
+        });
+        var dlg = openWith(readyState([testCase.appC], true, added));
+        compare(dlg.title, "C is installed");
+        compare(shownButtons(dlg), ["Open C", "Done"]);
+        button(dlg, "linkInstallOpenApp").clicked();
+        compare(openSpy.count, 1);
+        compare(openSpy.signalArguments[0][0], "c_ui");
+        button(dlg, "linkInstallDone").clicked();
+        compare(dismissedSpy.count, 1);
+        dlg.destroy();
+    }
+
+    function test_drill_into_an_app_and_back_keeps_the_ticks() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appB], false));
+        waitFor(dlg, "linkInstallAppDrill_a_ui").clicked();
+        var page = waitFor(dlg, "linkInstallDetailsApp");
+        compare(dlg.title, "A");
+        compare(find(dlg, "linkInstallDetailsUrl").text, testCase.repo.url);
+        verify(find(dlg, "linkInstallDetailsCopy").visible);
+        compare(find(dlg, "linkInstallDetailsDescription").text, "The A app.");
+        compare(find(dlg, "linkInstallDetailsWillInstall").count, 2);
+        compare(find(dlg, "linkInstallDetailsHave").count, 1);
+        compare(find(dlg, "linkInstallDetailsOutside").count, 1);
+        compare(find(dlg, "linkInstallDetailsPlatforms").text, "linux-amd64");
+        // The tick lives in the dialog, not the page.
+        find(dlg, "linkInstallDetailsCheck").clicked();
+        compare(dlg.checkedNames, []);
+        find(dlg, "linkInstallBack").clicked();
+        waitFor(dlg, "linkInstallApp_a_ui");
+        verify(!find(dlg, "linkInstallAppCheck_a_ui").checked);
+        compare(dlg.checkedNames, []);
+        dlg.destroy();
+    }
+
+    function test_drill_into_the_source_shows_its_address() {
+        var r = Object.assign({}, testCase.repo, {
+            sameNameAs: "Logos Official"
+        });
+        var dlg = openWith(readyState([testCase.appA], true, r));
+        // Never hidden behind the drill.
+        verify(find(dlg, "linkInstallSameName").visible);
+        find(dlg, "linkInstallSource").clicked();
+        waitFor(dlg, "linkInstallDetailsSource");
+        compare(dlg.title, "Example Apps");
+        compare(find(dlg, "linkInstallDetailsUrl").text, testCase.repo.url);
+        compare(find(dlg, "linkInstallDetailsHomepage").text, "https://apps.example.org/");
+        dlg.destroy();
+    }
+
+    function test_working_shows_each_app_and_hides_on_request() {
+        var dlg = openWith({
+            phase: "working",
+            repository: testCase.repo,
+            apps: [testCase.appA, testCase.appB],
+            progress: {
+                step: "installing",
+                hidden: false,
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "installing",
+                        fraction: 0.45
+                    },
+                    {
+                        name: "b_ui",
+                        displayName: "B",
+                        state: "waiting"
+                    }
+                ]
+            }
+        });
+        compare(dlg.title, "Installing 2 apps");
+        compare(shownButtons(dlg), ["Hide"]);
+        compare(waitFor(dlg, "linkInstallItemState_a_ui").text, "Downloading · 45%");
+        compare(find(dlg, "linkInstallItemState_b_ui").text, "Waiting");
+        button(dlg, "linkInstallHide").clicked();
+        compare(dismissedSpy.count, 1);
+        compare(confirmedSpy.count, 0);
+        dlg.destroy();
+    }
+
+    function test_results_open_installed_and_explain_the_rest() {
+        var full = "docs_logos v0.1.1 is not signed as you approved it, so nothing was installed. More text here.";
+        var dlg = openWith({
+            phase: "results",
+            repository: testCase.repo,
+            apps: [testCase.appA],
+            progress: {
+                step: "",
+                added: true,
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "installed"
+                    },
+                    {
+                        name: "docs_logos",
+                        displayName: "Docs",
+                        state: "failed",
+                        reason: "error",
+                        error: full
+                    },
+                    {
+                        name: "ghost_ui",
+                        displayName: "ghost_ui",
+                        state: "skipped",
+                        reason: "not_found"
+                    }
+                ]
+            }
+        });
+        compare(dlg.title, "Installed 1 of 2");
+        compare(shownButtons(dlg), ["Done"]);
+        compare(find(dlg, "linkInstallResultHeadline").text, "Example Apps was added to your repositories.");
+        waitFor(dlg, "linkInstallItemOpen_a_ui").clicked();
+        compare(openSpy.signalArguments[0][0], "a_ui");
+        // One line why, the whole message behind Details.
+        compare(find(dlg, "linkInstallItemState_docs_logos").text, "Not installed: docs_logos v0.1.1 is not signed as you approved it, so nothing was installed.");
+        verify(!find(dlg, "linkInstallItemError_docs_logos").visible);
+        find(dlg, "linkInstallItemDetails_docs_logos").clicked();
+        verify(find(dlg, "linkInstallItemError_docs_logos").visible);
+        compare(find(dlg, "linkInstallItemError_docs_logos").text, full);
+        compare(find(dlg, "linkInstallItemState_ghost_ui").text, "Skipped: not in this repository");
+        verify(!find(dlg, "linkInstallItemOpen_docs_logos").visible);
+        button(dlg, "linkInstallDone").clicked();
+        compare(dismissedSpy.count, 1);
+        dlg.destroy();
+    }
+
+    function test_repository_only_result_points_to_applications() {
+        var dlg = openWith({
+            phase: "results",
+            repository: testCase.repo,
+            apps: [],
+            progress: {
+                step: "",
+                added: true,
+                repositoryOnly: true,
+                items: []
+            }
+        });
+        compare(dlg.title, "Example Apps added");
+        compare(find(dlg, "linkInstallResultHeadline").text, "Example Apps added. 4 apps available in Applications.");
+        compare(shownButtons(dlg), ["Open Applications", "Done"]);
+        button(dlg, "linkInstallOpenApplications").clicked();
+        compare(appsSpy.count, 1);
+        dlg.destroy();
+    }
+
+    function test_repository_that_could_not_be_added_installs_nothing() {
+        var dlg = openWith({
+            phase: "results",
+            repository: testCase.repo,
+            apps: [testCase.appA],
+            progress: {
+                step: "",
+                added: false,
+                repositoryError: "no route",
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "failed",
+                        reason: "repository"
+                    }
+                ]
+            }
+        });
+        compare(dlg.title, "Couldn't add Example Apps");
+        compare(find(dlg, "linkInstallResultHeadline").text, "Basecamp couldn't add the repository: No route. Nothing was installed.");
+        dlg.destroy();
+    }
+
+    function test_dismiss_before_the_click_sends_only_dismissed() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appB], false));
+        dlg.close();
+        tryVerify(function () {
+            return !dlg.visible;
+        }, 3000);
+        compare(dismissedSpy.count, 1);
+        compare(confirmedSpy.count, 0);
+        dlg.destroy();
     }
 
     function test_unreachable_offers_retry_and_no_install() {
-        var dlg = make()
-        dlg.linkState = { phase: "unreachable", message: "it timed out",
-                          repository: { url: testCase.repo.url } }
-        tryVerify(function () { return dlg.opened }, 3000)
-        verify(!confirmButton(dlg).visible)
-        var problem = deepFind(dlg.contentItem, "linkInstallProblem")
-        verify(problem.visible)
-        // The reason as a sentence: capitalised, with a stop.
-        verify(problem.text.indexOf("It timed out.") >= 0)
-        for (var i = 0; i < dlg.rightActions.length; ++i)
-            if (dlg.rightActions[i].objectName === "linkInstallRetry") {
-                verify(dlg.rightActions[i].visible)
-                dlg.rightActions[i].clicked()
+        var dlg = openWith({
+            phase: "unreachable",
+            message: "it timed out",
+            repository: {
+                url: testCase.repo.url,
+                host: testCase.repo.host
             }
-        compare(retrySpy.count, 1)
-        compare(confirmedSpy.count, 0)
-        dlg.destroy()
-    }
-
-    function test_unsigned_and_same_name_are_said() {
-        var dlg = make()
-        var r = Object.assign({}, testCase.repo, { sameNameAs: "Logos Official" })
-        dlg.linkState = readyState([testCase.threeApps[0]], true, r)
-        tryVerify(function () { return dlg.opened }, 3000)
-        compare(deepFind(dlg.contentItem, "linkInstallTrust").text, "Unsigned. Nobody vouches for these apps.")
-        verify(deepFind(dlg.contentItem, "linkInstallSameName").visible)
-        dlg.destroy()
+        });
+        compare(shownButtons(dlg), ["Cancel", "Try again"]);
+        var problem = find(dlg, "linkInstallProblem");
+        verify(problem.visible);
+        // The reason as a sentence: capitalised, with a stop.
+        verify(problem.text.indexOf("It timed out.") >= 0);
+        button(dlg, "linkInstallRetry").clicked();
+        compare(retrySpy.count, 1);
+        compare(confirmedSpy.count, 0);
+        dlg.destroy();
     }
 
     function test_more_than_twenty_cannot_be_confirmed() {
-        var dlg = make()
-        var apps = []
+        var apps = [];
         for (var i = 0; i < 21; ++i)
-            apps.push({ name: "app_" + i, displayName: "App " + i, status: "available", checked: true })
-        dlg.linkState = readyState(apps, false)
-        tryVerify(function () { return dlg.opened }, 3000)
-        compare(dlg.checkedNames.length, 21)
-        verify(!confirmButton(dlg).enabled)
-        verify(deepFind(dlg.contentItem, "linkInstallTooMany").visible)
-        dlg.destroy()
+            apps.push({
+                name: "app_" + i,
+                displayName: "App " + i,
+                status: "available",
+                checked: true,
+                trust: {
+                    status: "unsigned"
+                },
+                packages: []
+            });
+        var dlg = openWith(readyState(apps, false));
+        compare(dlg.checkedNames.length, 21);
+        verify(!button(dlg, "linkInstallConfirm").enabled);
+        verify(find(dlg, "linkInstallTooMany").visible);
+        dlg.destroy();
     }
 }

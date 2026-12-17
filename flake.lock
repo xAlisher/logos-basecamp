@@ -112,11 +112,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797438205,
-        "narHash": "sha256-cPFO0v4Wc7DrOrhmGhiy4887UTnq5DDkVTX52LekNGE=",
+        "lastModified": 1797489964,
+        "narHash": "sha256-ENh5IGwBVxX3CxiQvQtIcm2Rs0H0QCI0LkZVkolkxHM=",
         "ref": "deeplink-install",
-        "rev": "33d6096a7da91bae64aee680118d798e2369870f",
-        "revCount": 58,
+        "rev": "6dadd4158ccbc81c71fd7ee6a558b1ea1c9aaa3b",
+        "revCount": 59,
         "type": "git",
         "url": "file:///extra/tmp/deeplink-install/app-manager-ui"
       },

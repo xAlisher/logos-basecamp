@@ -176,8 +176,10 @@ Item {
         id: linkInstallDialog
         linkState: backend.linkInstall
         onConfirmed: function(names) { backend.confirmLinkInstall(names); }
-        onCancelled: backend.cancelLinkInstall()
+        onDismissed: backend.dismissLinkInstall()
         onRetryRequested: backend.retryLinkInstall()
+        onOpenRequested: function(name) { backend.openLinkInstallApp(name); }
+        onApplicationsRequested: backend.showApplicationsFromLink()
     }
 
     ConfirmationDialog {
@@ -301,10 +303,6 @@ Item {
 
         function onLoadFailureNoticeRequested(name, errorMessage) {
             loadFailedDialog.openWithLoadError(name, errorMessage);
-        }
-
-        function onLinkInstallNotice(title, message) {
-            loadFailedDialog.openWithLoadError("", message, title);
         }
 
         function onStartupNoticeRequested(title, name, message) {

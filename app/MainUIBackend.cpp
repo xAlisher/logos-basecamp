@@ -720,6 +720,9 @@ void MainUIBackend::wireLinkInstall()
     host.installedVersion = [this](const QString& name) {
         return m_packageCoordinator->installedVersionOf(name);
     };
+    host.judge = [this](const QVariantMap& plans, std::function<void(const QVariantMap&)> done) {
+        m_packageCoordinator->judgeLinkApps(plans, std::move(done));
+    };
     // One repository change, answered by its repositoryOperationCompleted.
     const auto change = [this](const QString& operation, const QString& url,
                                std::function<void()> ask,
@@ -774,9 +777,9 @@ void MainUIBackend::wireLinkInstall()
         m_packageCoordinator->approveFromLink(url, names);
     };
     host.handOff = [this](const QString& url, const QStringList& names,
-                          std::function<void(bool, const QString&)> done) {
+                          std::function<void(bool, const QString&, const QVariantList&)> done) {
         if (!m_intentsHost) {
-            done(false, tr("intents_module isn't running"));
+            done(false, tr("intents_module isn't running"), {});
             return;
         }
         // A list, not a QStringList: the payload rules take only the former.
@@ -785,17 +788,39 @@ void MainUIBackend::wireLinkInstall()
         const QVariantMap params{{QStringLiteral("name"), names.first()},
                                  {QStringLiteral("repositoryUrl"), url},
                                  {QStringLiteral("names"), list}};
+        // App Manager answers when the batch is over, with {results} (its
+        // metadata.json declares it); a refusal at once, without.
         m_intentsHost->shellRequest(QStringLiteral("apps.install"), params, /*asLink=*/false,
-            [done](const QVariantMap& result) {
-                const bool ok = result.value(QStringLiteral("ok")).toBool();
-                done(ok, ok ? QString() : result.value(QStringLiteral("error")).toString());
+            [done](const QVariantMap& envelope) {
+                const bool ok = envelope.value(QStringLiteral("ok")).toBool();
+                done(ok, ok ? QString() : envelope.value(QStringLiteral("error")).toString(),
+                     envelope.value(QStringLiteral("data")).toMap().value(QStringLiteral("results")).toList());
             });
     };
     host.showApps = [this]() { setCurrentActiveSectionIndex(ShellSection::AppManager); };
+    host.openApp = [this](const QString& name) { m_packageCoordinator->openApp(name, {}, true); };
 
     m_linkInstall = new LinkInstallFlow(std::move(host), this);
     reemit(m_linkInstall, &LinkInstallFlow::stateChanged, this, &MainUIBackend::linkInstallChanged);
-    reemit(m_linkInstall, &LinkInstallFlow::notice, this, &MainUIBackend::linkInstallNotice);
+    // What Basecamp sees of the installs, for the dialog's progress.
+    connect(m_packageCoordinator, &PackageCoordinator::packageDownloadProgress,
+            m_linkInstall, &LinkInstallFlow::packageProgress);
+    connect(m_packageCoordinator, &PackageCoordinator::installedPackagesRead,
+            m_linkInstall, [this]() { m_linkInstall->installedChanged(); });
+    // Installs that ended with the dialog hidden: a notification from App
+    // Manager, which ran them and opens on a tap.
+    connect(m_linkInstall, &LinkInstallFlow::notice, this,
+            [this](const QString& title, const QString& message, bool ok) {
+                if (!m_notifications) return;
+                QString error;
+                m_notifications->post(QStringLiteral("app_manager_ui"),
+                                      {{QStringLiteral("title"), title.left(NotificationCenter::kMaxTitle)},
+                                       {QStringLiteral("body"), message.left(NotificationCenter::kMaxBody)},
+                                       {QStringLiteral("level"), ok ? QStringLiteral("success") : QStringLiteral("warning")},
+                                       {QStringLiteral("important"), true}},
+                                      &error);
+                if (!error.isEmpty()) qWarning().noquote() << "Link install notice not posted:" << error;
+            });
     m_linkRequests->setAddAndInstallHandler([this](const QString& repository, const QStringList& apps) {
         return m_linkInstall->start(repository, apps);
     });
@@ -811,9 +836,19 @@ bool MainUIBackend::confirmLinkInstall(const QStringList& names)
     return m_linkInstall && m_linkInstall->confirm(names);
 }
 
-void MainUIBackend::cancelLinkInstall()
+void MainUIBackend::dismissLinkInstall()
 {
     if (m_linkInstall) m_linkInstall->cancel();
+}
+
+bool MainUIBackend::openLinkInstallApp(const QString& name)
+{
+    return m_linkInstall && m_linkInstall->openApp(name);
+}
+
+void MainUIBackend::showApplicationsFromLink()
+{
+    if (m_linkInstall) m_linkInstall->showApplications();
 }
 
 void MainUIBackend::retryLinkInstall()

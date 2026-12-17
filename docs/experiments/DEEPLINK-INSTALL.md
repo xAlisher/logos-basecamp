@@ -138,6 +138,8 @@ One link at a time: a second link while the dialog is up is refused with the exi
 
 ## 5. After the button
 
+(v1. In v2 the dialog stays up and shows progress and results, and a failure to add is said there: see "v2 as built".)
+
 1. The dialog closes; Basecamp shows Applications.
 2. Not added: `addRepository(url)`; turned off: `setRepositoryEnabled(url, true)`. Failure:
    a notice "Couldn't add the repository" with the downloader's reason; nothing installs.
@@ -181,6 +183,8 @@ installing now) and its download fraction from `InstallProgress`. It is publishe
 
 ## 7. Cancel and failure
 
+(v1. In v2 these show on the results screen, or in a notification if the dialog was hidden.)
+
 | When | What happens |
 |---|---|
 | Cancel or Escape in the dialog | nothing added, enabled or installed (tested) |
@@ -223,3 +227,86 @@ installing now) and its download fraction from `InstallProgress`. It is publishe
 - App Manager `tests/cpp`: a batch installs in order, one at a time; a failure goes on; the
   progress numbers; a second batch for the same repository is refused; `names` only from
   Basecamp.
+
+## v2 dialog structure (Alisher, 2026-12-17, after the first hand test): built in dlb5
+
+Why: the repository card mixes identity, consequence, raw URL and the trust verdict in one grey block; the dialog lacks the detail level of the one-by-one install and of "add repository only".
+
+1. **Two layers.** Always visible: what you get, who signed it, what blocks, what the click does. Behind a drill: the same content as the app's Details panel (full repository address + copy, description, homepage, required packages with Will install / Already have, platforms, sizes).
+2. **Source row:** repository name, NEW badge, host only, trust chip (same words as Applications); › drills in. A same-name warning is a banner under the row, never hidden.
+3. **App rows:** name, version, own trust chip only when it differs from the source's; blocked rows show the reason instead of a checkbox (Installed, No build for this system, Not in this repository); › drills in.
+4. **Summary line** above the buttons: "Adds 1 repository · installs N apps + M packages · size".
+5. **"Add repository only" stays visible** as a secondary button whenever the repository is new (decided: visible for now, not in a ⋯ menu).
+6. **Drill opens in place** inside the dialog (slide, ‹ back), checkbox state kept (decided).
+7. **Results screen (decided):** after the click the dialog stays and shows progress, then a results screen: what was added and what was installed. Every installed app row has an **Open** button; a failed row says why (one line) with Details; skipped rows say skipped. Primary button Done. App Manager's row progress stays as is.
+8. Titles: "Install Address Book?" / "Install 3 apps from <repo>?" / "Add <repo>?" (nothing ticked).
+
+### v2 as built (dlb5)
+
+**Trust is Basecamp's own check (G1, G2).** Once the index is read, the flow asks
+`PackageCoordinator::judgeLinkApps({app: plan})` for every installable app: the app plus what it
+would download from this repository, judged with the same `judgePlan` and keyring as the install
+dialog, against the link repository's own index entries (the repository may not be added yet). The
+answer is `trustSummary()` per app. Until it comes, every app's `trust` is `{pending: true}`, the
+source row says "Checking who signed it…", and neither Add and install nor Add repository only can
+be clicked. An app whose verdict is unknown or invalid, or that brings a package whose verdict is,
+or whose summary says blocked, becomes status `blocked` with `blockedBy`, unticked and not offered.
+
+**One verdict, said once.** The verdict most of the apps share is the repository's (`repository.trust`),
+shown on the source row; an app whose verdict differs carries `ownTrust: true` and shows its own.
+Words are Trust.js's (as Applications), except an untrusted signer with a name: "Signed by X, not
+verified" (G8).
+
+**State the dialog reads** (`LinkInstallFlow::state()`):
+- `repository`: url, host, name, displayName, description, homepage (https only), added, enabled,
+  sameNameAs, trust, appCount.
+- `apps[]`: name, displayName, version, size, downloadSize (app + what it installs), description,
+  homepage, releasedAt, platforms (manifest `main` keys; none = any system), status (available,
+  installed, no_build, not_found, not_app, blocked), checked, trust, ownTrust, blockedBy,
+  packages[] {name, version, size, state install | have | outside} (dependencies resolved
+  through the index, newest version; installed ones are "have"; ones the index lacks "outside").
+- `judging`.
+- `progress` (after the click): step (adding, listing, installing, ""), hidden, repositoryOnly,
+  added, enabled, repositoryError, items[] {name, displayName, version, state waiting | installing
+  | installed | failed | skipped, reason, error, fraction}.
+
+**After the click the dialog stays.** Phase `working` shows each chosen app (Waiting, Downloading ·
+N%, Installed) from package_downloader's `downloadProgress` (through
+`PackageCoordinator::packageDownloadProgress`, summed over the app and the packages it installs, 90 %
+of the bar) and from what is on disk after each install. Phase `results` says what was added and
+what became of each app: Installed with Open (opens it as a tab; the dialog stays), "Not installed:
+<first sentence>" with Details (the whole message), "Skipped: <why>" for what the link named but
+the dialog couldn't offer. Done closes it. Hide (or Escape) while working closes the dialog, shows
+Applications, and the installs go on; when they end, a notification from App Manager says how it
+went ("Installed 2 apps from X" / "Installed 1 of 2 apps from X"), tap opens Applications.
+Add repository only ends on "<repo> added. N apps available in Applications." with Open
+Applications.
+
+**apps.install answers at the end (G7).** With `names`, App Manager now answers Basecamp's request
+when the batch ends, with data `{results: [{name, outcome, error}]}` in the order tried; outcome is
+installed, failed, cancelled (its own dialog was cancelled), not_listed, unavailable (can't install
+here) or installed_already. A refusal (malformed, not Basecamp, a batch already running, nothing
+listed at the deadline) still answers at once, without results. App Manager's metadata.json
+declares `"result": [{"name": "results", "type": "array", "required": false}]`. The flow maps:
+installed → installed; cancelled → skipped; installed_already → skipped (installed); failed,
+not_listed, unavailable → failed with the reason; no word about an app → installed if it is on
+disk, else failed. If the request is refused, or the broker gives up (10 minutes after App Manager
+accepted it), each app is installed if on disk, else failed ("Applications didn't take it").
+
+**Footer by state:** loading Cancel · unreachable Cancel, Try again · invalid Close · ready, new
+repository, ticked: Cancel, Add repository only, Add and install (N) · nothing ticked: Cancel, Add
+repository · added: Cancel, Install (N) · added but turned off: Turn on and install (N) · everything
+installed: Open <App>, Done · working: Hide · results: Done (repository only: Open Applications, Done).
+
+**The drill** is a page pushed on a StackView inside the dialog (slides in, ‹ Back). Source: name,
+NEW, Basecamp's verdict, description, the full address with copy, homepage, whether it is in your
+repositories, how many apps, the same-name warning. App: name, package name, verdict, its tick
+(the same state as the list's), description, version · released · download size, Runs on, Will
+install / Already have / From another repository, homepage, the repository's address with copy.
+App Manager's Details panel runs in its own engine and can't be imported by the shell, so the
+drill mirrors its sections with the design system's components rather than sharing its file.
+
+**Removed (G6):** `linkInstallNotice` and its ConfirmationDialog path; `cancelLinkInstall` became
+`dismissLinkInstall` (Cancel, Hide or Done by phase); new `openLinkInstallApp(name)` (only an app the
+dialog shows as installed) and `showApplicationsFromLink()`.
+

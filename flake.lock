@@ -11285,16 +11285,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796999903,
-        "narHash": "sha256-vKlg8vbLuxvQT21fHaHUoxkLma82FcNY66GhJu6KU94=",
-        "owner": "logos-co",
+        "lastModified": 1797486734,
+        "narHash": "sha256-KdXzc/ZVo6+wRieJMgemLgN8i4mTmJOkuJ6snIcfKXE=",
+        "owner": "xAlisher",
         "repo": "logos-package-manager-ui",
-        "rev": "11ab4734d2ffd19540e3e6168033bfbfcb070665",
+        "rev": "baf6373735c8d0fa945d01804d89547eb91898f6",
         "type": "github"
       },
       "original": {
-        "owner": "logos-co",
+        "owner": "xAlisher",
         "repo": "logos-package-manager-ui",
+        "rev": "baf6373735c8d0fa945d01804d89547eb91898f6",
         "type": "github"
       }
     },

@@ -43,7 +43,7 @@
     logos-intents-module.url = "github:logos-co/logos-intents-module";
     logos-modules-state-module.url = "github:logos-co/logos-modules-state-module";
     logos-package.url = "github:logos-co/logos-package";
-    logos-package-manager-ui.url = "github:logos-co/logos-package-manager-ui";
+    logos-package-manager-ui.url = "github:xAlisher/logos-package-manager-ui/baf6373735c8d0fa945d01804d89547eb91898f6";
     # The UI otherwise brings its own package_manager and package_downloader,
     # so the closure carries two of each and the UI that drives installs sits
     # on the older one — the one with no VersionMismatch, and without the

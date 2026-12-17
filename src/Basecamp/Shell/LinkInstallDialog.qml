@@ -593,7 +593,10 @@ IntentDialog {
                             Layout.preferredWidth: Theme.size.iconMedium
                             Layout.preferredHeight: Theme.size.iconMedium
                             source: LogosIcons.arrowRight
-                            color: Theme.palette.textTertiary
+                            // Lit, as InstallTrustMark draws its mark: the
+                            // icon art is dark.
+                            brightness: 1.0
+                            color: Theme.palette.textSecondary
                         }
                     }
                 }
@@ -731,8 +734,18 @@ IntentDialog {
                             Layout.alignment: Qt.AlignVCenter
                             visible: row.hasDetails
                             flat: true
-                            iconSource: LogosIcons.arrowRight
-                            iconColor: Theme.palette.textSecondary
+                            // The button's tap target, its arrow lit (the icon
+                            // art is dark and the button only tints it).
+                            contentItem: Item {
+                                LogosIcon {
+                                    anchors.centerIn: parent
+                                    width: Theme.size.iconMedium
+                                    height: Theme.size.iconMedium
+                                    source: LogosIcons.arrowRight
+                                    brightness: 1.0
+                                    color: Theme.palette.textSecondary
+                                }
+                            }
                             Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
                             onClicked: d.openDrill(row.appName)
                         }
@@ -882,7 +895,16 @@ IntentDialog {
         LogosIconButton {
             objectName: "linkInstallBack"
             flat: true
-            iconSource: LogosIcons.back
+            contentItem: Item {
+                LogosIcon {
+                    anchors.centerIn: parent
+                    width: Theme.size.iconMedium
+                    height: Theme.size.iconMedium
+                    source: LogosIcons.back
+                    brightness: 1.0
+                    color: Theme.palette.textSecondary
+                }
+            }
             Accessible.name: qsTr("Back")
             onClicked: backRow.back()
         }

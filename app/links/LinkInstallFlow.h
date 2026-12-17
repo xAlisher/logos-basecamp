@@ -88,9 +88,16 @@ public:
 
     explicit LinkInstallFlow(Host host, QObject* parent = nullptr);
 
-    // A link's request. False, and nothing changes, while another is on screen
-    // or being carried out.
+    // A link's request. While nothing has started (loading, the confirm
+    // screen, a problem screen, the results), it replaces the open one as
+    // Cancel would. While an add or install runs it is never swapped in (G2):
+    // the open dialog says why it didn't open (state's `anotherLink`, still
+    // true on the results), and that counts as answered (true). False, and
+    // nothing changes, when it can't be shown anywhere (the dialog is hidden,
+    // or the address is refused): refusal() says why, for a notice.
     bool start(const QString& repositoryUrl, const QStringList& apps);
+    // Why the last start() returned false, in plain words.
+    QString refusal() const { return m_refusal; }
 
     // What the dialog shows (docs/experiments/DEEPLINK-INSTALL.md, "State"):
     //   phase       "idle", "loading", "ready", "unreachable" or "invalid"
@@ -164,6 +171,7 @@ private:
     Host m_host;
     QVariantMap m_state;
     QString m_url;
+    QString m_refusal;
     QStringList m_requested;
     // Bumped on every start/cancel: an answer for an older read is dropped.
     quint64 m_epoch = 0;

@@ -235,7 +235,10 @@ private slots:
     void alreadyAddedSkipsTheAdd();
     void disabledRepositoryIsTurnedOn();
     void sameNameIsFlagged();
-    void secondLinkRefusedWhileOneIsUp();
+    void secondLinkReplacesOneStillLoading();
+    void secondLinkReplacesOneBeingConfirmed();
+    void secondLinkReplacesTheResults();
+    void secondLinkWaitsWhileInstalling();
     void nonHttpsRefusedAtStart();
     // v2: Basecamp's verdict, the details behind the drill, the results.
     void trustIsBasecampsOwnCheck();
@@ -553,11 +556,11 @@ void TestLinkInstallFlow::alreadyAddedSkipsTheAdd()
     QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
     for (const QString& l : fake.changes()) QVERIFY2(!l.startsWith(QStringLiteral("add ")), qPrintable(l));
     QCOMPARE(progressOf(flow).value(QStringLiteral("added")).toBool(), false);
-    // Another link waits for the results to close.
-    QVERIFY(!flow.start(kRepo, {QStringLiteral("a_ui")}));
-    flow.cancel();
-    // Nothing to add and nothing checked: nothing to do, refused.
+    // Nothing runs on the results: another link replaces them.
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
     QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    // Nothing to add and nothing checked: nothing to do, refused.
     QVERIFY(!flow.confirm({}));
 }
 
@@ -585,14 +588,98 @@ void TestLinkInstallFlow::sameNameIsFlagged()
              QStringLiteral("Example Apps"));
 }
 
-void TestLinkInstallFlow::secondLinkRefusedWhileOneIsUp()
+namespace {
+const QString kOther = QStringLiteral("https://other.example/logos-repo.json");
+
+QString urlOf(const LinkInstallFlow& flow)
+{
+    return flow.state().value(QStringLiteral("repository")).toMap().value(QStringLiteral("url")).toString();
+}
+} // namespace
+
+// Nothing started yet (still reading the repository): a second link
+// replaces the first, as Cancel would, and the first's late answers are
+// dropped.
+void TestLinkInstallFlow::secondLinkReplacesOneStillLoading()
 {
     Fake fake;
     fake.serveStandardRepository();
+    fake.bodies.insert(kOther, fake.bodies.value(kRepo));
+    fake.deferReady = true;
     LinkInstallFlow flow(fake.host());
     QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
-    QVERIFY(!flow.start(QStringLiteral("https://evil.example/logos-repo.json"), {QStringLiteral("x_ui")}));
-    QCOMPARE(flow.state().value(QStringLiteral("repository")).toMap().value(QStringLiteral("url")).toString(), kRepo);
+    const auto firstReady = fake.pendingReady;
+    QCOMPARE(phaseOf(flow), QStringLiteral("loading"));
+    QVERIFY(flow.start(kOther, {QStringLiteral("b_ui")}));
+    QCOMPARE(urlOf(flow), kOther);
+    firstReady();                       // the first link's answer: ignored
+    QVERIFY(!fake.log.contains(QStringLiteral("fetch ") + kRepo));
+    fake.pendingReady();
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QCOMPARE(urlOf(flow), kOther);
+    QVERIFY(fake.changes().isEmpty());  // nothing added or installed
+}
+
+// The confirm screen: the second link replaces it; nothing was added.
+void TestLinkInstallFlow::secondLinkReplacesOneBeingConfirmed()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.bodies.insert(kOther, fake.bodies.value(kRepo));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QVERIFY(flow.start(kOther, {QStringLiteral("b_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QCOMPARE(urlOf(flow), kOther);
+    QCOMPARE(rowOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("checked")).toBool(), true);
+    QVERIFY(fake.changes().isEmpty());
+}
+
+// The results screen: nothing runs any more, so it counts as nothing
+// started and the second link replaces it.
+void TestLinkInstallFlow::secondLinkReplacesTheResults()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.bodies.insert(kOther, fake.bodies.value(kRepo));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    const QStringList before = fake.changes();
+    QVERIFY(flow.start(kOther, {QStringLiteral("b_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("ready"));
+    QCOMPARE(urlOf(flow), kOther);
+    QCOMPARE(fake.changes(), before);
+}
+
+// An add or install running: never swapped (G2). The open dialog says why
+// the new link didn't open; nothing is asked for it.
+void TestLinkInstallFlow::secondLinkWaitsWhileInstalling()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.bodies.insert(kOther, fake.bodies.value(kRepo));
+    fake.deferHandOff = true;
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {QStringLiteral("a_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("a_ui")}));
+    QCOMPARE(phaseOf(flow), QStringLiteral("working"));
+    const QStringList before = fake.changes();
+    QVERIFY(flow.start(kOther, {QStringLiteral("b_ui")}));   // answered in the dialog
+    QCOMPARE(phaseOf(flow), QStringLiteral("working"));
+    QCOMPARE(urlOf(flow), kRepo);
+    QCOMPARE(flow.state().value(QStringLiteral("anotherLink")).toBool(), true);
+    QVERIFY(!fake.log.contains(QStringLiteral("fetch ") + kOther));
+    QCOMPARE(fake.changes(), before);
+    // The results still say it; a link after them replaces them.
+    fake.pendingHandOff();
+    QCOMPARE(phaseOf(flow), QStringLiteral("results"));
+    QCOMPARE(flow.state().value(QStringLiteral("anotherLink")).toBool(), true);
+    QVERIFY(flow.start(kOther, {QStringLiteral("b_ui")}));
+    QCOMPARE(urlOf(flow), kOther);
+    QCOMPARE(flow.state().value(QStringLiteral("anotherLink")).toBool(), false);
 }
 
 void TestLinkInstallFlow::nonHttpsRefusedAtStart()
@@ -840,8 +927,10 @@ void TestLinkInstallFlow::hiddenInstallsEndInANotice()
     flow.hide();
     QCOMPARE(progressOf(flow).value(QStringLiteral("hidden")).toBool(), true);
     QVERIFY(fake.changes().contains(QStringLiteral("showApps")));
-    // Still carrying it out: another link waits.
+    // Still carrying it out, with no dialog to say so in: another link
+    // waits, and the refusal is for a notice.
     QVERIFY(!flow.start(kRepo, {QStringLiteral("c_ui")}));
+    QVERIFY(flow.refusal().contains(QStringLiteral("still installing")));
     fake.pendingHandOff();
     QCOMPARE(notices.count(), 1);
     QCOMPARE(notices.first().at(2).toBool(), false);   // not everything installed

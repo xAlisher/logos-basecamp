@@ -176,16 +176,31 @@ QString LinkInstallFlow::normalizedRepositoryUrl(const QString& raw)
 
 bool LinkInstallFlow::start(const QString& repositoryUrl, const QStringList& apps)
 {
-    if (m_state.value(QStringLiteral("phase")).toString() != kIdle) {
-        qWarning() << "LinkInstallFlow: a link is already being handled; refusing another";
-        return false;
-    }
+    m_refusal.clear();
     // The parser checked it; checked again where it is acted on.
     const QString problem = LinkUrl::repositoryUrlProblem(repositoryUrl);
     if (!problem.isEmpty() || apps.size() > LinkUrl::kMaxLinkApps) {
         qWarning().noquote() << "LinkInstallFlow: refusing" << repositoryUrl << problem;
+        m_refusal = tr("Basecamp can't use the repository address in that link.");
         return false;
     }
+    const QString phase = m_state.value(QStringLiteral("phase")).toString();
+    if (phase == kWorking) {
+        // An add or install is running: never swapped (G2).
+        qWarning().noquote() << "LinkInstallFlow: installing from" << m_url << "; not opening" << repositoryUrl;
+        if (progress().value(QStringLiteral("hidden")).toBool()) {
+            m_refusal = tr("Apps from another link are still installing. Open this link again when they're done.");
+            return false;
+        }
+        m_state.insert(key("anotherLink"), true);
+        emit stateChanged();
+        return true;
+    }
+    // Nothing started: the new link replaces this one, as Cancel would (the
+    // epoch drops the old one's late answers). No idle in between, so the
+    // dialog stays up and shows the new link.
+    if (phase != kIdle)
+        qInfo().noquote() << "LinkInstallFlow: replaced" << m_url << "(" << phase << ") with" << repositoryUrl;
     ++m_epoch;
     m_url = normalizedRepositoryUrl(repositoryUrl);
     m_requested = apps;

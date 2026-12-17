@@ -302,6 +302,21 @@ IntentDialog {
             return Trust.description(verdict);
         }
 
+        // A row's grey and red words on the design system's hover (palette.hover,
+        // #5C5C5C) fall to about 2:1. While a row is hovered or focused (and
+        // not ticked or pressed, which have their own colours) its words are
+        // Theme.palette.text (6.7:1); otherwise their own colour.
+        // Section titles: "App" or "Apps" by how many the part lists.
+        function appsTitle(n) {
+            return n === 1 ? qsTr("App") : qsTr("Apps");
+        }
+        // On the results, only where both parts show.
+        readonly property bool resultsTitled: root.phase === "results" && d.headline !== "" && d.items.length > 0
+
+        function onRow(delegate, own) {
+            return !delegate.pressed && !delegate.highlighted && (delegate.hovered || delegate.visualFocus) ? Theme.palette.text : own;
+        }
+
         // Every status that keeps an app from being installed from this
         // link (not in the repository, not an app, no build for this system,
         // blocked) reads as a problem; Installed does not.
@@ -485,6 +500,16 @@ IntentDialog {
         ColumnLayout {
             spacing: Theme.spacing.medium
 
+            // A second link arrived while this one installs: it wasn't
+            // opened (G2), and the person is told why, here where they look.
+            LogosNotice {
+                objectName: "linkInstallAnotherLink"
+                Layout.fillWidth: true
+                visible: !!root.linkState.anotherLink && (root.phase === "working" || root.phase === "results")
+                severity: LogosNotice.Warning
+                message: root.phase === "results" ? qsTr("Another link was opened while this was installing. Open it again now.") : qsTr("Another link was opened. Finish or cancel this install first, then open it again.")
+            }
+
             // Where it came from (G1): all there is to say about a link's author.
             LogosText {
                 objectName: "linkInstallProvenance"
@@ -528,106 +553,117 @@ IntentDialog {
             }
 
             // ── The source ─────────────────────────────────────────────────
-            Item {
+            ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.phase === "ready"
-                implicitHeight: source.implicitHeight
+                spacing: Theme.spacing.tiny
 
-                LogosFrame {
-                    anchors.fill: parent
-                    padding: 0
+                SectionTitle {
+                    objectName: "linkInstallRepositoryTitle"
+                    text: qsTr("Repository")
                 }
 
-                LogosItemDelegate {
-                    id: source
+                Item {
+                    Layout.fillWidth: true
+                    visible: root.phase === "ready"
+                    implicitHeight: source.implicitHeight
 
-                    objectName: "linkInstallSource"
-                    anchors.fill: parent
-                    // Its own paddings, so the space under the last line is the
-                    // space above the title.
-                    implicitHeight: Math.max(d.rowHeight, sourceRow.implicitHeight + source.topPadding + source.bottomPadding)
-                    radius: Theme.spacing.radiusSmall
-                    Accessible.name: qsTr("%1, details").arg(d.repoName)
-                    onClicked: d.openDrill("source")
+                    LogosFrame {
+                        anchors.fill: parent
+                        padding: 0
+                    }
 
-                    contentItem: RowLayout {
-                        id: sourceRow
+                    LogosItemDelegate {
+                        id: source
 
-                        spacing: Theme.spacing.small
+                        objectName: "linkInstallSource"
+                        anchors.fill: parent
+                        // Its own paddings, so the space under the last line is the
+                        // space above the title.
+                        implicitHeight: Math.max(d.rowHeight, sourceRow.implicitHeight + source.topPadding + source.bottomPadding)
+                        radius: Theme.spacing.radiusSmall
+                        Accessible.name: qsTr("%1, details").arg(d.repoName)
+                        onClicked: d.openDrill("source")
 
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: Theme.spacing.tiny
+                        contentItem: RowLayout {
+                            id: sourceRow
 
-                            RowLayout {
+                            spacing: Theme.spacing.small
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.spacing.small
-
-                                LogosText {
-                                    objectName: "linkInstallSourceName"
-                                    Layout.fillWidth: implicitWidth > width
-                                    Layout.maximumWidth: implicitWidth
-                                    text: d.repoName
-                                    font.pixelSize: Theme.typography.primaryText
-                                    font.weight: Theme.typography.weightBold
-                                    color: Theme.palette.text
-                                    elide: Text.ElideRight
-                                }
-                                LogosBadge {
-                                    objectName: "linkInstallSourceNew"
-                                    visible: !d.added
-                                    text: qsTr("New")
-                                }
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-                            }
-
-                            // The host only; the full address is behind the drill.
-                            LogosText {
-                                objectName: "linkInstallSourceHost"
-                                Layout.fillWidth: true
-                                text: d.repository.host || ""
-                                font.pixelSize: Theme.typography.secondaryText
-                                color: Theme.palette.textSecondary
-                                elide: Text.ElideMiddle
-                            }
-
-                            // Basecamp's verdict, when every app shares it; none
-                            // when there is nothing it judged.
-                            RowLayout {
-                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
                                 spacing: Theme.spacing.tiny
-                                visible: sourceTrust.text !== ""
 
-                                InstallTrustMark {
-                                    Layout.alignment: Qt.AlignTop
-                                    verdict: d.judging ? undefined : d.repository.trust
-                                    showsTooltip: false
-                                }
-                                LogosText {
-                                    id: sourceTrust
-
-                                    objectName: "linkInstallSourceTrust"
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    text: d.judging ? d.trustWords(null) : d.repository.trust && d.repository.trust.status ? d.trustWords(d.repository.trust) : ""
+                                    spacing: Theme.spacing.small
+
+                                    LogosText {
+                                        objectName: "linkInstallSourceName"
+                                        Layout.fillWidth: implicitWidth > width
+                                        Layout.maximumWidth: implicitWidth
+                                        text: d.repoName
+                                        font.pixelSize: Theme.typography.primaryText
+                                        font.weight: Theme.typography.weightBold
+                                        color: Theme.palette.text
+                                        elide: Text.ElideRight
+                                    }
+                                    LogosBadge {
+                                        objectName: "linkInstallSourceNew"
+                                        visible: !d.added
+                                        text: qsTr("New")
+                                    }
+                                    Item {
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                // The host only; the full address is behind the drill.
+                                LogosText {
+                                    objectName: "linkInstallSourceHost"
+                                    Layout.fillWidth: true
+                                    text: d.repository.host || ""
                                     font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSecondary
-                                    wrapMode: Text.Wrap
+                                    color: d.onRow(source, Theme.palette.textSecondary)
+                                    elide: Text.ElideMiddle
+                                }
+
+                                // Basecamp's verdict, when every app shares it; none
+                                // when there is nothing it judged.
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Theme.spacing.tiny
+                                    visible: sourceTrust.text !== ""
+
+                                    InstallTrustMark {
+                                        Layout.alignment: Qt.AlignTop
+                                        verdict: d.judging ? undefined : d.repository.trust
+                                        showsTooltip: false
+                                    }
+                                    LogosText {
+                                        id: sourceTrust
+
+                                        objectName: "linkInstallSourceTrust"
+                                        Layout.fillWidth: true
+                                        text: d.judging ? d.trustWords(null) : d.repository.trust && d.repository.trust.status ? d.trustWords(d.repository.trust) : ""
+                                        font.pixelSize: Theme.typography.secondaryText
+                                        color: d.onRow(source, Theme.palette.textSecondary)
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
-                        }
 
-                        LogosIcon {
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.preferredWidth: Theme.size.iconMedium
-                            Layout.preferredHeight: Theme.size.iconMedium
-                            source: LogosIcons.arrowRight
-                            // Lit, as InstallTrustMark draws its mark: the
-                            // icon art is dark.
-                            brightness: 1.0
-                            color: Theme.palette.textSecondary
+                            LogosIcon {
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.preferredWidth: Theme.size.iconMedium
+                                Layout.preferredHeight: Theme.size.iconMedium
+                                source: LogosIcons.arrowRight
+                                // Lit, as InstallTrustMark draws its mark: the
+                                // icon art is dark.
+                                brightness: 1.0
+                                color: d.onRow(source, Theme.palette.textSecondary)
+                            }
                         }
                     }
                 }
@@ -643,177 +679,199 @@ IntentDialog {
             }
 
             // ── The apps ───────────────────────────────────────────────────
-            LogosListView {
-                objectName: "linkInstallApps"
+            ColumnLayout {
                 Layout.fillWidth: true
-                // Four and a half of its rows: a cut row says the list goes on.
-                Layout.preferredHeight: count > 0 ? Math.min(contentHeight, 4.5 * contentHeight / count) : 0
-                visible: root.phase === "ready"
-                model: d.apps
-                interactive: contentHeight > height
-                clip: true
-                spacing: Theme.spacing.small
+                visible: root.phase === "ready" && d.apps.length > 0
+                spacing: Theme.spacing.tiny
 
-                // One card per app, as in IntentChooserDialog: the frame and
-                // the row share their corners, and the tick's tint stays
-                // inside them.
-                delegate: Item {
-                    id: card
+                SectionTitle {
+                    objectName: "linkInstallAppsTitle"
+                    text: d.appsTitle(d.apps.length)
+                }
 
-                    required property var modelData
-                    required property int index
+                LogosListView {
+                    objectName: "linkInstallApps"
+                    Layout.fillWidth: true
+                    // Four and a half of its rows: a cut row says the list goes on.
+                    Layout.preferredHeight: count > 0 ? Math.min(contentHeight, 4.5 * contentHeight / count) : 0
+                    visible: root.phase === "ready"
+                    model: d.apps
+                    interactive: contentHeight > height
+                    clip: true
+                    spacing: Theme.spacing.small
 
-                    width: ListView.view.width
-                    implicitHeight: row.implicitHeight
+                    // One card per app, as in IntentChooserDialog: the frame and
+                    // the row share their corners, and the tick's tint stays
+                    // inside them.
+                    delegate: Item {
+                        id: card
 
-                    LogosFrame {
-                        anchors.fill: parent
-                        padding: 0
-                    }
+                        required property var modelData
+                        required property int index
 
-                    LogosItemDelegate {
-                        id: row
+                        width: ListView.view.width
+                        implicitHeight: row.implicitHeight
 
-                        readonly property var modelData: card.modelData
-                        readonly property string appName: row.modelData.name
-                        readonly property bool canCheck: row.modelData.status === "available"
-                        readonly property bool hasDetails: row.modelData.status !== "not_found" && row.modelData.status !== "not_app"
-                        readonly property var verdict: row.modelData.trust
-                        // Its own words only when they differ from the source's,
-                        // or when they are why it is blocked.
-                        readonly property bool showsTrust: !!row.verdict && !row.verdict.pending && (row.modelData.ownTrust === true || row.modelData.status === "blocked")
-
-                        objectName: "linkInstallApp_" + row.appName
-                        anchors.fill: parent
-                        implicitHeight: Math.max(d.rowHeight, rowContent.implicitHeight + row.topPadding + row.bottomPadding)
-                        radius: Theme.spacing.radiusSmall
-                        highlighted: row.canCheck && d.checks[row.appName] === true
-                        Accessible.name: row.modelData.displayName || row.appName
-                        onClicked: {
-                            if (row.canCheck)
-                                d.toggle(row.appName);
-                            else if (row.hasDetails)
-                                d.openDrill(row.appName);
+                        LogosFrame {
+                            anchors.fill: parent
+                            padding: 0
                         }
 
-                        contentItem: RowLayout {
-                            id: rowContent
+                        LogosItemDelegate {
+                            id: row
 
-                            spacing: Theme.spacing.small
+                            readonly property var modelData: card.modelData
+                            readonly property string appName: row.modelData.name
+                            readonly property bool canCheck: row.modelData.status === "available"
+                            readonly property bool hasDetails: row.modelData.status !== "not_found" && row.modelData.status !== "not_app"
+                            readonly property var verdict: row.modelData.trust
+                            // Its own words only when they differ from the source's,
+                            // or when they are why it is blocked.
+                            readonly property bool showsTrust: !!row.verdict && !row.verdict.pending && (row.modelData.ownTrust === true || row.modelData.status === "blocked")
 
-                            // The tick, or, where there is none, the app's icon
-                            // in its place, so the names line up.
-                            Item {
-                                id: slot
-
-                                Layout.alignment: Qt.AlignVCenter
-                                Layout.preferredWidth: Math.max(check.implicitWidth, Theme.touch ? Theme.size.touchTarget : 0)
-                                Layout.preferredHeight: Math.max(check.implicitHeight, Theme.touch ? Theme.size.touchTarget : 0)
-
-                                LogosCheckbox {
-                                    id: check
-
-                                    objectName: "linkInstallAppCheck_" + row.appName
-                                    anchors.fill: parent
-                                    visible: row.canCheck
-                                    Accessible.name: row.modelData.displayName || row.appName
-                                    checked: d.checks[row.appName] === true
-                                    onClicked: {
-                                        d.toggle(row.appName);
-                                        check.checked = Qt.binding(() => d.checks[row.appName] === true);
-                                    }
-                                }
-
-                                // Decoration only (G1): the installed copy's icon
-                                // (the shell sets none from the repository), or
-                                // the monogram. The name, version and trust line
-                                // say which app it is.
-                                LogosTile {
-                                    objectName: "linkInstallAppIcon_" + row.appName
-                                    anchors.centerIn: parent
-                                    visible: !row.canCheck
-                                    label: row.modelData.displayName || row.appName
-                                    source: row.modelData.iconSource || ""
-                                    tileSize: Math.min(slot.width, slot.height)
-                                    interactive: false
-                                    Accessible.ignored: true
-                                }
+                            objectName: "linkInstallApp_" + row.appName
+                            anchors.fill: parent
+                            implicitHeight: Math.max(d.rowHeight, rowContent.implicitHeight + row.topPadding + row.bottomPadding)
+                            radius: Theme.spacing.radiusSmall
+                            highlighted: row.canCheck && d.checks[row.appName] === true
+                            Accessible.name: row.modelData.displayName || row.appName
+                            onClicked: {
+                                if (row.canCheck)
+                                    d.toggle(row.appName);
+                                else if (row.hasDetails)
+                                    d.openDrill(row.appName);
                             }
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 0
+                            contentItem: RowLayout {
+                                id: rowContent
 
-                                LogosText {
-                                    Layout.fillWidth: true
-                                    text: row.modelData.displayName || row.appName
-                                    font.pixelSize: Theme.typography.primaryText
-                                    color: row.canCheck ? Theme.palette.text : Theme.palette.textSecondary
-                                    elide: Text.ElideRight
-                                }
-                                // The package name always: a display name is
-                                // whatever its author typed.
-                                LogosText {
-                                    objectName: "linkInstallAppSubtitle_" + row.appName
-                                    Layout.fillWidth: true
-                                    text: [row.modelData.version || "", row.appName].filter(s => s !== "").join(" · ")
-                                    font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSubtle
-                                    elide: Text.ElideRight
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Theme.spacing.tiny
-                                    visible: row.showsTrust
+                                spacing: Theme.spacing.small
 
-                                    InstallTrustMark {
-                                        Layout.alignment: Qt.AlignTop
-                                        verdict: row.verdict
-                                        showsTooltip: false
+                                // The tick, or, where there is none, the app's icon
+                                // in its place, so the names line up.
+                                Item {
+                                    id: slot
+
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.preferredWidth: Math.max(check.implicitWidth, Theme.touch ? Theme.size.touchTarget : 0)
+                                    Layout.preferredHeight: Math.max(check.implicitHeight, Theme.touch ? Theme.size.touchTarget : 0)
+
+                                    LogosCheckbox {
+                                        id: check
+
+                                        objectName: "linkInstallAppCheck_" + row.appName
+                                        anchors.fill: parent
+                                        visible: row.canCheck
+                                        Accessible.name: row.modelData.displayName || row.appName
+                                        checked: d.checks[row.appName] === true
+                                        onClicked: {
+                                            d.toggle(row.appName);
+                                            check.checked = Qt.binding(() => d.checks[row.appName] === true);
+                                        }
                                     }
-                                    LogosText {
-                                        objectName: "linkInstallAppTrust_" + row.appName
-                                        Layout.fillWidth: true
-                                        text: d.trustWords(row.verdict)
-                                        font.pixelSize: Theme.typography.secondaryText
-                                        color: Theme.palette.textSecondary
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
 
-                            LogosText {
-                                objectName: "linkInstallAppStatus_" + row.appName
-                                Layout.alignment: Qt.AlignVCenter
-                                Layout.maximumWidth: rowContent.width / 3
-                                visible: !row.canCheck
-                                text: d.statusText(row.modelData.status)
-                                font.pixelSize: Theme.typography.secondaryText
-                                color: d.statusIsProblem(row.modelData.status) ? Theme.palette.error : Theme.palette.textSubtle
-                                horizontalAlignment: Text.AlignRight
-                                wrapMode: Text.Wrap
-                            }
-
-                            LogosIconButton {
-                                objectName: "linkInstallAppDrill_" + row.appName
-                                Layout.alignment: Qt.AlignVCenter
-                                visible: row.hasDetails
-                                flat: true
-                                // The button's tap target, its arrow lit (the icon
-                                // art is dark and the button only tints it).
-                                contentItem: Item {
-                                    LogosIcon {
+                                    // Decoration only (G1): the installed copy's icon
+                                    // (the shell sets none from the repository), or
+                                    // the monogram. The name, version and trust line
+                                    // say which app it is.
+                                    LogosTile {
+                                        objectName: "linkInstallAppIcon_" + row.appName
                                         anchors.centerIn: parent
-                                        width: Theme.size.iconMedium
-                                        height: Theme.size.iconMedium
-                                        source: LogosIcons.arrowRight
-                                        brightness: 1.0
-                                        color: Theme.palette.textSecondary
+                                        visible: !row.canCheck
+                                        label: row.modelData.displayName || row.appName
+                                        source: row.modelData.iconSource || ""
+                                        tileSize: Math.min(slot.width, slot.height)
+                                        interactive: false
+                                        Accessible.ignored: true
                                     }
                                 }
-                                Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
-                                onClicked: d.openDrill(row.appName)
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 0
+
+                                    LogosText {
+                                        Layout.fillWidth: true
+                                        text: row.modelData.displayName || row.appName
+                                        font.pixelSize: Theme.typography.primaryText
+                                        color: row.canCheck ? Theme.palette.text : d.onRow(row, Theme.palette.textSecondary)
+                                        elide: Text.ElideRight
+                                    }
+                                    // The package name always: a display name is
+                                    // whatever its author typed.
+                                    LogosText {
+                                        objectName: "linkInstallAppSubtitle_" + row.appName
+                                        Layout.fillWidth: true
+                                        text: [row.modelData.version || "", row.appName].filter(s => s !== "").join(" · ")
+                                        font.pixelSize: Theme.typography.secondaryText
+                                        color: d.onRow(row, Theme.palette.textSubtle)
+                                        elide: Text.ElideRight
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.spacing.tiny
+                                        visible: row.showsTrust
+
+                                        InstallTrustMark {
+                                            Layout.alignment: Qt.AlignTop
+                                            verdict: row.verdict
+                                            showsTooltip: false
+                                        }
+                                        LogosText {
+                                            objectName: "linkInstallAppTrust_" + row.appName
+                                            Layout.fillWidth: true
+                                            text: d.trustWords(row.verdict)
+                                            font.pixelSize: Theme.typography.secondaryText
+                                            color: d.onRow(row, Theme.palette.textSecondary)
+                                            wrapMode: Text.Wrap
+                                        }
+                                    }
+                                }
+
+                                LogosText {
+                                    objectName: "linkInstallAppStatus_" + row.appName
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.maximumWidth: rowContent.width / 3
+                                    visible: !row.canCheck
+                                    text: d.statusText(row.modelData.status)
+                                    font.pixelSize: Theme.typography.secondaryText
+                                    color: d.onRow(row, d.statusIsProblem(row.modelData.status) ? Theme.palette.error : Theme.palette.textSubtle)
+                                    horizontalAlignment: Text.AlignRight
+                                    wrapMode: Text.Wrap
+                                }
+
+                                // The arrow's slot stays on rows without details, so
+                                // every status ends at the same x.
+                                Item {
+                                    objectName: "linkInstallAppDrillSlot_" + row.appName
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.preferredWidth: drill.implicitWidth
+                                    Layout.preferredHeight: drill.implicitHeight
+
+                                    LogosIconButton {
+                                        id: drill
+
+                                        objectName: "linkInstallAppDrill_" + row.appName
+                                        anchors.fill: parent
+                                        visible: row.hasDetails
+                                        flat: true
+                                        // The button's tap target, its arrow lit (the icon
+                                        // art is dark and the button only tints it).
+                                        contentItem: Item {
+                                            LogosIcon {
+                                                anchors.centerIn: parent
+                                                width: Theme.size.iconMedium
+                                                height: Theme.size.iconMedium
+                                                source: LogosIcons.arrowRight
+                                                brightness: 1.0
+                                                color: d.onRow(row, Theme.palette.textSecondary)
+                                            }
+                                        }
+                                        Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
+                                        onClicked: d.openDrill(row.appName)
+                                    }
+                                }
                             }
                         }
                     }
@@ -841,93 +899,116 @@ IntentDialog {
             }
 
             // ── Progress, then what happened ───────────────────────────────
-            LogosText {
-                objectName: "linkInstallResultHeadline"
+            ColumnLayout {
                 Layout.fillWidth: true
-                visible: (root.phase === "results" && text !== "") || (root.phase === "working" && d.progress.step === "adding")
-                text: root.phase === "working" ? qsTr("Adding the repository…") : d.headline
-                font.pixelSize: Theme.typography.primaryText
-                color: Theme.palette.text
-                wrapMode: Text.Wrap
+                visible: (root.phase === "results" && d.headline !== "") || (root.phase === "working" && d.progress.step === "adding")
+                spacing: Theme.spacing.tiny
+
+                SectionTitle {
+                    objectName: "linkInstallResultRepositoryTitle"
+                    visible: d.resultsTitled
+                    text: qsTr("Repository")
+                }
+
+                LogosText {
+                    objectName: "linkInstallResultHeadline"
+                    Layout.fillWidth: true
+                    text: root.phase === "working" ? qsTr("Adding the repository…") : d.headline
+                    font.pixelSize: Theme.typography.primaryText
+                    color: Theme.palette.text
+                    wrapMode: Text.Wrap
+                }
             }
 
-            Repeater {
-                model: root.phase === "working" || root.phase === "results" ? d.items : []
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: (root.phase === "working" || root.phase === "results") && d.items.length > 0
+                spacing: Theme.spacing.tiny
 
-                delegate: ColumnLayout {
-                    id: item
+                SectionTitle {
+                    objectName: "linkInstallResultAppsTitle"
+                    visible: d.resultsTitled
+                    text: d.appsTitle(d.items.length)
+                }
 
-                    required property var modelData
-                    readonly property string itemName: item.modelData.name
-                    readonly property bool failed: item.modelData.state === "failed"
-                    property bool expanded: false
+                Repeater {
+                    model: root.phase === "working" || root.phase === "results" ? d.items : []
 
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.tiny
+                    delegate: ColumnLayout {
+                        id: item
 
-                    RowLayout {
+                        required property var modelData
+                        readonly property string itemName: item.modelData.name
+                        readonly property bool failed: item.modelData.state === "failed"
+                        property bool expanded: false
+
                         Layout.fillWidth: true
-                        Layout.minimumHeight: Theme.touch ? Theme.size.touchTarget : 0
-                        spacing: Theme.spacing.small
+                        spacing: Theme.spacing.tiny
 
-                        ColumnLayout {
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 0
+                            Layout.minimumHeight: Theme.touch ? Theme.size.touchTarget : 0
+                            spacing: Theme.spacing.small
 
-                            LogosText {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                text: item.modelData.displayName || item.itemName
-                                font.pixelSize: Theme.typography.primaryText
-                                color: Theme.palette.text
-                                elide: Text.ElideRight
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: 0
+
+                                LogosText {
+                                    Layout.fillWidth: true
+                                    text: item.modelData.displayName || item.itemName
+                                    font.pixelSize: Theme.typography.primaryText
+                                    color: Theme.palette.text
+                                    elide: Text.ElideRight
+                                }
+                                // One short line; a failure's whole message is behind Details.
+                                LogosText {
+                                    id: stateLine
+
+                                    objectName: "linkInstallItemState_" + item.itemName
+                                    Layout.fillWidth: true
+                                    text: d.itemText(item.modelData)
+                                    font.pixelSize: Theme.typography.secondaryText
+                                    color: item.failed ? Theme.palette.error : Theme.palette.textSecondary
+                                    elide: Text.ElideRight
+                                }
                             }
-                            // One short line; a failure's whole message is behind Details.
-                            LogosText {
-                                id: stateLine
 
-                                objectName: "linkInstallItemState_" + item.itemName
-                                Layout.fillWidth: true
-                                text: d.itemText(item.modelData)
-                                font.pixelSize: Theme.typography.secondaryText
-                                color: item.failed ? Theme.palette.error : Theme.palette.textSecondary
-                                elide: Text.ElideRight
+                            LogosButton {
+                                objectName: "linkInstallItemDetails_" + item.itemName
+                                Layout.alignment: Qt.AlignVCenter
+                                compact: true
+                                // A failure always has more to read than its line.
+                                visible: item.failed && d.failedDetails(item.modelData) !== ""
+                                text: item.expanded ? qsTr("Hide details") : qsTr("Details")
+                                onClicked: item.expanded = !item.expanded
+                            }
+                            LogosButton {
+                                objectName: "linkInstallItemOpen_" + item.itemName
+                                Layout.alignment: Qt.AlignVCenter
+                                compact: true
+                                visible: item.modelData.state === "installed"
+                                text: qsTr("Open")
+                                onClicked: root.openRequested(item.itemName)
                             }
                         }
 
-                        LogosButton {
-                            objectName: "linkInstallItemDetails_" + item.itemName
-                            Layout.alignment: Qt.AlignVCenter
-                            compact: true
-                            // A failure always has more to read than its line.
-                            visible: item.failed && d.failedDetails(item.modelData) !== ""
-                            text: item.expanded ? qsTr("Hide details") : qsTr("Details")
-                            onClicked: item.expanded = !item.expanded
+                        LogosProgressBar {
+                            Layout.fillWidth: true
+                            visible: item.modelData.state === "installing"
+                            value: item.modelData.fraction || 0
                         }
-                        LogosButton {
-                            objectName: "linkInstallItemOpen_" + item.itemName
-                            Layout.alignment: Qt.AlignVCenter
-                            compact: true
-                            visible: item.modelData.state === "installed"
-                            text: qsTr("Open")
-                            onClicked: root.openRequested(item.itemName)
+
+                        LogosSelectableText {
+                            objectName: "linkInstallItemError_" + item.itemName
+                            Layout.fillWidth: true
+                            visible: item.expanded
+                            text: item.failed ? d.failedDetails(item.modelData) : ""
+                            font.pixelSize: Theme.typography.secondaryText
+                            color: Theme.palette.textSecondary
+                            wrapMode: TextEdit.Wrap
                         }
-                    }
-
-                    LogosProgressBar {
-                        Layout.fillWidth: true
-                        visible: item.modelData.state === "installing"
-                        value: item.modelData.fraction || 0
-                    }
-
-                    LogosSelectableText {
-                        objectName: "linkInstallItemError_" + item.itemName
-                        Layout.fillWidth: true
-                        visible: item.expanded
-                        text: item.failed ? d.failedDetails(item.modelData) : ""
-                        font.pixelSize: Theme.typography.secondaryText
-                        color: Theme.palette.textSecondary
-                        wrapMode: TextEdit.Wrap
                     }
                 }
             }
@@ -1336,6 +1417,15 @@ IntentDialog {
         text: [modelData.name, modelData.version || "", modelData.size > 0 ? Downloads.bytes(modelData.size) : ""].filter(s => s !== "").join(" · ")
         font.pixelSize: Theme.typography.secondaryText
         color: Theme.palette.text
+        elide: Text.ElideRight
+    }
+
+    // The shell's small section title (New tab's SectionLabel).
+    component SectionTitle: LogosText {
+        Layout.fillWidth: true
+        font.pixelSize: Theme.typography.secondaryText
+        font.weight: Theme.typography.weightMedium
+        color: Theme.palette.textSecondary
         elide: Text.ElideRight
     }
 }

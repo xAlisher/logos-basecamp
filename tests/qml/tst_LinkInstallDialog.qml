@@ -519,6 +519,126 @@ TestCase {
         dlg.destroy();
     }
 
+    // Small titles say what each part is: "Repository" over the card, "App"
+    // or "Apps" over the list by how many it names; on the results only where
+    // both parts show.
+    function test_section_titles_name_each_part() {
+        var dlg = openWith(readyState([testCase.appA], true));
+        waitFor(dlg, "linkInstallApp_a_ui");
+        compare(waitFor(dlg, "linkInstallRepositoryTitle").text, "Repository");
+        compare(waitFor(dlg, "linkInstallAppsTitle").text, "App");
+        dlg.linkState = readyState([testCase.appA, testCase.appC], false);
+        tryCompare(find(dlg, "linkInstallAppsTitle"), "text", "Apps");
+        var results = {
+            phase: "results",
+            repository: testCase.repo,
+            apps: [testCase.appA, testCase.appC],
+            progress: {
+                step: "",
+                added: true,
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "installed"
+                    }
+                ]
+            }
+        };
+        dlg.linkState = results;
+        compare(waitFor(dlg, "linkInstallResultRepositoryTitle").text, "Repository");
+        compare(waitFor(dlg, "linkInstallResultAppsTitle").text, "App");
+        verify(!find(dlg, "linkInstallRepositoryTitle").visible);
+        // Only the apps part: no titles.
+        dlg.linkState = Object.assign({}, results, {
+            progress: Object.assign({}, results.progress, {
+                added: false
+            })
+        });
+        tryVerify(function () {
+            return !find(dlg, "linkInstallResultAppsTitle").visible;
+        }, 2000, "no lone title");
+        verify(!find(dlg, "linkInstallResultRepositoryTitle").visible);
+        dlg.destroy();
+    }
+
+    // WCAG contrast of two Qt colours.
+    function contrast(a, b) {
+        function lum(c) {
+            function ch(v) {
+                return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+            }
+            return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+        }
+        var x = lum(a), y = lum(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    function rightEdge(item) {
+        return item.mapToItem(null, item.width, 0).x;
+    }
+
+    // Every row state on one screen: each status ends at the same x, and the
+    // arrow's slot is the same on every row, with an arrow or without.
+    function test_status_labels_end_at_the_same_x() {
+        var noBuild = {
+            name: "mac_ui",
+            displayName: "Mac",
+            version: "1.0.0",
+            status: "no_build",
+            checked: false,
+            packages: []
+        };
+        var notApp = {
+            name: "a_module",
+            displayName: "a_module",
+            status: "not_app",
+            checked: false
+        };
+        var dlg = openWith(readyState([testCase.appA, testCase.appC, testCase.ghost, notApp, noBuild, testCase.appD], false));
+        waitFor(dlg, "linkInstallApp_d_ui");
+        waitForRendering(testCase);
+        var statuses = ["c_ui", "ghost_ui", "a_module", "mac_ui", "d_ui"];
+        var edge = rightEdge(find(dlg, "linkInstallAppStatus_c_ui"));
+        for (var i = 0; i < statuses.length; ++i)
+            compare(rightEdge(find(dlg, "linkInstallAppStatus_" + statuses[i])), edge, statuses[i]);
+        var names = ["a_ui"].concat(statuses);
+        var slot = find(dlg, "linkInstallAppDrillSlot_a_ui");
+        verify(slot && slot.width > 0, "the arrow keeps its slot");
+        for (var j = 0; j < names.length; ++j) {
+            var s = find(dlg, "linkInstallAppDrillSlot_" + names[j]);
+            compare(s.mapToItem(null, 0, 0).x, slot.mapToItem(null, 0, 0).x, names[j]);
+            compare(s.width, slot.width, names[j]);
+        }
+        dlg.destroy();
+    }
+
+    // The design system's hover is lighter than the card; a hovered row's
+    // words stay readable on it (4.5:1), and go back to their own colours.
+    // (A ticked row keeps its tint under the pointer, so it isn't here.)
+    function test_hovered_rows_keep_their_words_readable() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appC, testCase.ghost], false));
+        waitFor(dlg, "linkInstallApp_ghost_ui");
+        waitForRendering(testCase);
+        var cases = [["linkInstallApp_ghost_ui", ["linkInstallAppStatus_ghost_ui", "linkInstallAppSubtitle_ghost_ui"]], ["linkInstallApp_c_ui", ["linkInstallAppStatus_c_ui", "linkInstallAppSubtitle_c_ui"]], ["linkInstallSource", ["linkInstallSourceHost"]]];
+        for (var i = 0; i < cases.length; ++i) {
+            var row = find(dlg, cases[i][0]);
+            // Desktop pointers hover; the offscreen test platform doesn't say so.
+            row.hoverEnabled = true;
+            mouseMove(row, row.width / 2, row.height / 2);
+            tryVerify(function () {
+                return row.hovered;
+            }, 2000, cases[i][0] + " hovered");
+            for (var j = 0; j < cases[i][1].length; ++j) {
+                var t = find(dlg, cases[i][1][j]);
+                verify(contrast(t.color, row.hoverColor) >= 4.5, cases[i][1][j] + " " + contrast(t.color, row.hoverColor).toFixed(2) + ":1 on hover");
+            }
+        }
+        mouseMove(testCase, 1, 1);
+        tryCompare(find(dlg, "linkInstallAppStatus_ghost_ui"), "color", Theme.palette.error);
+        dlg.destroy();
+    }
+
     function test_working_shows_each_app_and_hides_on_request() {
         var dlg = openWith({
             phase: "working",
@@ -548,6 +668,86 @@ TestCase {
         compare(find(dlg, "linkInstallItemState_b_ui").text, "Waiting");
         button(dlg, "linkInstallHide").clicked();
         compare(dismissedSpy.count, 1);
+        compare(confirmedSpy.count, 0);
+        dlg.destroy();
+    }
+
+    // A second link while this one installs: the dialog says, in plain
+    // words, why the new one didn't open, and keeps saying it on the results.
+    function test_another_link_while_installing_says_why_it_did_not_open() {
+        var working = {
+            phase: "working",
+            repository: testCase.repo,
+            apps: [testCase.appA],
+            progress: {
+                step: "installing",
+                hidden: false,
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "installing",
+                        fraction: 0.3
+                    }
+                ]
+            }
+        };
+        var dlg = openWith(working);
+        waitFor(dlg, "linkInstallItemState_a_ui");
+        verify(!find(dlg, "linkInstallAnotherLink").visible);
+        dlg.linkState = Object.assign({}, working, {
+            anotherLink: true
+        });
+        var notice = waitFor(dlg, "linkInstallAnotherLink");
+        compare(notice.message, "Another link was opened. Finish or cancel this install first, then open it again.");
+        // Done installing: the link can be opened again now.
+        dlg.linkState = Object.assign({}, working, {
+            phase: "results",
+            anotherLink: true,
+            progress: {
+                step: "",
+                added: true,
+                items: [
+                    {
+                        name: "a_ui",
+                        displayName: "A",
+                        state: "installed"
+                    }
+                ]
+            }
+        });
+        tryCompare(find(dlg, "linkInstallAnotherLink"), "message", "Another link was opened while this was installing. Open it again now.");
+        verify(find(dlg, "linkInstallAnotherLink").visible);
+        compare(dismissedSpy.count, 0);
+        dlg.destroy();
+    }
+
+    // A second link on the confirm screen replaces the first in the same
+    // dialog: it isn't the person's answer to the first.
+    function test_a_replacing_link_keeps_the_dialog_open() {
+        var dlg = openWith(readyState([testCase.appA], true));
+        waitFor(dlg, "linkInstallApp_a_ui");
+        var other = Object.assign({}, testCase.repo, {
+            url: "https://other.example/logos-repo.json",
+            host: "other.example",
+            displayName: "Other Apps"
+        });
+        dlg.linkState = {
+            phase: "loading",
+            repository: {
+                url: other.url,
+                host: other.host
+            }
+        };
+        verify(dlg.visible);
+        compare(dlg.title, "Opening a link");
+        dlg.linkState = readyState([Object.assign({}, testCase.appB, {
+                checked: true
+            })], true, other);
+        compare(dlg.title, "Install B?");
+        compare(find(dlg, "linkInstallSourceName").text, "Other Apps");
+        compare(dlg.checkedNames, ["b_ui"]);
+        compare(dismissedSpy.count, 0);
         compare(confirmedSpy.count, 0);
         dlg.destroy();
     }

@@ -825,7 +825,7 @@ void MainUIBackend::wireLinkInstall()
                 if (!error.isEmpty()) qWarning().noquote() << "Link install notice not posted:" << error;
             });
     m_linkRequests->setAddAndInstallHandler([this](const QString& repository, const QStringList& apps) {
-        return m_linkInstall->start(repository, apps);
+        return m_linkInstall->start(repository, apps) ? QString() : m_linkInstall->refusal();
     });
 }
 

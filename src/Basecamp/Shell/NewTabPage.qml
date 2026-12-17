@@ -406,6 +406,10 @@ Rectangle {
                                          Object.keys(root.appWidgets))
             .filter(id => root.saved.added.indexOf(id) < 0)
     }
+    // One pass, unlike chained arg(): an app's title that reads "%2" stays as it is.
+    function fill(template, values) {
+        return template.replace(/%([1-9])/g, (match, n) => n <= values.length ? values[n - 1] : match)
+    }
     // An installed app as home knows it: its row of launcherApps, or its name.
     function installedApp(name) {
         return root.apps.find(a => a.name === name) || { name: name, displayName: name }
@@ -508,8 +512,8 @@ Rectangle {
              : id === "epoch" ? qsTr("Epoch")
              : id === "resources" ? qsTr("Resources")
              : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id)))
-             : root.appWidgets[id] ? qsTr("%1 · %2").arg(root.appWidgets[id].title)
-                                                     .arg(root.installedApp(HomeGrid.appOf(id)).displayName)
+             : root.appWidgets[id] ? root.fill(qsTr("%1 · %2"), [root.appWidgets[id].title,
+                                                                 root.installedApp(HomeGrid.appOf(id)).displayName])
              : id
     }
     function save(hidden, layouts, added) {

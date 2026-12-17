@@ -55,13 +55,16 @@ private slots:
         QVERIFY(backendsFor(QStringLiteral("basecamp.apps.open")).isEmpty());
     }
 
-    // intents_module knows modules: the declaration names the backends.
+    // intents_module knows modules: the declaration names the backends,
+    // and the shell alone for a home widget's button (docs/custom-shell/WIDGETS.md).
     void theModuleDeclarationRestrictsToTheSlotsBackends()
     {
         const QJsonObject restricted = ShellIntents::moduleDeclaration(
             QStringLiteral("main_ui"), QStringLiteral("Logos"), QStringLiteral("qrc:/x.svg"),
             QStringLiteral("logos_link")).value(QStringLiteral("restricted")).toObject();
-        QCOMPARE(restricted.keys().size(), ShellIntents::kPackageConfirmIntents.size());
+        QCOMPARE(restricted.keys().size(), ShellIntents::kPackageConfirmIntents.size() + 1);
+        QCOMPARE(restricted.value(ShellIntents::kWidgetActionIntent).toArray(),
+                 (QJsonArray{QStringLiteral("main_ui")}));
         for (const QString& intent : ShellIntents::kPackageConfirmIntents) {
             QCOMPARE(restricted.value(intent).toArray(),
                      (QJsonArray{QStringLiteral("app_manager_ui_backend"),

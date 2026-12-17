@@ -465,6 +465,60 @@ TestCase {
         dlg.destroy();
     }
 
+    // A row with no tick shows the app's icon where the tick would be, the
+    // same size, so the names still line up: the installed copy's icon, or
+    // the monogram when there is none. Decoration only: the name, version
+    // and trust line say which app it is.
+    function test_rows_without_a_tick_show_the_icon_or_a_monogram() {
+        var installed = Object.assign({}, testCase.appC, {
+            iconSource: "file:///profile/plugins/c_ui/icon.png"
+        });
+        var dlg = openWith(readyState([testCase.appA, installed, testCase.ghost], false));
+        waitFor(dlg, "linkInstallApp_ghost_ui");
+        var icon = waitFor(dlg, "linkInstallAppIcon_c_ui");
+        verify(icon.showsArtwork);
+        compare(icon.source.toString(), "file:///profile/plugins/c_ui/icon.png");
+        var fallback = waitFor(dlg, "linkInstallAppIcon_ghost_ui");
+        verify(fallback.showsMonogram);
+        compare(fallback.monogram, "GH");
+        // A row with a tick shows the tick, not an icon.
+        verify(find(dlg, "linkInstallAppCheck_a_ui").visible);
+        verify(!find(dlg, "linkInstallAppIcon_a_ui").visible);
+        // The same slot: the names line up.
+        var tick = find(dlg, "linkInstallAppCheck_a_ui");
+        compare(icon.parent.width, tick.parent.width);
+        compare(fallback.parent.width, tick.parent.width);
+        dlg.destroy();
+    }
+
+    // What can't be installed from this link says so in the error colour:
+    // not in the repository, not an app, no build for this system, blocked.
+    // Installed is not a problem and stays quiet.
+    function test_statuses_that_block_the_install_are_red() {
+        var noBuild = {
+            name: "mac_ui",
+            displayName: "Mac",
+            version: "1.0.0",
+            status: "no_build",
+            checked: false,
+            packages: []
+        };
+        var notApp = {
+            name: "a_module",
+            displayName: "a_module",
+            status: "not_app",
+            checked: false
+        };
+        var dlg = openWith(readyState([testCase.appC, testCase.ghost, notApp, noBuild, testCase.appD], false));
+        waitFor(dlg, "linkInstallApp_d_ui");
+        var red = ["ghost_ui", "a_module", "mac_ui", "d_ui"];
+        for (var i = 0; i < red.length; ++i)
+            compare(find(dlg, "linkInstallAppStatus_" + red[i]).color, Theme.palette.error, red[i]);
+        compare(find(dlg, "linkInstallAppStatus_ghost_ui").text, "Not in this repository");
+        compare(find(dlg, "linkInstallAppStatus_c_ui").color, Theme.palette.textSubtle);
+        dlg.destroy();
+    }
+
     function test_working_shows_each_app_and_hides_on_request() {
         var dlg = openWith({
             phase: "working",
@@ -535,7 +589,7 @@ TestCase {
         waitFor(dlg, "linkInstallItemOpen_a_ui").clicked();
         compare(openSpy.signalArguments[0][0], "a_ui");
         // One line why, the whole message behind Details.
-        compare(find(dlg, "linkInstallItemState_docs_logos").text, "Not installed: docs_logos v0.1.1 is not signed as you approved it, so nothing was installed.");
+        compare(find(dlg, "linkInstallItemState_docs_logos").text, "Couldn't install");
         verify(!find(dlg, "linkInstallItemError_docs_logos").visible);
         find(dlg, "linkInstallItemDetails_docs_logos").clicked();
         verify(find(dlg, "linkInstallItemError_docs_logos").visible);
@@ -544,6 +598,47 @@ TestCase {
         verify(!find(dlg, "linkInstallItemOpen_docs_logos").visible);
         button(dlg, "linkInstallDone").clicked();
         compare(dismissedSpy.count, 1);
+        dlg.destroy();
+    }
+
+    // U7: a failed row says what happened in a few plain words, with no
+    // package id and no raw message; the raw message is behind Details as it
+    // came. A kind it doesn't know gets the generic line, not a guess (G8).
+    function test_a_failed_row_says_it_in_plain_words() {
+        var raw = "broken_ui: download failed for 'broken_ui' — https download of broken_ui-0.1.0.lgx failed: 404 Not Found";
+        var failed = function (name, reason, error) {
+            return {
+                name: name,
+                displayName: name.toUpperCase(),
+                state: "failed",
+                reason: reason,
+                error: error
+            };
+        };
+        var dlg = openWith({
+            phase: "results",
+            repository: testCase.repo,
+            apps: [testCase.appA],
+            progress: {
+                step: "",
+                added: true,
+                items: [failed("broken_ui", "error", raw), failed("gate_ui", "error", "gate_ui v0.1.1 is not signed as you approved it, so nothing was installed."), failed("odd_ui", "error", "something nobody planned for"), failed("quiet_ui", "unknown", ""), failed("late_ui", "not_listed", ""), failed("away_ui", "handoff", "Applications is not running.")]
+            }
+        });
+        compare(waitFor(dlg, "linkInstallItemState_broken_ui").text, "Download failed");
+        compare(find(dlg, "linkInstallItemState_gate_ui").text, "Couldn't install");
+        compare(find(dlg, "linkInstallItemState_odd_ui").text, "Couldn't install");
+        compare(find(dlg, "linkInstallItemState_quiet_ui").text, "Couldn't install");
+        compare(find(dlg, "linkInstallItemState_away_ui").text, "Couldn't install");
+        compare(find(dlg, "linkInstallItemState_late_ui").text, "Repository didn't list it");
+        // The raw message, unchanged, behind Details.
+        var details = find(dlg, "linkInstallItemDetails_broken_ui");
+        verify(details.visible);
+        details.clicked();
+        compare(find(dlg, "linkInstallItemError_broken_ui").text, raw);
+        // Every failure has its longer reason behind Details.
+        verify(find(dlg, "linkInstallItemDetails_quiet_ui").visible);
+        verify(find(dlg, "linkInstallItemDetails_late_ui").visible);
         dlg.destroy();
     }
 

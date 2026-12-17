@@ -292,13 +292,6 @@ IntentDialog {
             return " " + t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".");
         }
 
-        // The first sentence of an error: the line a row has room for.
-        function firstSentence(text) {
-            const t = (text || "").trim();
-            const m = t.match(/^[\s\S]*?[.!?](?=\s|$)/);
-            return m ? m[0] : t;
-        }
-
         // Basecamp's verdict in Applications' words; a signer Basecamp can't
         // vouch for is named as what it claims, and said not to be verified.
         function trustWords(verdict) {
@@ -307,6 +300,13 @@ IntentDialog {
             if (verdict.status === "untrusted" && verdict.publisher && !verdict.impersonates)
                 return qsTr("Signed by %1, not verified").arg(verdict.publisher);
             return Trust.description(verdict);
+        }
+
+        // Every status that keeps an app from being installed from this
+        // link (not in the repository, not an app, no build for this system,
+        // blocked) reads as a problem; Installed does not.
+        function statusIsProblem(status) {
+            return status === "not_found" || status === "not_app" || status === "no_build" || status === "blocked";
         }
 
         function statusText(status) {
@@ -337,7 +337,53 @@ IntentDialog {
             case "skipped":
                 return qsTr("Skipped: %1").arg(d.skippedWords(item.reason));
             }
-            return qsTr("Not installed: %1").arg(d.failedWords(item));
+            return d.failedLine(item);
+        }
+
+        // U7: a failed row's one line, a few plain words that fit at 390. No
+        // package id and no raw message (those are behind Details). Only a
+        // kind Basecamp knows gets its own words; anything else gets the
+        // generic line, not a guess (G8).
+        function failedLine(item) {
+            switch (item.reason) {
+            case "error":
+                // The downloader's own message: "[<name>: ]download failed for ...".
+                return /^(?:[A-Za-z0-9_.-]+:\s*)?download failed\b/i.test((item.error || "").trim()) ? qsTr("Download failed") : qsTr("Couldn't install");
+            case "repository":
+                return qsTr("Repository not added");
+            case "not_listed":
+                return qsTr("Repository didn't list it");
+            case "unavailable":
+                return qsTr("Can't install on this system");
+            }
+            return qsTr("Couldn't install");
+        }
+
+        // What Details shows: the longer reason, then the raw message as it
+        // came, unchanged.
+        function failedDetails(item) {
+            const raw = (item.error || "").trim();
+            let why = "";
+            switch (item.reason) {
+            case "repository":
+                why = qsTr("The repository wasn't added.");
+                break;
+            case "not_listed":
+                why = qsTr("The repository didn't list it after it was added.");
+                break;
+            case "unavailable":
+                why = qsTr("It can't be installed on this system.");
+                break;
+            case "handoff":
+                why = qsTr("Applications didn't take it.");
+                break;
+            case "unknown":
+                why = qsTr("Applications said nothing about it.");
+                break;
+            }
+            if (why === "" && raw === "")
+                why = qsTr("No reason was given.");
+            return [why, raw !== "" ? item.error : ""].filter(t => t !== "").join("\n");
         }
 
         function skippedWords(reason) {
@@ -356,23 +402,6 @@ IntentDialog {
                 return qsTr("Basecamp's check blocked it");
             }
             return qsTr("not chosen");
-        }
-
-        function failedWords(item) {
-            const why = d.firstSentence(item.error);
-            switch (item.reason) {
-            case "repository":
-                return qsTr("the repository wasn't added.");
-            case "not_listed":
-                return qsTr("the repository didn't list it after it was added.");
-            case "unavailable":
-                return qsTr("it can't be installed on this system.");
-            case "handoff":
-                return qsTr("Applications didn't take it.") + d.sentence(why);
-            case "unknown":
-                return qsTr("Applications said nothing about it.");
-            }
-            return why !== "" ? why : qsTr("no reason was given.");
         }
 
         function finish() {
@@ -672,9 +701,11 @@ IntentDialog {
 
                             spacing: Theme.spacing.small
 
-                            // The tick, or, where there is none, room for it so
-                            // the names line up.
+                            // The tick, or, where there is none, the app's icon
+                            // in its place, so the names line up.
                             Item {
+                                id: slot
+
                                 Layout.alignment: Qt.AlignVCenter
                                 Layout.preferredWidth: Math.max(check.implicitWidth, Theme.touch ? Theme.size.touchTarget : 0)
                                 Layout.preferredHeight: Math.max(check.implicitHeight, Theme.touch ? Theme.size.touchTarget : 0)
@@ -691,6 +722,21 @@ IntentDialog {
                                         d.toggle(row.appName);
                                         check.checked = Qt.binding(() => d.checks[row.appName] === true);
                                     }
+                                }
+
+                                // Decoration only (G1): the installed copy's icon
+                                // (the shell sets none from the repository), or
+                                // the monogram. The name, version and trust line
+                                // say which app it is.
+                                LogosTile {
+                                    objectName: "linkInstallAppIcon_" + row.appName
+                                    anchors.centerIn: parent
+                                    visible: !row.canCheck
+                                    label: row.modelData.displayName || row.appName
+                                    source: row.modelData.iconSource || ""
+                                    tileSize: Math.min(slot.width, slot.height)
+                                    interactive: false
+                                    Accessible.ignored: true
                                 }
                             }
 
@@ -744,7 +790,7 @@ IntentDialog {
                                 visible: !row.canCheck
                                 text: d.statusText(row.modelData.status)
                                 font.pixelSize: Theme.typography.secondaryText
-                                color: row.modelData.status === "blocked" ? Theme.palette.error : Theme.palette.textSubtle
+                                color: d.statusIsProblem(row.modelData.status) ? Theme.palette.error : Theme.palette.textSubtle
                                 horizontalAlignment: Text.AlignRight
                                 wrapMode: Text.Wrap
                             }
@@ -836,7 +882,7 @@ IntentDialog {
                                 color: Theme.palette.text
                                 elide: Text.ElideRight
                             }
-                            // One line; a failure's whole message is behind Details.
+                            // One short line; a failure's whole message is behind Details.
                             LogosText {
                                 id: stateLine
 
@@ -853,8 +899,8 @@ IntentDialog {
                             objectName: "linkInstallItemDetails_" + item.itemName
                             Layout.alignment: Qt.AlignVCenter
                             compact: true
-                            // Only when there is more to read than the line shows.
-                            visible: item.failed && (item.modelData.error || "") !== "" && (stateLine.truncated || item.modelData.error.trim() !== d.firstSentence(item.modelData.error))
+                            // A failure always has more to read than its line.
+                            visible: item.failed && d.failedDetails(item.modelData) !== ""
                             text: item.expanded ? qsTr("Hide details") : qsTr("Details")
                             onClicked: item.expanded = !item.expanded
                         }
@@ -878,7 +924,7 @@ IntentDialog {
                         objectName: "linkInstallItemError_" + item.itemName
                         Layout.fillWidth: true
                         visible: item.expanded
-                        text: item.modelData.error || ""
+                        text: item.failed ? d.failedDetails(item.modelData) : ""
                         font.pixelSize: Theme.typography.secondaryText
                         color: Theme.palette.textSecondary
                         wrapMode: TextEdit.Wrap
@@ -1146,7 +1192,7 @@ IntentDialog {
                         visible: !page.canCheck
                         text: d.statusText(page.app.status)
                         font.pixelSize: Theme.typography.secondaryText
-                        color: page.app.status === "blocked" ? Theme.palette.error : Theme.palette.textSecondary
+                        color: d.statusIsProblem(page.app.status) ? Theme.palette.error : Theme.palette.textSecondary
                     }
                 }
 

@@ -45,6 +45,10 @@ public:
         std::function<QVariantList()> repositories;
         // The installed version of a package, "" when it isn't installed.
         std::function<QString(const QString& name)> installedVersion;
+        // The icon of the installed copy of an app (a local URL), "" when it
+        // has none. Asked only for installed apps: a row never shows an icon
+        // the link's repository supplies (G1).
+        std::function<QString(const QString& name)> installedIcon;
         // Basecamp's own trust check (the install dialog's), for each app as
         // it would be installed: `plans` is {app: [{name, version, rootHash,
         // repositoryUrl, versions}]}, the app first, then what it would

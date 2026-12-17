@@ -381,6 +381,8 @@ void LinkInstallFlow::build(const QVariantMap& descriptor, const QVariantList& p
         };
         // Judged by Basecamp below; until then it is not installable (G2).
         if (status == kAvailable) row.insert(key("trust"), QVariantMap{{key("pending"), true}});
+        // Decoration: only an installed copy's own icon, never the index's.
+        if (status == kInstalled) row.insert(key("iconSource"), m_host.installedIcon(n));
         return row;
     };
     const auto missing = [&](const QString& n) {

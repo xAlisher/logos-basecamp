@@ -720,6 +720,9 @@ void MainUIBackend::wireLinkInstall()
     host.installedVersion = [this](const QString& name) {
         return m_packageCoordinator->installedVersionOf(name);
     };
+    host.installedIcon = [this](const QString& name) {
+        return m_uiPluginManager ? m_uiPluginManager->pluginIconUrl(name) : QString();
+    };
     host.judge = [this](const QVariantMap& plans, std::function<void(const QVariantMap&)> done) {
         m_packageCoordinator->judgeLinkApps(plans, std::move(done));
     };

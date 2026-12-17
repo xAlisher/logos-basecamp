@@ -44,6 +44,9 @@ struct Fake {
     QHash<QString, QByteArray> bodies;      // url -> body; absent = unreachable
     QVariantList repositories;
     QHash<QString, QString> installed;
+    // The installed copies' icons, and the names asked for.
+    QHash<QString, QString> icons;
+    QStringList iconAsks;
     QStringList catalogLists;               // what Basecamp's catalog lists after adding
     bool addOk = true;
     bool deferReady = false;
@@ -89,6 +92,10 @@ struct Fake {
         };
         h.repositories = [this]() { return repositories; };
         h.installedVersion = [this](const QString& n) { return installed.value(n); };
+        h.installedIcon = [this](const QString& n) {
+            iconAsks << n;
+            return icons.value(n);
+        };
         h.judge = [this](const QVariantMap& plans, std::function<void(const QVariantMap&)> done) {
             judgedPlans = plans;
             QVariantMap out;
@@ -160,7 +167,8 @@ struct Fake {
                             {QStringLiteral("description"), QStringLiteral("The A app.")},
                             {QStringLiteral("main"), QJsonObject{{QStringLiteral("linux-amd64"), QStringLiteral("a.so")},
                                                                  {QStringLiteral("darwin-arm64"), QStringLiteral("a.dylib")}}}})}),
-            package(QStringLiteral("b_ui"), {version(QStringLiteral("b_ui"), QStringLiteral("0.1.0"), QStringLiteral("ui_qml"))}),
+            package(QStringLiteral("b_ui"), {version(QStringLiteral("b_ui"), QStringLiteral("0.1.0"), QStringLiteral("ui_qml"),
+                QJsonObject{{QStringLiteral("icon"), QStringLiteral("https://apps.example.org/b.png")}})}),
             package(QStringLiteral("c_ui"), {version(QStringLiteral("c_ui"), QStringLiteral("0.1.0"), QStringLiteral("ui_qml"))}),
             package(QStringLiteral("mac_ui"), {version(QStringLiteral("mac_ui"), QStringLiteral("1.0.0"), QStringLiteral("ui_qml"),
                 QJsonObject{{QStringLiteral("main"), QJsonObject{{QStringLiteral("darwin-arm64"), QStringLiteral("x.dylib")}}}})}),
@@ -212,6 +220,7 @@ private slots:
     void namedAppsComeFirstInTheLinksOrder();
     void wholeRepositoryChecksEveryApp();
     void appStatuses();
+    void iconsComeOnlyFromInstalledCopies();
     void waitsUntilBasecampIsReady();
     void unreachableThenRetry();
     void notARepositoryIsInvalid();
@@ -322,6 +331,31 @@ void TestLinkInstallFlow::appStatuses()
     QCOMPARE(rowOf(flow, QStringLiteral("mac_ui")).value(QStringLiteral("status")).toString(), QStringLiteral("no_build"));
 #endif
     QCOMPARE(rowOf(flow, QStringLiteral("b_ui")).value(QStringLiteral("status")).toString(), QStringLiteral("available"));
+}
+
+// G1: an icon is decoration, and only the installed copy's. An index's icon
+// (b_ui has one) is never shown, and nothing is asked for an app that isn't
+// installed.
+void TestLinkInstallFlow::iconsComeOnlyFromInstalledCopies()
+{
+    Fake fake;
+    fake.serveStandardRepository();
+    fake.installed.insert(QStringLiteral("a_ui"), QStringLiteral("1.0.0"));
+    fake.installed.insert(QStringLiteral("c_ui"), QStringLiteral("0.1.0"));
+    fake.icons.insert(QStringLiteral("a_ui"), QStringLiteral("file:///profile/plugins/a_ui/icon.png"));
+    LinkInstallFlow flow(fake.host());
+    QVERIFY(flow.start(kRepo, {}));
+    QCOMPARE(rowOf(flow, QStringLiteral("a_ui")).value(QStringLiteral("iconSource")).toString(),
+             QStringLiteral("file:///profile/plugins/a_ui/icon.png"));
+    // Installed with no icon: none, and the dialog draws the monogram.
+    QVERIFY(rowOf(flow, QStringLiteral("c_ui")).contains(QStringLiteral("iconSource")));
+    QCOMPARE(rowOf(flow, QStringLiteral("c_ui")).value(QStringLiteral("iconSource")).toString(), QString());
+    QVERIFY(!rowOf(flow, QStringLiteral("b_ui")).contains(QStringLiteral("iconSource")));
+    QVERIFY(!rowOf(flow, QStringLiteral("mac_ui")).contains(QStringLiteral("iconSource")));
+    QStringList asked = fake.iconAsks;
+    asked.removeDuplicates();
+    asked.sort();
+    QCOMPARE(asked, (QStringList{QStringLiteral("a_ui"), QStringLiteral("c_ui")}));
 }
 
 void TestLinkInstallFlow::waitsUntilBasecampIsReady()

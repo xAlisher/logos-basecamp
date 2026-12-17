@@ -56,7 +56,10 @@
     # App Manager, the Applications section, built in as the Package Manager
     # is, on the same modules and the same revision of their shared library.
     logos-app-manager-ui = {
-      url = "github:logos-co/logos-app-manager-ui";
+      # EXPERIMENT (deeplink-install): App Manager with batch installs and the
+      # repository row's progress (docs/experiments/DEEPLINK-INSTALL.md), from
+      # a local fork checkout. Upstream: github:logos-co/logos-app-manager-ui.
+      url = "git+file:///extra/tmp/deeplink-install/app-manager-ui?ref=deeplink-install";
       inputs.package_manager.follows = "logos-package-manager-module";
       inputs.package_downloader.follows = "logos-package-downloader-module";
       inputs.logos-intents-module.follows = "logos-intents-module";

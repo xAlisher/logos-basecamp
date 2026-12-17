@@ -242,6 +242,52 @@ TestCase {
         dlg.destroy();
     }
 
+    // WCAG contrast of two Qt colours.
+    function contrast(a, b) {
+        function lum(c) {
+            function ch(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+            return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+        }
+        var x = lum(a), y = lum(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    // The design system's hover is lighter than the card; a hovered row's
+    // grey words stay readable on it (4.5:1).
+    function test_hovered_rows_keep_their_words_readable() {
+        var dlg = dialogComp.createObject(testCase, {
+            installableLookup: function (intent) { return testCase.oneInstallable; }
+        });
+        dlg.detailsLookup = function (name) {
+            return { moduleName: name, version: "1.0.0", repositoryLabel: "Logos Official Modules",
+                     repositoryLink: "https://github.com/logos-co/logos-modules-release" };
+        };
+        dlg.openWith({ dispatchId: "d-hover", intent: "wallet.send",
+                       requesterName: "chat_ui", providers: testCase.twoProviders });
+        dlg.toggleDetails("wallet_b");
+        var provider = null, installable = null;
+        tryVerify(function () {
+            provider = deepFind(dlg.contentItem, "intentProvider_wallet_b");
+            installable = deepFind(dlg.contentItem, "intentInstallable_wallet_c");
+            return provider !== null && installable !== null && installable.height > 0
+                   && deepFind(dlg.contentItem, "intentProviderSourceLink_wallet_b") !== null;
+        }, 5000, "rows realised");
+        waitForRendering(testCase);
+        var cases = [[provider, "intentProviderSourceLink_wallet_b"],
+                     [installable, "intentInstallableSubtitle_wallet_c"]];
+        for (var i = 0; i < cases.length; ++i) {
+            var row = cases[i][0];
+            // Desktop pointers hover; the offscreen test platform doesn't say so.
+            row.hoverEnabled = true;
+            mouseMove(row, row.width / 2, 10);
+            tryVerify(function () { return row.hovered; }, 2000, cases[i][1] + " row hovered");
+            var t = deepFind(dlg.contentItem, cases[i][1]);
+            var c = contrast(t.color, row.hoverColor);
+            verify(c >= 4.5, cases[i][1] + " " + c.toFixed(2) + ":1 on hover");
+        }
+        dlg.destroy();
+    }
+
     function test_no_section_when_the_catalog_adds_nothing() {
         var dlg = dialogComp.createObject(testCase);
         dlg.openWith({ dispatchId: "d-none", intent: "wallet.send",

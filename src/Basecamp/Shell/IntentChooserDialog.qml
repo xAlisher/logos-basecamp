@@ -133,6 +133,15 @@ IntentDialog {
     QtObject {
         id: d
 
+        // A row's grey words on the design system's hover (palette.hover)
+        // fall to about 2.7:1. While a row is hovered or focused (and not
+        // selected or pressed, which have their own colours) its words are
+        // Theme.palette.text (6.7:1); otherwise their own colour.
+        function onRow(delegate, own) {
+            return !delegate.pressed && !delegate.highlighted
+                   && (delegate.hovered || delegate.visualFocus) ? Theme.palette.text : own
+        }
+
         property string dispatchId: ""
         property string intentName: ""
         property string requesterName: ""
@@ -384,7 +393,7 @@ IntentDialog {
                                     Layout.fillWidth: true
                                     text: modelData.moduleName
                                     font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSubtle
+                                    color: d.onRow(row, Theme.palette.textSubtle)
                                     elide: Text.ElideRight
                                     visible: d.nameFor(modelData) !== modelData.moduleName
                                 }
@@ -449,14 +458,14 @@ IntentDialog {
                                         Layout.preferredWidth: 64
                                         text: modelData.label
                                         font.pixelSize: Theme.typography.secondaryText
-                                        color: Theme.palette.textSubtle
+                                        color: d.onRow(row, Theme.palette.textSubtle)
                                     }
 
                                     LogosText {
                                         Layout.fillWidth: true
                                         text: modelData.value
                                         font.pixelSize: Theme.typography.secondaryText
-                                        color: Theme.palette.textSecondary
+                                        color: d.onRow(row, Theme.palette.textSecondary)
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -478,7 +487,7 @@ IntentDialog {
                                     Layout.alignment: Qt.AlignTop
                                     text: qsTr("From")
                                     font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSubtle
+                                    color: d.onRow(row, Theme.palette.textSubtle)
                                 }
 
                                 LogosSelectableText {
@@ -486,7 +495,7 @@ IntentDialog {
                                     Layout.fillWidth: true
                                     text: row.source.link
                                     font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSecondary
+                                    color: d.onRow(row, Theme.palette.textSecondary)
                                     wrapMode: TextEdit.WrapAnywhere
                                     persistentSelection: true
                                 }
@@ -504,7 +513,7 @@ IntentDialog {
                                 Layout.fillWidth: true
                                 text: row.facts.description || ""
                                 font.pixelSize: Theme.typography.secondaryText
-                                color: Theme.palette.textSubtle
+                                color: d.onRow(row, Theme.palette.textSubtle)
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
@@ -595,6 +604,8 @@ IntentDialog {
             interactive: contentHeight > height
 
             delegate: LogosItemDelegate {
+                id: installable
+
                 width: ListView.view.width
                 objectName: "intentInstallable_" + modelData.moduleName
                 implicitHeight: d.rowHeight
@@ -638,7 +649,7 @@ IntentDialog {
                                   ? modelData.moduleName + " · " + modelData.repositoryLabel
                                   : modelData.moduleName
                             font.pixelSize: Theme.typography.secondaryText
-                            color: Theme.palette.textSubtle
+                            color: d.onRow(installable, Theme.palette.textSubtle)
                             elide: Text.ElideRight
                         }
                     }

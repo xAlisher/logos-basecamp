@@ -40,6 +40,7 @@ Item {
                                   || loadFailedDialog.visible
                                   || intentChooserDialog.visible
                                   || intentInstallDialog.visible
+                                  || linkInstallDialog.visible
     property string sidebarTooltipText: ""
     property real   sidebarTooltipY:    0
 
@@ -167,6 +168,18 @@ Item {
             backend.offerInstallFor(intent, providerName);
         }
 
+    }
+
+    // A link's "add this repository and install these apps"
+    // (docs/experiments/DEEPLINK-INSTALL.md): its state in, the answers out.
+    LinkInstallDialog {
+        id: linkInstallDialog
+        linkState: backend.linkInstall
+        onConfirmed: function(names) { backend.confirmLinkInstall(names); }
+        onDismissed: backend.dismissLinkInstall()
+        onRetryRequested: backend.retryLinkInstall()
+        onOpenRequested: function(name) { backend.openLinkInstallApp(name); }
+        onApplicationsRequested: backend.showApplicationsFromLink()
     }
 
     ConfirmationDialog {

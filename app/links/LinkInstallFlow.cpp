@@ -767,8 +767,11 @@ void LinkInstallFlow::finish()
             else notInstalled << item.value(QStringLiteral("displayName")).toString();
         }
         ok = installed == chosen;
-        title = ok ? (chosen == 1 ? tr("Installed %1").arg(only) : tr("Installed %1 apps from %2").arg(QString::number(chosen), repo))
-                   : tr("Installed %1 of %2 apps from %3").arg(QString::number(installed), QString::number(chosen), repo);
+        if (chosen == 1)
+            title = ok ? tr("Installed %1").arg(only) : tr("Couldn't install %1").arg(only);
+        else
+            title = ok ? tr("Installed %1 apps from %2").arg(QString::number(chosen), repo)
+                       : tr("Installed %1 of %2 apps from %3").arg(QString::number(installed), QString::number(chosen), repo);
         if (!ok) message = tr("Not installed: %1. Applications says why.").arg(notInstalled.join(QStringLiteral(", ")));
     }
     qInfo().noquote() << "LinkInstallFlow: ended while hidden:" << title;

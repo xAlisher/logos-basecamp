@@ -813,6 +813,15 @@ void TestLinkInstallFlow::hiddenInstallsEndInANotice()
     QCOMPARE(notices.first().at(2).toBool(), false);   // not everything installed
     QVERIFY(notices.first().at(0).toString().contains(QStringLiteral("1 of 2")));
     QCOMPARE(phaseOf(flow), QStringLiteral("idle"));
+
+    // One app that didn't install says so by name, not "0 of 1".
+    QVERIFY(flow.start(kRepo, {QStringLiteral("b_ui")}));
+    QVERIFY(flow.confirm({QStringLiteral("b_ui")}));
+    flow.hide();
+    fake.pendingHandOff();
+    QCOMPARE(notices.count(), 2);
+    QVERIFY(notices.last().at(0).toString().startsWith(QStringLiteral("Couldn't install ")));
+    QVERIFY(!notices.last().at(0).toString().contains(QStringLiteral("0 of 1")));
 }
 
 void TestLinkInstallFlow::cancelWhileWorkingHides()

@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Logos.Theme
 
 import "../../src/Basecamp/Shell"
 
@@ -404,6 +405,63 @@ TestCase {
         compare(dlg.title, "Example Apps");
         compare(find(dlg, "linkInstallDetailsUrl").text, testCase.repo.url);
         compare(find(dlg, "linkInstallDetailsHomepage").text, "https://apps.example.org/");
+        dlg.destroy();
+    }
+
+    // The LogosFrame drawn under a row or the source card, if there is one.
+    function frameBeside(item) {
+        var kids = item.parent ? item.parent.children : [];
+        for (var i = 0; i < kids.length; ++i)
+            if (kids[i] !== item && kids[i].borderColor !== undefined && kids[i].backgroundItem !== undefined)
+                return kids[i];
+        return null;
+    }
+
+    // Each app is a card, as in the intent chooser: a frame, its corners, a
+    // gap between cards, and the tick's tint inside the rounded shape.
+    function test_rows_are_cards_like_the_intent_chooser() {
+        var dlg = openWith(readyState([testCase.appA, testCase.appB, testCase.appD], false));
+        compare(waitFor(dlg, "linkInstallApps").spacing, Theme.spacing.small);
+        var names = ["a_ui", "b_ui", "d_ui"];
+        for (var i = 0; i < names.length; ++i) {
+            var row = waitFor(dlg, "linkInstallApp_" + names[i]);
+            var frame = frameBeside(row);
+            verify(frame !== null, names[i] + " sits on a frame");
+            compare(row.radius, Theme.spacing.radiusSmall, names[i] + " has rounded corners");
+            compare(row.backgroundItem.radius, frame.radius, names[i] + ": the tint and the frame share their corners");
+            compare(frame.width, row.width);
+            compare(frame.height, row.height);
+        }
+        verify(find(dlg, "linkInstallApp_a_ui").highlighted);
+        dlg.destroy();
+    }
+
+    // The source card leaves as much room under its last line as above its
+    // title, and its frame and its row agree on their corners. A signer's
+    // long name wraps its line, so the card is taller than a plain row.
+    function test_the_source_card_is_balanced() {
+        var r = Object.assign({}, testCase.repo, {
+            trust: {
+                status: "untrusted",
+                publisher: "The Example Apps Collective of Independent Developers and Friends, Testing Division, Second Office"
+            }
+        });
+        var dlg = openWith(readyState([testCase.appA, testCase.appB], false, r));
+        var source = waitFor(dlg, "linkInstallSource");
+        var sourceFrame = frameBeside(source);
+        verify(sourceFrame !== null);
+        compare(source.backgroundItem.radius, sourceFrame.radius);
+        compare(sourceFrame.height, source.height);
+        var trust = find(dlg, "linkInstallSourceTrust");
+        verify(trust.visible);
+        // Measured once laid out and drawn.
+        waitForRendering(source);
+        var first = find(dlg, "linkInstallSourceName").parent;
+        var last = trust.parent;
+        var top = first.mapToItem(source, 0, 0).y;
+        var bottom = source.height - last.mapToItem(source, 0, last.height).y;
+        verify(top > 0);
+        verify(bottom >= top, "bottom inset " + bottom + " is at least the top inset " + top);
         dlg.destroy();
     }
 

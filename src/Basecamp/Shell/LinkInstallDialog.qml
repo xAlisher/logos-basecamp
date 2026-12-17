@@ -514,7 +514,9 @@ IntentDialog {
 
                     objectName: "linkInstallSource"
                     anchors.fill: parent
-                    implicitHeight: Math.max(d.rowHeight, sourceRow.implicitHeight + 2 * Theme.spacing.small)
+                    // Its own paddings, so the space under the last line is the
+                    // space above the title.
+                    implicitHeight: Math.max(d.rowHeight, sourceRow.implicitHeight + source.topPadding + source.bottomPadding)
                     radius: Theme.spacing.radiusSmall
                     Accessible.name: qsTr("%1, details").arg(d.repoName)
                     onClicked: d.openDrill("source")
@@ -621,133 +623,152 @@ IntentDialog {
                 model: d.apps
                 interactive: contentHeight > height
                 clip: true
+                spacing: Theme.spacing.small
 
-                delegate: LogosItemDelegate {
-                    id: row
+                // One card per app, as in IntentChooserDialog: the frame and
+                // the row share their corners, and the tick's tint stays
+                // inside them.
+                delegate: Item {
+                    id: card
 
                     required property var modelData
                     required property int index
-                    readonly property string appName: row.modelData.name
-                    readonly property bool canCheck: row.modelData.status === "available"
-                    readonly property bool hasDetails: row.modelData.status !== "not_found" && row.modelData.status !== "not_app"
-                    readonly property var verdict: row.modelData.trust
-                    // Its own words only when they differ from the source's,
-                    // or when they are why it is blocked.
-                    readonly property bool showsTrust: !!row.verdict && !row.verdict.pending && (row.modelData.ownTrust === true || row.modelData.status === "blocked")
 
-                    objectName: "linkInstallApp_" + row.appName
                     width: ListView.view.width
-                    implicitHeight: Math.max(d.rowHeight, rowContent.implicitHeight + 2 * Theme.spacing.small)
-                    highlighted: row.canCheck && d.checks[row.appName] === true
-                    Accessible.name: row.modelData.displayName || row.appName
-                    onClicked: {
-                        if (row.canCheck)
-                            d.toggle(row.appName);
-                        else if (row.hasDetails)
-                            d.openDrill(row.appName);
+                    implicitHeight: row.implicitHeight
+
+                    LogosFrame {
+                        anchors.fill: parent
+                        padding: 0
                     }
 
-                    contentItem: RowLayout {
-                        id: rowContent
+                    LogosItemDelegate {
+                        id: row
 
-                        spacing: Theme.spacing.small
+                        readonly property var modelData: card.modelData
+                        readonly property string appName: row.modelData.name
+                        readonly property bool canCheck: row.modelData.status === "available"
+                        readonly property bool hasDetails: row.modelData.status !== "not_found" && row.modelData.status !== "not_app"
+                        readonly property var verdict: row.modelData.trust
+                        // Its own words only when they differ from the source's,
+                        // or when they are why it is blocked.
+                        readonly property bool showsTrust: !!row.verdict && !row.verdict.pending && (row.modelData.ownTrust === true || row.modelData.status === "blocked")
 
-                        // The tick, or, where there is none, room for it so
-                        // the names line up.
-                        Item {
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.preferredWidth: Math.max(check.implicitWidth, Theme.touch ? Theme.size.touchTarget : 0)
-                            Layout.preferredHeight: Math.max(check.implicitHeight, Theme.touch ? Theme.size.touchTarget : 0)
-
-                            LogosCheckbox {
-                                id: check
-
-                                objectName: "linkInstallAppCheck_" + row.appName
-                                anchors.fill: parent
-                                visible: row.canCheck
-                                Accessible.name: row.modelData.displayName || row.appName
-                                checked: d.checks[row.appName] === true
-                                onClicked: {
-                                    d.toggle(row.appName);
-                                    check.checked = Qt.binding(() => d.checks[row.appName] === true);
-                                }
-                            }
+                        objectName: "linkInstallApp_" + row.appName
+                        anchors.fill: parent
+                        implicitHeight: Math.max(d.rowHeight, rowContent.implicitHeight + row.topPadding + row.bottomPadding)
+                        radius: Theme.spacing.radiusSmall
+                        highlighted: row.canCheck && d.checks[row.appName] === true
+                        Accessible.name: row.modelData.displayName || row.appName
+                        onClicked: {
+                            if (row.canCheck)
+                                d.toggle(row.appName);
+                            else if (row.hasDetails)
+                                d.openDrill(row.appName);
                         }
 
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 0
+                        contentItem: RowLayout {
+                            id: rowContent
 
-                            LogosText {
-                                Layout.fillWidth: true
-                                text: row.modelData.displayName || row.appName
-                                font.pixelSize: Theme.typography.primaryText
-                                color: row.canCheck ? Theme.palette.text : Theme.palette.textSecondary
-                                elide: Text.ElideRight
-                            }
-                            // The package name always: a display name is
-                            // whatever its author typed.
-                            LogosText {
-                                objectName: "linkInstallAppSubtitle_" + row.appName
-                                Layout.fillWidth: true
-                                text: [row.modelData.version || "", row.appName].filter(s => s !== "").join(" · ")
-                                font.pixelSize: Theme.typography.secondaryText
-                                color: Theme.palette.textSubtle
-                                elide: Text.ElideRight
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Theme.spacing.tiny
-                                visible: row.showsTrust
+                            spacing: Theme.spacing.small
 
-                                InstallTrustMark {
-                                    Layout.alignment: Qt.AlignTop
-                                    verdict: row.verdict
-                                    showsTooltip: false
+                            // The tick, or, where there is none, room for it so
+                            // the names line up.
+                            Item {
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.preferredWidth: Math.max(check.implicitWidth, Theme.touch ? Theme.size.touchTarget : 0)
+                                Layout.preferredHeight: Math.max(check.implicitHeight, Theme.touch ? Theme.size.touchTarget : 0)
+
+                                LogosCheckbox {
+                                    id: check
+
+                                    objectName: "linkInstallAppCheck_" + row.appName
+                                    anchors.fill: parent
+                                    visible: row.canCheck
+                                    Accessible.name: row.modelData.displayName || row.appName
+                                    checked: d.checks[row.appName] === true
+                                    onClicked: {
+                                        d.toggle(row.appName);
+                                        check.checked = Qt.binding(() => d.checks[row.appName] === true);
+                                    }
                                 }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: 0
+
                                 LogosText {
-                                    objectName: "linkInstallAppTrust_" + row.appName
                                     Layout.fillWidth: true
-                                    text: d.trustWords(row.verdict)
+                                    text: row.modelData.displayName || row.appName
+                                    font.pixelSize: Theme.typography.primaryText
+                                    color: row.canCheck ? Theme.palette.text : Theme.palette.textSecondary
+                                    elide: Text.ElideRight
+                                }
+                                // The package name always: a display name is
+                                // whatever its author typed.
+                                LogosText {
+                                    objectName: "linkInstallAppSubtitle_" + row.appName
+                                    Layout.fillWidth: true
+                                    text: [row.modelData.version || "", row.appName].filter(s => s !== "").join(" · ")
                                     font.pixelSize: Theme.typography.secondaryText
-                                    color: Theme.palette.textSecondary
-                                    wrapMode: Text.Wrap
+                                    color: Theme.palette.textSubtle
+                                    elide: Text.ElideRight
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Theme.spacing.tiny
+                                    visible: row.showsTrust
+
+                                    InstallTrustMark {
+                                        Layout.alignment: Qt.AlignTop
+                                        verdict: row.verdict
+                                        showsTooltip: false
+                                    }
+                                    LogosText {
+                                        objectName: "linkInstallAppTrust_" + row.appName
+                                        Layout.fillWidth: true
+                                        text: d.trustWords(row.verdict)
+                                        font.pixelSize: Theme.typography.secondaryText
+                                        color: Theme.palette.textSecondary
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
-                        }
 
-                        LogosText {
-                            objectName: "linkInstallAppStatus_" + row.appName
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.maximumWidth: rowContent.width / 3
-                            visible: !row.canCheck
-                            text: d.statusText(row.modelData.status)
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: row.modelData.status === "blocked" ? Theme.palette.error : Theme.palette.textSubtle
-                            horizontalAlignment: Text.AlignRight
-                            wrapMode: Text.Wrap
-                        }
-
-                        LogosIconButton {
-                            objectName: "linkInstallAppDrill_" + row.appName
-                            Layout.alignment: Qt.AlignVCenter
-                            visible: row.hasDetails
-                            flat: true
-                            // The button's tap target, its arrow lit (the icon
-                            // art is dark and the button only tints it).
-                            contentItem: Item {
-                                LogosIcon {
-                                    anchors.centerIn: parent
-                                    width: Theme.size.iconMedium
-                                    height: Theme.size.iconMedium
-                                    source: LogosIcons.arrowRight
-                                    brightness: 1.0
-                                    color: Theme.palette.textSecondary
-                                }
+                            LogosText {
+                                objectName: "linkInstallAppStatus_" + row.appName
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.maximumWidth: rowContent.width / 3
+                                visible: !row.canCheck
+                                text: d.statusText(row.modelData.status)
+                                font.pixelSize: Theme.typography.secondaryText
+                                color: row.modelData.status === "blocked" ? Theme.palette.error : Theme.palette.textSubtle
+                                horizontalAlignment: Text.AlignRight
+                                wrapMode: Text.Wrap
                             }
-                            Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
-                            onClicked: d.openDrill(row.appName)
+
+                            LogosIconButton {
+                                objectName: "linkInstallAppDrill_" + row.appName
+                                Layout.alignment: Qt.AlignVCenter
+                                visible: row.hasDetails
+                                flat: true
+                                // The button's tap target, its arrow lit (the icon
+                                // art is dark and the button only tints it).
+                                contentItem: Item {
+                                    LogosIcon {
+                                        anchors.centerIn: parent
+                                        width: Theme.size.iconMedium
+                                        height: Theme.size.iconMedium
+                                        source: LogosIcons.arrowRight
+                                        brightness: 1.0
+                                        color: Theme.palette.textSecondary
+                                    }
+                                }
+                                Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
+                                onClicked: d.openDrill(row.appName)
+                            }
                         }
                     }
                 }

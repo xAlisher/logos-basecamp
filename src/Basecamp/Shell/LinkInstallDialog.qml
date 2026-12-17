@@ -302,8 +302,8 @@ IntentDialog {
             return Trust.description(verdict);
         }
 
-        // A row's grey and red words on the design system's hover (palette.hover,
-        // #5C5C5C) fall to about 2:1. While a row is hovered or focused (and
+        // A row's grey and red words on the design system's hover (palette.hover)
+        // fall to about 2:1. While a row is hovered or focused (and
         // not ticked or pressed, which have their own colours) its words are
         // Theme.palette.text (6.7:1); otherwise their own colour.
         // Section titles: "App" or "Apps" by how many the part lists.
@@ -507,7 +507,7 @@ IntentDialog {
                 Layout.fillWidth: true
                 visible: !!root.linkState.anotherLink && (root.phase === "working" || root.phase === "results")
                 severity: LogosNotice.Warning
-                message: root.phase === "results" ? qsTr("Another link was opened while this was installing. Open it again now.") : qsTr("Another link was opened. Finish or cancel this install first, then open it again.")
+                message: root.phase === "results" ? qsTr("Another link was opened while this was installing. Open it again now.") : qsTr("Another link was opened. Open it again once this install is done.")
             }
 
             // Where it came from (G1): all there is to say about a link's author.

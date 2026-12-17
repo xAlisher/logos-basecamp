@@ -699,7 +699,7 @@ TestCase {
             anotherLink: true
         });
         var notice = waitFor(dlg, "linkInstallAnotherLink");
-        compare(notice.message, "Another link was opened. Finish or cancel this install first, then open it again.");
+        compare(notice.message, "Another link was opened. Open it again once this install is done.");
         // Done installing: the link can be opened again now.
         dlg.linkState = Object.assign({}, working, {
             phase: "results",

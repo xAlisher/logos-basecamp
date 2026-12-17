@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Community apps for Basecamp (mock)</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: #f4f2ee; color: #222; }
+  .mock { background: #fff3c4; color: #5a4500; text-align: center; padding: 6px; font-size: 13px; }
+  header { padding: 22px 40px 6px; }
+  h1 { margin: 0; font-size: 26px; }
+  header p { margin: 4px 0 0; color: #555; }
+  h2 { margin: 18px 40px 8px; font-size: 17px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 0 40px; }
+  .card { background: #fff; border: 1px solid #ddd8cf; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .card h3 { margin: 0; font-size: 16px; }
+  .card p { margin: 0; color: #555; flex: 1; }
+  .card code { font-size: 12px; color: #777; }
+  .tile { width: 40px; height: 40px; border-radius: 8px; background: #3a4a5c; color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .btn { align-self: flex-start; margin-top: 4px; background: #2f6f4f; color: #fff; text-decoration: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; }
+  .pack { border-color: #b9cdbf; }
+  .grid.two { grid-template-columns: repeat(2, 1fr); }
+  footer { margin: 18px 40px; color: #777; font-size: 13px; }
+  footer a { color: #555; }
+</style>
+</head>
+<body>
+  <div class="mock">Mock page for a Basecamp demo. The apps come from a local test repository.</div>
+  <header>
+    <h1>Community apps for Basecamp</h1>
+    <p>Picked by the community. Each button opens Basecamp, which shows what it will install and asks first.</p>
+  </header>
+  <h2>Apps</h2>
+  <section class="grid">
+      <article class="card">
+        <div class="tile">AB</div>
+        <h3>Address book</h3>
+        <p>Keep the people you talk to in one place.</p>
+        <code>address_book_ui</code>
+        <a class="btn" id="card-address_book_ui" href="basecamp://app/address_book_ui?repository=https%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json">Install in Basecamp</a>
+      </article>
+      <article class="card">
+        <div class="tile">CO</div>
+        <h3>Contacts</h3>
+        <p>A simple contact list, for testing.</p>
+        <code>contacts_test_ui</code>
+        <a class="btn" id="card-contacts_test_ui" href="basecamp://app/contacts_test_ui?repository=https%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json">Install in Basecamp</a>
+      </article>
+      <article class="card">
+        <div class="tile">DO</div>
+        <h3>Docs</h3>
+        <p>Read documentation offline.</p>
+        <code>docs_logos</code>
+        <a class="btn" id="card-docs_logos" href="basecamp://app/docs_logos?repository=https%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json">Install in Basecamp</a>
+      </article>
+  </section>
+  <h2>App packs</h2>
+  <section class="grid two">
+      <article class="card pack">
+        <h3>Starter pack</h3>
+        <p>Contacts, Address book and Notes, the basics for a new install.</p>
+        <code>contacts_test_ui · address_book_ui · notes_ui</code>
+        <a class="btn" id="pack-starter" href="basecamp://install?repository=https%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json&app=contacts_test_ui&app=address_book_ui&app=notes_ui">Install the pack</a>
+      </article>
+      <article class="card pack">
+        <h3>Reading pack</h3>
+        <p>Docs and Contacts.</p>
+        <code>docs_logos · contacts_test_ui</code>
+        <a class="btn" id="pack-reading" href="basecamp://install?repository=https%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json&app=docs_logos&app=contacts_test_ui">Install the pack</a>
+      </article>
+  </section>
+  <footer>
+    Test links Basecamp refuses:
+    <a id="bad-http" href="basecamp://app/address_book_ui?repository=http%3A%2F%2F127.0.0.1%3A8443%2Flogos-repo.json">a repository over http</a> ·
+    <a id="bad-notrepo" href="basecamp://app/address_book_ui?repository=https%3A%2F%2F127.0.0.1%3A8443%2Fnotrepo.json">an address that isn't a repository</a>
+  </footer>
+</body>
+</html>

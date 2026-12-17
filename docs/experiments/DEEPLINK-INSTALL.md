@@ -4,6 +4,7 @@ Status: spec for the experiment on `xAlisher/logos-basecamp` branch `exp-0.4.2/d
 (from `exp-0.4.2/shell`, Basecamp 0.4.2 plus our shell), and a local fork of
 `logos-app-manager-ui` (branch `deeplink-install`, `/extra/tmp/deeplink-install/app-manager-ui`).
 Contract: logos-co/logos-basecamp#626 and its comments. Web side: logos-co/logos-web#421.
+What the build does, for link authors and reviewers: [INSTALL-LINKS.md](INSTALL-LINKS.md).
 
 ## 1. What it does
 
@@ -133,8 +134,10 @@ Primary button: "Add and install" / "Install" / "Add and install N apps" / "Inst
 "Add repository" (nothing checked, repository not added). Disabled when it would do nothing
 or more than 20 are checked ("Up to 20 apps at a time.").
 
-One link at a time: a second link while the dialog is up is refused with the existing
-"Another link is already being handled." toast, as `LinkRequestCoordinator` does today.
+One link at a time (as built in dlb8): a second link replaces the open one while nothing has
+started (loading, the confirm screen, a problem screen, the results); while an add or install
+runs it waits, and the dialog (or, when hidden, a notification) says to open it again when the
+install is done. See [INSTALL-LINKS.md](INSTALL-LINKS.md) for every case.
 
 ## 5. After the button
 

@@ -44,7 +44,15 @@ TestCase {
         function appsWithType(type) { return [{ app: "wallet_ui" }] }
         function homeFeed(max) { return { rows: [], total: 0 } }
         function markObjectsSeen(refs) {}
+        // Home widgets apps provide: what the host's WidgetStore gives, and the buttons sent.
+        property var appWidgets: []
+        property var widgetActions: []
+        function widgetAction(app, widget, action) { widgetActions = widgetActions.concat([[app, widget, action]]) }
     }
+    readonly property var baseApps: [
+        { name: "wallet_ui", displayName: "Wallet", iconPath: "", isLoaded: true },
+        { name: "chat_ui", displayName: "Chat", iconPath: "", isLoaded: false }
+    ]
     property var homeSearch: QtObject {
         signal appsChanged()
         property var catalog: ({ blockchain_ui: { name: "blockchain_ui", title: "Blockchain", icon: "",
@@ -75,6 +83,9 @@ TestCase {
     SignalSpy { id: installs; signalName: "installApp" }
 
     function init() {
+        backend.launcherApps = baseApps
+        backend.appWidgets = []
+        backend.widgetActions = []
         homeStore.layout = ""
         launched.clear(); system.clear(); installs.clear()
     }
@@ -424,5 +435,171 @@ TestCase {
         const widget = find(page, "newTab.widget.welcome")
         verify(last.mapToItem(widget, 0, last.height).y <= widget.height,
                "last button ends at " + last.mapToItem(widget, 0, last.height).y + " of " + widget.height)
+    }
+
+    // ── Home widgets apps provide (docs/custom-shell/WIDGETS.md) ─────────
+    readonly property string npKey: "widget:receiver_ui:now-playing"
+    readonly property var nowPlaying: ({ app: "receiver_ui", id: "now-playing", title: "Now playing",
+                                         description: "The station you're listening to, with Play and Stop.",
+                                         size: "third", live: false, busy: "", failed: "" })
+    function withReceiver(widgets) {
+        backend.launcherApps = baseApps.concat([{ name: "receiver_ui", displayName: "Receiver", iconPath: "",
+                                                  isLoaded: true }])
+        backend.appWidgets = widgets || [nowPlaying]
+    }
+    function live(state, extra) {
+        return Object.assign({}, nowPlaying, { live: true, updated: Date.now(), state: state }, extra || {})
+    }
+    readonly property var stopped: ({ status: { text: "Stopped", tone: "neutral" }, headline: "Not playing",
+                                      detail: "6 stations live",
+                                      rows: [{ title: "Lo-fi Lagoon", subtitle: "Live" }],
+                                      actions: [{ id: "play", label: "Play" }] })
+    function cardPage(width, widgets) {
+        withReceiver(widgets)
+        homeStore.layout = JSON.stringify({ version: 3, hidden: ["welcome"], layouts: {}, added: [npKey] })
+        return makePage(width || 1280)
+    }
+    // The card, once the grid made it as tall as its content (noteNeeds, a frame later).
+    function appCard(page) {
+        tryVerify(() => findChild(page, "newTab.appWidget." + npKey) !== null, 2000, "the card")
+        // Each layout change makes new cards: look them up each time.
+        tryVerify(() => {
+            const widget = findChild(page, "newTab.widget." + npKey)
+            const content = findChild(page, "newTab.appWidget." + npKey)
+            return widget && content && content.mapToItem(widget, 0, content.implicitHeight).y <= widget.height
+        }, 2000, "the card holds its content")
+        return find(page, "newTab.appWidget." + npKey)
+    }
+    function menuEntry(menu, name) {
+        for (let i = 0; i < menu.count; ++i)
+            if (menu.itemAt(i) && menu.itemAt(i).objectName === name) return menu.itemAt(i)
+        verify(false, "no menu entry " + name)
+    }
+
+    function test_add_widget_lists_each_installed_apps_widgets_after_basecamps_own() {
+        withReceiver()
+        const page = makePage(1280)
+        page.editing = true
+        const add = find(page, "newTab.addWidget")
+        waitForRendering(page)
+        mouseClick(add)
+        const item = addEntry(page, npKey)
+        compare(item.text, "Now playing · Receiver")
+        const menu = find(page, "newTab.addMenu")
+        let own = -1, app = -1
+        for (let i = 0; i < menu.count; ++i) {
+            const name = menu.itemAt(i) ? menu.itemAt(i).objectName : ""
+            if (name === "newTab.show.activity:important") own = i
+            if (name === "newTab.show." + npKey) app = i
+        }
+        verify(own >= 0 && own < app, "Basecamp's own first: " + own + " < " + app)
+        tryVerify(() => item.visible)
+        mouseClick(item)
+        tryVerify(() => homeStore.layout.indexOf(npKey) >= 0, 2000, "saved: " + homeStore.layout)
+        page.editing = false
+        appCard(page)
+        // Once on home it is not offered again.
+        compare(page.addableWidgets.indexOf(npKey), -1)
+    }
+
+    function test_a_card_with_no_state_says_open_the_app() {
+        const page = cardPage()
+        const card = appCard(page)
+        const placeholder = find(card, "appWidget.placeholder")
+        verify(placeholder.visible)
+        compare(placeholder.text, "Open Receiver to see this")
+        verify(!find(card, "appWidget.headline").visible, "no old state passed off as current")
+        compare(find(card, "appWidget.title").text, "Now playing")
+        compare(find(card, "appWidget.app").text, "Receiver")
+        mouseClick(find(card, "appWidget.open"))
+        compare(launched.count, 1)
+        compare(launched.signalArguments[0][0], "receiver_ui")
+    }
+
+    function test_a_live_card_draws_the_glance_and_its_buttons_go_to_the_app() {
+        const page = cardPage(1280, [live(stopped)])
+        const card = appCard(page)
+        verify(!find(card, "appWidget.placeholder").visible)
+        compare(find(card, "appWidget.status").text, "Stopped")
+        compare(find(card, "appWidget.headline").text, "Not playing")
+        compare(find(card, "appWidget.detail").text, "6 stations live")
+        compare(find(card, "appWidget.row.0.title").text, "Lo-fi Lagoon")
+        compare(find(card, "appWidget.row.0.subtitle").text, "Live")
+        const play = find(card, "appWidget.action.play")
+        compare(play.text, "Play")
+        mouseClick(play)
+        compare(backend.widgetActions, [["receiver_ui", "now-playing", "play"]])
+        compare(launched.count, 0, "a button is not the card")
+        // The state follows the host's.
+        backend.appWidgets = [live({ status: { text: "Live", tone: "good" }, headline: "Lo-fi Lagoon",
+                                     detail: "Buffer 8 s", actions: [{ id: "stop", label: "Stop" }] })]
+        tryCompare(find(card, "appWidget.headline"), "text", "Lo-fi Lagoon")
+        compare(find(card, "appWidget.status").text, "Live")
+        verify(!findChild(card, "appWidget.action.play"))
+        verify(find(card, "appWidget.action.stop").visible)
+    }
+
+    function test_a_busy_button_waits_and_a_failed_one_says_so() {
+        const page = cardPage(1280, [live(stopped, { busy: "play" })])
+        const card = appCard(page)
+        verify(!find(card, "appWidget.action.play").enabled, "busy until the app answers")
+        verify(find(card, "appWidget.busy").visible)
+        mouseClick(find(card, "appWidget.action.play"))
+        compare(backend.widgetActions.length, 0)
+        backend.appWidgets = [live(stopped, { failed: "Play" })]
+        tryCompare(find(card, "appWidget.failed"), "visible", true)
+        compare(find(card, "appWidget.failed").text, "Couldn't Play")
+        verify(find(card, "appWidget.action.play").enabled)
+        verify(!find(card, "appWidget.busy").visible)
+    }
+
+    function test_tapping_the_card_opens_the_app() {
+        const page = cardPage(1280, [live(stopped)])
+        const card = appCard(page)
+        mouseClick(find(card, "appWidget.headline"))
+        compare(launched.count, 1)
+        compare(launched.signalArguments[0][0], "receiver_ui")
+    }
+
+    function test_the_cards_menu_opens_or_removes_it() {
+        const page = cardPage(1280, [live(stopped)])
+        const card = appCard(page)
+        mouseClick(find(card, "appWidget.more"))
+        const menu = find(card, "appWidget.menu")
+        tryVerify(() => menu.opened)
+        compare(menuEntry(menu, "appWidget.menu.open").text, "Open Receiver")
+        mouseClick(menuEntry(menu, "appWidget.menu.remove"))
+        tryVerify(() => homeStore.layout.indexOf(npKey) < 0, 2000, "removed: " + homeStore.layout)
+        tryVerify(() => findChild(page, "newTab.appWidget." + npKey) === null)
+    }
+
+    function test_a_widget_no_longer_declared_has_no_card() {
+        const page = cardPage()
+        appCard(page)
+        backend.appWidgets = []   // uninstalled, or no longer declared
+        tryVerify(() => findChild(page, "newTab.widget." + npKey) === null, 2000, "its card goes")
+    }
+
+    function test_a_card_fits_a_phone() {
+        const page = cardPage(390, [live(stopped)])
+        page.searchInBar = true
+        const card = appCard(page)
+        const widget = find(page, "newTab.widget." + npKey)
+        const play = find(card, "appWidget.action.play")
+        verify(play.mapToItem(widget, 0, play.height).y <= widget.height, "button inside its card")
+        verify(widget.x + widget.width <= page.width)
+        verify(find(card, "appWidget.more").width >= Theme.size.touchTarget)
+    }
+
+    // An app's new state redraws its card, never home's grid: an app updating
+    // every second must not rebuild every card (or close a menu that is open).
+    function test_a_new_state_keeps_the_cards() {
+        const page = cardPage(1280, [live(stopped)])
+        const card = appCard(page)
+        const apps = find(page, "newTab.widget.apps")
+        backend.appWidgets = [live(Object.assign({}, stopped, { headline: "Lo-fi Lagoon" }))]
+        tryCompare(find(card, "appWidget.headline"), "text", "Lo-fi Lagoon")
+        verify(findChild(page, "newTab.appWidget." + npKey) === card, "the same card")
+        verify(findChild(page, "newTab.widget.apps") === apps, "the same grid")
     }
 }

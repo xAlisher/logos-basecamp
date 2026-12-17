@@ -376,18 +376,39 @@ Rectangle {
     readonly property var saved: HomeGrid.fromSettings(HomeGrid.parse(
         typeof homeStore !== "undefined" && homeStore ? homeStore.layout : ""))
     readonly property var hiddenWidgets: saved.hidden
-    // Home's widgets: the four unless hidden, then the tag widgets added.
+    // Home widgets installed apps declare (docs/custom-shell/WIDGETS.md), by
+    // their HomeGrid id, with what each last showed (the host's WidgetStore).
+    // Setting their sizes in HomeGrid before `layout` reads them.
+    readonly property var appWidgets: {
+        const byId = {}, sizes = {}
+        for (const w of (backend.appWidgets || [])) {
+            const id = HomeGrid.appWidgetId(w.app, w.id)
+            byId[id] = w
+            sizes[id] = w.size
+        }
+        HomeGrid.setAppWidgetSizes(sizes)
+        return byId
+    }
+    // Home's widgets: the four unless hidden, then those added; an app's
+    // only while it is installed and still declares it.
     readonly property var shownWidgets:
-        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0).concat(saved.added)
-    readonly property var layout: HomeGrid.layoutFor(saved.layouts, columns, root.shownWidgets, root.fitRows,
-                                                     root.needRows)
+        HomeGrid.widgetIds().filter(id => saved.hidden.indexOf(id) < 0)
+            .concat(saved.added.filter(id => !HomeGrid.isAppWidget(id) || root.appWidgets[id] !== undefined))
+    readonly property var layout: (root.appWidgets, HomeGrid.layoutFor(saved.layouts, columns, root.shownWidgets,
+                                                                      root.fitRows, root.needRows))
     // What Edit home's Add widget offers: the hidden ones, then Activity for
-    // each tag the feed has (Important and Basecamp first) not on home yet.
+    // each tag the feed has (Important and Basecamp first), then every
+    // installed app's widgets, the ones not on home yet.
     readonly property var addableWidgets: {
         const tags = ["important"].concat(Feed.pills(Feed.merge(root.feed.rows, root.hostRows)).map(p => p.id))
         if (tags.indexOf("basecamp") < 0) tags.splice(1, 0, "basecamp")
-        return root.hiddenWidgets.concat(HomeGrid.optionalWidgetIds(), tags.map(t => HomeGrid.kTagPrefix + t))
+        return root.hiddenWidgets.concat(HomeGrid.optionalWidgetIds(), tags.map(t => HomeGrid.kTagPrefix + t),
+                                         Object.keys(root.appWidgets))
             .filter(id => root.saved.added.indexOf(id) < 0)
+    }
+    // An installed app as home knows it: its row of launcherApps, or its name.
+    function installedApp(name) {
+        return root.apps.find(a => a.name === name) || { name: name, displayName: name }
     }
 
     // Rows a widget's content needs at `w` columns (HomeGrid.layoutFor):
@@ -486,7 +507,10 @@ Rectangle {
              : id === "mining" ? qsTr("Mining")
              : id === "epoch" ? qsTr("Epoch")
              : id === "resources" ? qsTr("Resources")
-             : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id))) : id
+             : HomeGrid.isTagWidget(id) ? qsTr("Activity: %1").arg(Feed.tagText(HomeGrid.tagOf(id)))
+             : root.appWidgets[id] ? qsTr("%1 · %2").arg(root.appWidgets[id].title)
+                                                     .arg(root.installedApp(HomeGrid.appOf(id)).displayName)
+             : id
     }
     function save(hidden, layouts, added) {
         if (typeof homeStore !== "undefined" && homeStore)
@@ -919,8 +943,12 @@ Rectangle {
                            : card.wid === "mining" ? miningWidget
                            : card.wid === "epoch" ? epochWidget
                            : card.wid === "resources" ? resourcesWidget
-                           : HomeGrid.isTagWidget(card.wid) ? tagActivityWidget : null
-            onLoaded: if (HomeGrid.isTagWidget(card.wid)) item.tag = HomeGrid.tagOf(card.wid)
+                           : HomeGrid.isTagWidget(card.wid) ? tagActivityWidget
+                           : HomeGrid.isAppWidget(card.wid) ? appWidget : null
+            onLoaded: {
+                if (HomeGrid.isTagWidget(card.wid)) item.tag = HomeGrid.tagOf(card.wid)
+                if (HomeGrid.isAppWidget(card.wid)) item.key = card.wid
+            }
         }
 
         // Edit home: the card's name on a plate that moves it.
@@ -1237,6 +1265,24 @@ Rectangle {
             onDone: row => root.notificationCenter.done(row.ref)
             onAllDone: root.notificationCenter.doneAll()
             onDismissed: row => root.notificationCenter.dismiss(row.ref)
+        }
+    }
+
+    // A widget an installed app provides: what it last showed, its buttons
+    // back to it alone (the host's widgetAction).
+    Component {
+        id: appWidget
+        AppWidgetCard {
+            property string key: ""
+            readonly property var app: root.installedApp(HomeGrid.appOf(key))
+            objectName: "newTab.appWidget." + key
+            widget: root.appWidgets[key] || ({})
+            appName: app.displayName || app.name
+            appIcon: app.iconPath || ""
+            appFullBleed: app.supportsFullBleedIcon === true
+            onOpenRequested: root.open({ key: app.name })
+            onActionRequested: action => backend.widgetAction(widget.app, widget.id, action)
+            onRemoveRequested: root.hideWidget(key)
         }
     }
 

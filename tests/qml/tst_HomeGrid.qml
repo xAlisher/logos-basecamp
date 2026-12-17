@@ -364,4 +364,33 @@ TestCase {
         compare(block(l, "epoch").h, 2)
         compare(HomeGrid.maxWidth("resources", 3), 1)
     }
+
+    // Home widgets apps provide (docs/custom-shell/WIDGETS.md): one id per
+    // app and widget, added like the optional ones, as wide as declared.
+    function test_app_widgets_are_added_and_as_wide_as_declared() {
+        const id = HomeGrid.appWidgetId("receiver_ui", "now-playing")
+        compare(id, "widget:receiver_ui:now-playing")
+        verify(HomeGrid.isAppWidget(id))
+        verify(HomeGrid.isAddedWidget(id))
+        compare(HomeGrid.appOf(id), "receiver_ui")
+        compare(HomeGrid.appWidgetOf(id), "now-playing")
+        for (const bad of ["widget:receiver_ui", "widget::x", "widget:a b:x", "widget:a:Now", "widget:a:x:y"])
+            verify(!HomeGrid.isAppWidget(bad), bad)
+        const s = HomeGrid.fromSettings(JSON.parse(JSON.stringify(HomeGrid.settingsOf([], {}, [id, "widget:a b:x"]))))
+        compare(s.added, [id])
+        const wide = HomeGrid.appWidgetId("wallet_ui", "balance")
+        HomeGrid.setAppWidgetSizes({ [id]: "third", [wide]: "twoThirds" })
+        compare(HomeGrid.maxWidth(id, 4), 1)
+        compare(HomeGrid.maxWidth(wide, 4), 2)
+        compare(HomeGrid.maxWidth(id, 3), 1)
+        compare(HomeGrid.maxWidth(wide, 3), 2)
+        compare(HomeGrid.maxWidth(wide, 1), 1)
+        // New to home: as wide as it may be, as tall as its content (kMinRows, then needRows).
+        const l = HomeGrid.layoutFor({}, 3, ["recent", id, wide])
+        compare(block(l, id).w, 1)
+        compare(block(l, wide).w, 2)
+        compare(block(l, id).h, HomeGrid.kMinRows)
+        verify(noOverlaps(l))
+        HomeGrid.setAppWidgetSizes({})
+    }
 }

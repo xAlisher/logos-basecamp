@@ -46,10 +46,12 @@ var kOptionalWidgets = [
     { id: "resources", w: 1, h: 8 }
 ]
 function optionalWidgetIds() { return kOptionalWidgets.map(function (w) { return w.id }) }
-// Added rather than built in: an optional widget or an Activity tag one.
-function isAddedWidget(id) { return optionalWidgetIds().indexOf(str(id)) >= 0 || isTagWidget(id) }
-// The block an added widget starts with.
+// Added rather than built in: an optional widget, an Activity tag one or an app's.
+function isAddedWidget(id) { return optionalWidgetIds().indexOf(str(id)) >= 0 || isTagWidget(id) || isAppWidget(id) }
+// The block an added widget starts with; an app's as wide as it may be
+// (maxWidth) and as tall as its content (kMinRows, then layoutFor's needRows).
 function startBlock(id) {
+    if (isAppWidget(id)) return { w: kMaxColumns, h: kMinRows }
     for (var i = 0; i < kOptionalWidgets.length; ++i)
         if (kOptionalWidgets[i].id === id) return kOptionalWidgets[i]
     return kNewBlock
@@ -62,6 +64,19 @@ var kTagPrefix = "activity:"
 function isTagWidget(id) { return /^activity:[A-Za-z0-9_.-]{1,64}$/.test(str(id)) }
 function tagOf(id) { return isTagWidget(id) ? id.slice(kTagPrefix.length) : "" }
 function isActivityWidget(id) { return id === "activity" || isTagWidget(id) }
+// A widget an installed app declares (docs/custom-shell/WIDGETS.md):
+// "widget:<app>:<widget id>". The app says what it shows; home draws it.
+var kAppPrefix = "widget:"
+function appWidgetId(app, id) { return kAppPrefix + app + ":" + id }
+function isAppWidget(id) { return /^widget:[A-Za-z0-9_.-]{1,64}:[a-z0-9-]{1,32}$/.test(str(id)) }
+function appOf(id) { return isAppWidget(id) ? id.split(":")[1] : "" }
+function appWidgetOf(id) { return isAppWidget(id) ? id.split(":")[2] : "" }
+// The size each app widget was declared with ("third" or "twoThirds"), by id.
+// Home sets it from what installed apps declare before it lays the grid out;
+// the one piece of state here, as the size is the app's, not the layout's.
+var appWidgetSizes = ({})
+function setAppWidgetSizes(sizes) { appWidgetSizes = sizes || ({}) }
+
 // A card a third of the grid wide at most: Activity's and Logos Nodes' rows
 // stretch too far to read wider.
 function isNarrowWidget(id) { return isActivityWidget(id) || id === "nodes" || optionalWidgetIds().indexOf(id) >= 0 }
@@ -69,6 +84,8 @@ function isNarrowWidget(id) { return isActivityWidget(id) || id === "nodes" || o
 // The widest a card may be at `columns`: an Activity card a third of the
 // grid (wider, its rows stretch too far to read), at least one column.
 function maxWidth(id, columns) {
+    if (isAppWidget(id))
+        return Math.max(1, Math.floor(columns * (appWidgetSizes[id] === "twoThirds" ? 2 : 1) / 3))
     return isNarrowWidget(id) ? Math.max(1, Math.floor(columns / 3)) : columns
 }
 

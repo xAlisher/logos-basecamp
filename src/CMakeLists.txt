@@ -220,6 +220,7 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/MiningCard.qml
         Basecamp/Shell/EpochCard.qml
         Basecamp/Shell/ResourcesCard.qml
+        Basecamp/Shell/AppWidgetCard.qml
         Basecamp/Shell/DockPanel.qml
 )
 

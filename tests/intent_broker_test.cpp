@@ -266,7 +266,126 @@ private slots:
     void testRequesterUnloadedDuringDwellIsNotPresented();
     void testUserWhoMovesOnDuringDwellIsNotDraggedBack();
     void testDialogOpenedDuringDwellSuppressesTheReturn();
+
+    // A home widget's button (docs/custom-shell/WIDGETS.md §3).
+    void testWidgetActionGoesToTheOwningAppOnlyAndMovesNothing();
+    void testWidgetActionToAStoppedAppIsUnavailableAndStartsNothing();
+    void testWidgetActionToAnAppThatDoesNotTakeItIsUnavailable();
+    void testWidgetActionFromAnAppIsRefused();
+    void testWidgetActionAnswerIsCoercedAndRoutedToTheShell();
 };
+
+namespace {
+// receiver_ui and other_ui both take home.widget.action; spy_ui asks for it.
+// The shell may ask, and only the shell (ShellIntents' restriction).
+struct WidgetWorld {
+    QTemporaryDir root;
+    IntentRegistry registry;
+    FakePresenter presenter;
+    FakeChooser chooser;
+    std::unique_ptr<IntentBroker> broker;
+    FakeEndpoint shell, receiver, other, spy;
+
+    WidgetWorld()
+    {
+        const QByteArray takes = R"({"provides":[{"intent":"home.widget.action"}]})";
+        registry.rebuild({ { QStringLiteral("receiver_ui"), plugin(writeApp(root, QStringLiteral("r"), takes)) },
+                           { QStringLiteral("other_ui"), plugin(writeApp(root, QStringLiteral("o"), takes)) },
+                           { QStringLiteral("spy_ui"), plugin(writeApp(root, QStringLiteral("s"),
+                               R"({"uses":[{"intent":"home.widget.action"}]})")) },
+                           { QStringLiteral("plain_ui"), plugin(writeApp(root, QStringLiteral("p"), "{}")) } },
+                         nullptr, nullptr);
+        registry.registerShellUses(QStringLiteral("main_ui"), { QStringLiteral("home.widget.action") });
+        registry.restrictIntentToRequesters(QStringLiteral("home.widget.action"), { QStringLiteral("main_ui") });
+        presenter.loaded << QStringLiteral("receiver_ui") << QStringLiteral("other_ui")
+                         << QStringLiteral("spy_ui") << QStringLiteral("plain_ui");
+        broker = std::make_unique<IntentBroker>(&registry, &presenter);
+        broker->setTimeouts(1000, 1000, 50);
+        broker->setChooser(&chooser);
+        broker->registerEndpoint(QStringLiteral("main_ui"), &shell);
+        broker->registerEndpoint(QStringLiteral("receiver_ui"), &receiver);
+        broker->registerEndpoint(QStringLiteral("other_ui"), &other);
+        broker->registerEndpoint(QStringLiteral("spy_ui"), &spy);
+    }
+    void press(const QString& app)
+    {
+        broker->submitTo(&shell, QStringLiteral("w-1"), QStringLiteral("home.widget.action"),
+                         { { QStringLiteral("widget"), QStringLiteral("now-playing") },
+                           { QStringLiteral("action"), QStringLiteral("stop") } },
+                         app, QStringLiteral("basecamp"));
+    }
+};
+} // namespace
+
+void TestIntentBroker::testWidgetActionGoesToTheOwningAppOnlyAndMovesNothing()
+{
+    WidgetWorld w;
+    w.press(QStringLiteral("receiver_ui"));
+    QVERIFY(spinUntil([&]() { return !w.receiver.requests.isEmpty(); }, 2000));
+    const FakeEndpoint::Delivered got = w.receiver.requests.first();
+    QCOMPARE(got.intent, QStringLiteral("home.widget.action"));
+    QCOMPARE(got.requesterName, QStringLiteral("basecamp"));
+    QCOMPARE(got.params.value(QStringLiteral("action")).toString(), QStringLiteral("stop"));
+    spin(100);
+    QCOMPARE(w.other.requests.size(), 0);      // no other provider
+    QCOMPARE(w.chooser.presented.size(), 0);   // no chooser
+    QCOMPARE(w.presenter.presented.size(), 0); // not navigation
+    QVERIFY(w.presenter.ensureCalls.isEmpty());
+}
+
+void TestIntentBroker::testWidgetActionToAStoppedAppIsUnavailableAndStartsNothing()
+{
+    WidgetWorld w;
+    w.presenter.loaded.removeAll(QStringLiteral("receiver_ui"));
+    w.press(QStringLiteral("receiver_ui"));
+    QVERIFY(spinUntil([&]() { return !w.shell.results.isEmpty(); }, 2000));
+    QCOMPARE(w.shell.error(), QStringLiteral("unavailable"));
+    QVERIFY(w.presenter.ensureCalls.isEmpty());
+    QCOMPARE(w.receiver.requests.size() + w.other.requests.size(), 0);
+    QCOMPARE(w.chooser.presented.size(), 0);
+}
+
+void TestIntentBroker::testWidgetActionToAnAppThatDoesNotTakeItIsUnavailable()
+{
+    WidgetWorld w;
+    w.press(QStringLiteral("plain_ui"));
+    QVERIFY(spinUntil([&]() { return !w.shell.results.isEmpty(); }, 2000));
+    QCOMPARE(w.shell.error(), QStringLiteral("unavailable"));
+    QCOMPARE(w.receiver.requests.size() + w.other.requests.size(), 0);
+}
+
+// The broker refuses home.widget.action from anyone but the shell, whatever it declares.
+void TestIntentBroker::testWidgetActionFromAnAppIsRefused()
+{
+    WidgetWorld w;
+    w.broker->submit(&w.spy, QStringLiteral("s-1"), QStringLiteral("home.widget.action"),
+                     { { QStringLiteral("widget"), QStringLiteral("now-playing") },
+                       { QStringLiteral("action"), QStringLiteral("stop") } });
+    QVERIFY(spinUntil([&]() { return !w.spy.results.isEmpty(); }, 2000));
+    QCOMPARE(w.spy.error(), QStringLiteral("unavailable"));
+    QCOMPARE(w.receiver.requests.size() + w.other.requests.size(), 0);
+    QCOMPARE(w.chooser.presented.size(), 0);
+    // Nor through the shell's door with an app's endpoint.
+    w.broker->submitTo(&w.spy, QStringLiteral("s-2"), QStringLiteral("home.widget.action"), {},
+                       QStringLiteral("receiver_ui"), QStringLiteral("basecamp"));
+    QVERIFY(spinUntil([&]() { return w.spy.results.size() == 2; }, 2000));
+    QCOMPARE(w.spy.results.last().second.value(QStringLiteral("error")).toString(), QStringLiteral("unavailable"));
+    QCOMPARE(w.receiver.requests.size(), 0);
+}
+
+void TestIntentBroker::testWidgetActionAnswerIsCoercedAndRoutedToTheShell()
+{
+    WidgetWorld w;
+    w.press(QStringLiteral("receiver_ui"));
+    QVERIFY(spinUntil([&]() { return !w.receiver.requests.isEmpty(); }, 2000));
+    // Receiver's own refusal word is not a broker code: it reaches the shell as failed.
+    QVERIFY(w.broker->submitResponse(&w.receiver, w.receiver.requests.first().dispatchId, false, {},
+                                     QStringLiteral("not_allowed")));
+    QCOMPARE(w.shell.results.size(), 1);
+    QCOMPARE(w.shell.results.first().first, QStringLiteral("w-1"));
+    QCOMPARE(w.shell.error(), QStringLiteral("failed"));
+    QCOMPARE(w.presenter.presented.size(), 0);   // no return trip either
+}
 
 void TestIntentBroker::buildTwoProviderWorld(QTemporaryDir& root, IntentRegistry& registry)
 {

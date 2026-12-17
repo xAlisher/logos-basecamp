@@ -17,6 +17,7 @@
 #include "ObjectRanker.h"
 #include "HomeFeed.h"
 #include "ObjectStore.h"
+#include "WidgetStore.h"
 
 #include <QDateTime>
 #include <algorithm>
@@ -231,6 +232,18 @@ MainUIBackend::MainUIBackend(LogosAPI* logosAPI, ICoreRuntime* core,
         ++m_objectsRevision;
         emit objectsRevisionChanged();
     });
+    // Home widgets apps provide (docs/custom-shell/WIDGETS.md). A card's state
+    // lasts while its app runs: an app closed or stopped shows the placeholder.
+    m_widgets = new WidgetStore(this);
+    connect(m_widgets, &WidgetStore::changed, this, &MainUIBackend::appWidgetsChanged);
+    connect(m_uiPluginManager, &UIPluginManager::launcherAppsChanged, this, [this]() {
+        for (const QVariant& w : m_widgets->widgets()) {
+            const QString app = w.toMap().value(QStringLiteral("app")).toString();
+            if (!m_uiPluginManager->isUiAppLoaded(app)) m_widgets->appStopped(app);
+        }
+    });
+    connect(m_uiPluginManager, &UIPluginManager::appBackendStopped, this,
+            [this](const QString& name, QWidget*) { m_widgets->appStopped(name); });
     m_intentPresenter = new UIPluginPresenter(
         m_uiPluginManager,
         [this]() { return m_currentActiveSectionIndex; },
@@ -612,6 +625,14 @@ void MainUIBackend::wireIntents()
         [this](const QString& dispatchId, const QString& intent,
                const QVariantMap& params, const QString& requesterName) {
             return deliverShellIntent(dispatchId, intent, params, requesterName);
+        },
+        // The answer to a home widget's button (widgetAction).
+        [this](const QString& requestId, const QVariantMap& envelope) {
+            const auto it = m_widgetActions.constFind(requestId);
+            if (it == m_widgetActions.cend()) return;
+            const quint64 token = it.value();
+            m_widgetActions.erase(it);
+            m_widgets->actionEnded(token, envelope.value(QStringLiteral("ok")).toBool());
         });
     // The confirmation lets go of it before the queue shows the next, which
     // it would otherwise refuse as one already open.
@@ -720,6 +741,9 @@ int MainUIBackend::deliverShellIntent(const QString& dispatchId, const QString& 
     // Objects for search: the same, kept by the ObjectStore.
     if (intent == kObjectsPublishIntent || intent == kObjectsRetractIntent)
         return serviceObjects(dispatchId, intent, params, requesterName);
+    // Home widgets: the same, kept by the WidgetStore.
+    if (intent == kWidgetsUpdateIntent)
+        return serviceWidgets(dispatchId, params, requesterName);
 
     // One approved change at a time, whichever app asks (ConfirmationQueue).
     if (kPackageConfirmIntents.contains(intent)) {
@@ -914,6 +938,14 @@ void MainUIBackend::rebuildIntentRegistry()
     // An app that no longer declares publishing (or is gone) loses its objects.
     if (m_objects)
         m_objects->retainApps(m_intentRegistry->modulesUsing(kObjectsPublishIntent));
+    // What Add widget offers: the widgets of every app that may update them.
+    if (m_widgets) {
+        QList<WidgetStore::AppDeclaration> declared;
+        for (const QString& app : m_intentRegistry->modulesUsing(kWidgetsUpdateIntent))
+            declared << WidgetStore::AppDeclaration{ app, m_intentRegistry->widgetsOf(app),
+                                                     m_intentRegistry->declaresProvide(app, kWidgetActionIntent) };
+        m_widgets->setDeclared(declared);
+    }
 
     // Surface what was skipped or refused. Without this a malformed `uses`
     // block is invisible: the app's request comes back `not_declared` and the
@@ -1770,6 +1802,43 @@ int MainUIBackend::serviceObjects(const QString& dispatchId, const QString& inte
         respondToShellIntent(dispatchId, error.isEmpty(), error.isEmpty() ? data : QVariant(), error);
     });
     return 1;
+}
+
+// ── Home widgets ────────────────────────────────────────────────────────────
+
+int MainUIBackend::serviceWidgets(const QString& dispatchId, const QVariantMap& params,
+                                  const QString& requesterName)
+{
+    // The app is the requester the broker attests, never a payload field; a
+    // link is never one.
+    QString error;
+    if (requesterName.isEmpty()
+        || (m_intentRegistry && m_intentRegistry->isLinkRequester(requesterName)))
+        error = QStringLiteral("bad_request");
+    else
+        error = m_widgets->update(appOrSelf(requesterName), params);
+    QTimer::singleShot(0, this, [this, dispatchId, error]() {
+        respondToShellIntent(dispatchId, error.isEmpty(), QVariant(), error);
+    });
+    return 1;
+}
+
+QVariantList MainUIBackend::appWidgets() const
+{
+    return m_widgets ? m_widgets->widgets() : QVariantList();
+}
+
+void MainUIBackend::widgetAction(const QString& app, const QString& widget, const QString& action)
+{
+    // Only an action the card shows, one at a time (WidgetStore), and only to
+    // that app, which is not brought forward (IntentBroker::submitTo).
+    const quint64 token = m_widgets ? m_widgets->beginAction(app, widget, action) : 0;
+    if (token == 0 || !m_intentBroker || !m_shellEndpoint) return;
+    const QString requestId = QStringLiteral("widget-action-%1").arg(token);
+    m_widgetActions.insert(requestId, token);
+    m_intentBroker->submitTo(m_shellEndpoint.get(), requestId, kWidgetActionIntent,
+                             { { QStringLiteral("widget"), widget }, { QStringLiteral("action"), action } },
+                             app, kWidgetActionRequester);
 }
 
 namespace {

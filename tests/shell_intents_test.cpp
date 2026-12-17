@@ -38,6 +38,7 @@ private slots:
     void testModuleDeclarationRestrictsEveryConfirmIntent();
     void testNotificationsArePostedNotNavigatedOrLinked();
     void testAppsCannotClaimNotifications();
+    void testOnlyTheShellSendsWidgetActions();
 
 private:
     static IntentRegistry* freshRegistry(QObject* parent)
@@ -337,6 +338,32 @@ void TestShellIntents::testAppsCannotClaimNotifications()
     QCOMPARE(resolution.found.first().moduleName, QStringLiteral("main_ui"));
     QVERIFY(registry->declaresUse(QStringLiteral("radio_ui"), post));
     QCOMPARE(registry->modulesUsing(post), QStringList{ QStringLiteral("radio_ui") });
+}
+
+// Home widgets (docs/custom-shell/WIDGETS.md): apps update their cards through
+// a service the shell provides, and the cards' buttons go back as
+// home.widget.action, which only Basecamp may send: the registry refuses any
+// other requester, and intents_module is told the same.
+void TestShellIntents::testOnlyTheShellSendsWidgetActions()
+{
+    QCOMPARE(ShellIntents::kWidgetsUpdateIntent, QStringLiteral("basecamp.widgets.update"));
+    QCOMPARE(ShellIntents::kWidgetActionIntent, QStringLiteral("home.widget.action"));
+    QCOMPARE(ShellIntents::kWidgetActionRequester, QStringLiteral("basecamp"));
+    QVERIFY(ShellIntents::kServiceIntents.contains(ShellIntents::kWidgetsUpdateIntent));
+    QVERIFY(ShellIntents::kShellUses.contains(ShellIntents::kWidgetActionIntent));
+    QVERIFY(!ShellIntents::kWebReachableIntents.contains(ShellIntents::kWidgetActionIntent));
+
+    QObject owner;
+    IntentRegistry* registry = freshRegistry(&owner);
+    QVERIFY(registry->declaresUse(QStringLiteral("main_ui"), ShellIntents::kWidgetActionIntent));
+    QVERIFY(registry->requesterAllowed(ShellIntents::kWidgetActionIntent, QStringLiteral("main_ui")));
+    QVERIFY(!registry->requesterAllowed(ShellIntents::kWidgetActionIntent, QStringLiteral("receiver_ui")));
+    QVERIFY(!registry->requesterAllowed(ShellIntents::kWidgetActionIntent, QStringLiteral("basecamp")));
+
+    const QJsonObject restricted = ShellIntents::moduleDeclaration(
+        QStringLiteral("main_ui"), QStringLiteral("Logos"), QString(), QStringLiteral("logos_link"))
+        .value(QStringLiteral("restricted")).toObject();
+    QCOMPARE(strings(restricted.value(ShellIntents::kWidgetActionIntent)), QStringList{ QStringLiteral("main_ui") });
 }
 
 QTEST_MAIN(TestShellIntents)

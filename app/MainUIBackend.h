@@ -105,6 +105,9 @@ class MainUIBackend : public QObject {
     // What apps published for search (basecamp.objects.publish): bumped on
     // every change, so a view searching with searchObjects() asks again.
     Q_PROPERTY(int objectsRevision READ objectsRevision NOTIFY objectsRevisionChanged)
+    // Home widgets that installed apps declare, with what each last showed
+    // (WidgetStore::widgets): what Add widget offers and the cards draw.
+    Q_PROPERTY(QVariantList appWidgets READ appWidgets NOTIFY appWidgetsChanged)
     // Most-recently-closed apps, persisted across restarts.
     Q_PROPERTY(QVariantList recentlyClosedApps READ recentlyClosedApps NOTIFY recentlyClosedAppsChanged)
     Q_PROPERTY(QString currentVisibleApp READ currentVisibleApp NOTIFY currentVisibleAppChanged)
@@ -215,6 +218,9 @@ public:
     Q_INVOKABLE void clearFeed();
     // A view showed these objects (ids from the store, a feed row's `ref`).
     Q_INVOKABLE void markObjectsSeen(const QStringList& ids);
+    QVariantList appWidgets() const;
+    // A card's button: home.widget.action to `app` alone, if the card shows it.
+    Q_INVOKABLE void widgetAction(const QString& app, const QString& widget, const QString& action);
     int objectsRevision() const { return m_objectsRevision; }
     qint64 feedClearedAt() const;
     QVariantList recentlyClosedApps() const;
@@ -427,6 +433,7 @@ public slots:
 signals:
     void notificationAppsChanged();
     void objectsRevisionChanged();
+    void appWidgetsChanged();
     void currentActiveSectionIndexChanged();
 
     void launcherAppsChanged();
@@ -667,6 +674,9 @@ private:
     int m_objectsRevision = 0;
     int serviceObjects(const QString& dispatchId, const QString& intent,
                        const QVariantMap& params, const QString& requesterName);
+    class WidgetStore* m_widgets = nullptr;
+    QHash<QString, quint64> m_widgetActions;   // request id -> WidgetStore token
+    int serviceWidgets(const QString& dispatchId, const QVariantMap& params, const QString& requesterName);
     struct ChooserAsk { QString intent; QString requester; };
     QHash<QString, ChooserAsk> m_chooserAsks;   // on screen or queued, by dispatch
     void requestIntentChooser(const QString& id, const QString& intent,

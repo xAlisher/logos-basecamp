@@ -45,12 +45,22 @@ inline const QString kNotificationsPostIntent = QStringLiteral("basecamp.notific
 inline const QString kObjectsPublishIntent = QStringLiteral("basecamp.objects.publish");
 inline const QString kObjectsRetractIntent = QStringLiteral("basecamp.objects.retract");
 
+// Home widgets that apps provide (docs/custom-shell/WIDGETS.md). An app says
+// what its card shows: `{ widget, state }`, serviced in C++ (WidgetStore);
+// the app is the attested requester. NOT navigation and NOT web-reachable.
+inline const QString kWidgetsUpdateIntent = QStringLiteral("basecamp.widgets.update");
+// A card's button, back to the app that owns the card: `{ widget, action }`.
+// Only the shell may send it (restricted below), under this requester name.
+inline const QString kWidgetActionIntent = QStringLiteral("home.widget.action");
+inline const QString kWidgetActionRequester = QStringLiteral("basecamp");
+
 // Everything the shell provides that is serviced without a dialog or a move:
 // in its provides, in neither list above.
 inline const QStringList kServiceIntents = {
     kNotificationsPostIntent,
     kObjectsPublishIntent,
     kObjectsRetractIntent,
+    kWidgetsUpdateIntent,
 };
 
 // Which of the shell's own capabilities a URL clicked outside Basecamp may
@@ -80,6 +90,7 @@ inline const QStringList kShellUses = {
     QStringLiteral("packages.install"),
     QStringLiteral("apps.install"),
     QStringLiteral("apps.search"),
+    kWidgetActionIntent,
 };
 
 // Declare the shell's provides, hand-offs, uses and requester restrictions:

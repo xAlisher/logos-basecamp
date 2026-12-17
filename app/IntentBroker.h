@@ -119,6 +119,14 @@ public:
     void abandon(IntentEndpoint* from, const QStringList& requestIds);
     void endpointDestroyed(IntentEndpoint* endpoint);
 
+    // A home widget's button (docs/custom-shell/WIDGETS.md §3): `intent` to
+    // the one app `provider`, with no chooser, no other provider and no
+    // navigation, which sees `requesterLabel` as its requester. The usual
+    // gates hold (declared, permitted requester, declared params); it is
+    // `unavailable` unless `provider` is running and provides `intent`.
+    void submitTo(IntentEndpoint* from, const QString& requestId, const QString& intent,
+                  const QVariantMap& params, const QString& provider, const QString& requesterLabel);
+
     // ── Called by the chooser ───────────────────────────────────────────
     //
     // It reports a DECISION and routes nothing itself, which is what lets it be
@@ -205,8 +213,14 @@ private:
         bool didNavigate = false;
         qint64 navigatedAtMs = 0;
         bool isHandoff = false;
+
+        // submitTo(): the only provider, never presented, and the name it sees.
+        bool targeted = false;
+        QString onlyProvider;
+        QString requesterLabel;
     };
 
+    void enqueue(PendingRequest request, const QVariantMap& params);
     void startRequest(const QString& dispatchId);
     void chooseProvider(const QString& dispatchId, const QString& providerName);
     void dispatchTo(const QString& dispatchId);

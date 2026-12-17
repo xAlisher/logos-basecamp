@@ -25,6 +25,8 @@ void registerWith(IntentRegistry* registry,
 
     for (const QString& intent : logos::defaultapps::restrictedIntents())
         registry->restrictIntentToRequesters(intent, logos::defaultapps::requestersFor(intent));
+    // A home widget's button: from the shell, never from an app.
+    registry->restrictIntentToRequesters(kWidgetActionIntent, {shellModuleName});
 }
 
 QJsonObject moduleDeclaration(const QString& shellModuleName,
@@ -43,6 +45,7 @@ QJsonObject moduleDeclaration(const QString& shellModuleName,
         if (backends.isEmpty()) backends << shellModuleName;
         restricted.insert(intent, QJsonArray::fromStringList(backends));
     }
+    restricted.insert(kWidgetActionIntent, QJsonArray{shellModuleName});
     return QJsonObject{
         {QStringLiteral("name"), shellModuleName},
         {QStringLiteral("reservedPrefix"), QStringLiteral("basecamp.")},

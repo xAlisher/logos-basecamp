@@ -175,6 +175,9 @@ public:
     // Every module whose manifest declares `uses` of this intent, sorted.
     QStringList modulesUsing(const QString& intent) const;
     bool declaresProvide(const QString& moduleName, const QString& intent) const;
+    // An installed app's metadata.json `widgets`, as it is on disk; invalid
+    // when it declares none (docs/custom-shell/WIDGETS.md, read by WidgetStore).
+    QVariant widgetsOf(const QString& moduleName) const;
 
     // Core modules' own declarations, for directory() alone. `installDirs`
     // maps each module to its directory; only one whose metadata.json says
@@ -252,6 +255,7 @@ private:
     QString     m_linkModuleName;
     QStringList m_shellWebIntents;   // code-declared, survives rebuild()
     QSet<QString> m_webReachable;    // from disk records, rebuilt each time
+    QHash<QString, QVariant> m_widgets;   // metadata.json `widgets`, by module
     QSet<QString> m_installableWeb;  // "moduleName/intent" from the catalog
     std::optional<std::pair<QMap<QString, QStringList>, QMap<QString, QStringList>>>
         m_installableInput;

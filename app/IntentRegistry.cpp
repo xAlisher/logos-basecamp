@@ -130,6 +130,7 @@ void IntentRegistry::reset()
     m_entries.clear();
     m_diagnostics.clear();
     m_webReachable.clear();
+    m_widgets.clear();
     m_installableInput.reset();
 }
 
@@ -348,6 +349,9 @@ void IntentRegistry::ingestRecord(const QString& moduleName,
         }
     }
 
+    if (onDisk.contains(QStringLiteral("widgets")))
+        m_widgets.insert(moduleName, onDisk.value(QStringLiteral("widgets")));
+
     if (provides.isEmpty() && uses.isEmpty())
         return;
 
@@ -360,6 +364,11 @@ void IntentRegistry::ingestRecord(const QString& moduleName,
     entry.iconSource = iconFor ? iconFor(moduleName) : QString();
     if (entry.displayName.isEmpty()) entry.displayName = moduleName;
     m_entries.insert(moduleName, entry);
+}
+
+QVariant IntentRegistry::widgetsOf(const QString& moduleName) const
+{
+    return m_widgets.value(moduleName);
 }
 
 bool IntentRegistry::setInstallableProviders(

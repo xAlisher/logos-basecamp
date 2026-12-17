@@ -45,6 +45,7 @@ private slots:
     void testAmbiguousIsSortedByModuleName();
     void testNoProviderIsNone();
     void testDeclaresUseAndProvide();
+    void testWidgetsAreKeptAsDeclaredOnDisk();
     void testReservedNamespaceRefusedFromApps();
     void testPlatformNamespaceRefusedFromApps();
     void testShellMayProvideReservedNamespace();
@@ -139,6 +140,28 @@ void TestIntentRegistry::testDeclaresUseAndProvide()
 
     QVERIFY(registry.declaresProvide(QStringLiteral("chat_ui"), QStringLiteral("chat.open")));
     QVERIFY(!registry.declaresProvide(QStringLiteral("chat_ui"), QStringLiteral("packages.show")));
+}
+
+// Home widgets (docs/custom-shell/WIDGETS.md §1): the installed metadata.json's
+// `widgets`, read with the rest of the app's declarations and gone with it.
+void TestIntentRegistry::testWidgetsAreKeptAsDeclaredOnDisk()
+{
+    QTemporaryDir root;
+    const QString radio = makeApp(root, QStringLiteral("radio"),
+        R"({"uses":[{"intent":"basecamp.widgets.update"}],
+            "widgets":[{"id":"now-playing","title":"Now playing","size":"third"}]})");
+    const QString chat = makeApp(root, QStringLiteral("chat"), R"({"uses":[{"intent":"chat.open"}]})");
+
+    IntentRegistry registry;
+    registry.rebuild({ { QStringLiteral("receiver_ui"), plugin(radio) },
+                       { QStringLiteral("chat_ui"), plugin(chat) } }, nullptr, nullptr);
+    const QVariantList widgets = registry.widgetsOf(QStringLiteral("receiver_ui")).toList();
+    QCOMPARE(widgets.size(), 1);
+    QCOMPARE(widgets.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("now-playing"));
+    QVERIFY(!registry.widgetsOf(QStringLiteral("chat_ui")).isValid());
+
+    registry.rebuild({ { QStringLiteral("chat_ui"), plugin(chat) } }, nullptr, nullptr);
+    QVERIFY(!registry.widgetsOf(QStringLiteral("receiver_ui")).isValid());
 }
 
 void TestIntentRegistry::testReservedNamespaceRefusedFromApps()

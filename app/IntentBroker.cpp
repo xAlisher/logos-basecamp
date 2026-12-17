@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <algorithm>
+
 namespace {
 
 constexpr int kSweepIntervalMs = 250;
@@ -130,6 +132,31 @@ void IntentBroker::submit(IntentEndpoint* from, const QString& requestId,
 {
     if (!from)
         return;
+    PendingRequest request;
+    request.requestId = requestId;
+    request.requester = from;
+    request.intent = intent;
+    enqueue(request, params);
+}
+
+void IntentBroker::submitTo(IntentEndpoint* from, const QString& requestId, const QString& intent,
+                            const QVariantMap& params, const QString& provider, const QString& requesterLabel)
+{
+    if (!from)
+        return;
+    PendingRequest request;
+    request.requestId = requestId;
+    request.requester = from;
+    request.intent = intent;
+    request.targeted = true;
+    request.onlyProvider = provider;
+    request.requesterLabel = requesterLabel;
+    enqueue(request, params);
+}
+
+void IntentBroker::enqueue(PendingRequest request, const QVariantMap& params)
+{
+    const QString intent = request.intent;
 
     // Type bound, before anything is recorded: can this value cross between two
     // QML engines at all — depth, size, and a closed type list refusing QObject*
@@ -145,12 +172,8 @@ void IntentBroker::submit(IntentEndpoint* from, const QString& requestId,
             << "— a payload must be plain data (see isCanonicalPayload)";
     }
 
-    PendingRequest request;
     request.dispatchId = mintDispatchId();
-    request.requestId = requestId;
-    request.requester = from;
-    request.requesterName = nameForEndpoint(from);
-    request.intent = intent;
+    request.requesterName = nameForEndpoint(request.requester);
     request.params = params;
     request.phase = Phase::Accepted;
     request.acceptedAtMs = nowMs();
@@ -207,6 +230,23 @@ void IntentBroker::startRequest(const QString& dispatchId)
             << "IntentBroker: refusing" << intent << "from" << requesterName
             << "— not a permitted requester";
         failWithFloor(dispatchId, logos::intent::errUnavailable());
+        return;
+    }
+
+    // A home widget's button: the one app it names, running and providing the
+    // intent, or nothing. No chooser, no install offer, no loading it.
+    if (it->targeted) {
+        const QString only = it->onlyProvider;
+        const IntentRegistry::Resolution found = m_registry->resolveFor(requesterName, intent);
+        const bool provides = !only.isEmpty()
+            && std::any_of(found.found.cbegin(), found.found.cend(),
+                           [&only](const IntentRegistry::ProviderEntry& e) { return e.moduleName == only; });
+        if (!provides || !m_presenter || !m_presenter->isAppLoaded(only)) {
+            failWithFloor(dispatchId, logos::intent::errUnavailable());
+            return;
+        }
+        it->providerName = only;
+        dispatchTo(dispatchId);
         return;
     }
 
@@ -578,12 +618,13 @@ void IntentBroker::dispatchTo(const QString& dispatchId)
     const QString providerName = it->providerName;
     const QString intent = it->intent;
     const QVariantMap params = it->params;
-    const QString requesterName = it->requesterName;
+    const QString requesterName = it->targeted ? it->requesterLabel : it->requesterName;
 
     // Not for the shell: it has no widget to raise, and its handler does its
     // own navigating (the repositories intent lands the user on Settings).
-    // Calling presentApp here would either no-op or fight that.
-    if (m_presenter && !isShellProvider(providerName)) {
+    // Calling presentApp here would either no-op or fight that. Nor for a
+    // widget's button, which is not navigation.
+    if (m_presenter && !isShellProvider(providerName) && !it->targeted) {
         m_presenter->presentApp(providerName);
         it = m_pending.find(dispatchId);
         if (it == m_pending.end())

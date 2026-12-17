@@ -349,6 +349,7 @@ set(PROJECT_SOURCES
     NotificationCenter.cpp
     DesktopNotifier.cpp
     ObjectStore.cpp
+    WidgetStore.cpp
     ObjectRanker.cpp
     HomeFeed.cpp
     ShellIntents.cpp

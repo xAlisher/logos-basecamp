@@ -612,7 +612,8 @@ IntentDialog {
             LogosListView {
                 objectName: "linkInstallApps"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, 4.5 * d.rowHeight)
+                // Four and a half of its rows: a cut row says the list goes on.
+                Layout.preferredHeight: count > 0 ? Math.min(contentHeight, 4.5 * contentHeight / count) : 0
                 visible: root.phase === "ready"
                 model: d.apps
                 interactive: contentHeight > height
@@ -731,6 +732,7 @@ IntentDialog {
                             visible: row.hasDetails
                             flat: true
                             iconSource: LogosIcons.arrowRight
+                            iconColor: Theme.palette.textSecondary
                             Accessible.name: qsTr("%1, details").arg(row.modelData.displayName || row.appName)
                             onClicked: d.openDrill(row.appName)
                         }
@@ -800,13 +802,16 @@ IntentDialog {
                                 color: Theme.palette.text
                                 elide: Text.ElideRight
                             }
+                            // One line; a failure's whole message is behind Details.
                             LogosText {
+                                id: stateLine
+
                                 objectName: "linkInstallItemState_" + item.itemName
                                 Layout.fillWidth: true
                                 text: d.itemText(item.modelData)
                                 font.pixelSize: Theme.typography.secondaryText
                                 color: item.failed ? Theme.palette.error : Theme.palette.textSecondary
-                                wrapMode: Text.Wrap
+                                elide: Text.ElideRight
                             }
                         }
 
@@ -814,7 +819,8 @@ IntentDialog {
                             objectName: "linkInstallItemDetails_" + item.itemName
                             Layout.alignment: Qt.AlignVCenter
                             compact: true
-                            visible: item.failed && (item.modelData.error || "") !== ""
+                            // Only when there is more to read than the line shows.
+                            visible: item.failed && (item.modelData.error || "") !== "" && (stateLine.truncated || item.modelData.error.trim() !== d.firstSentence(item.modelData.error))
                             text: item.expanded ? qsTr("Hide details") : qsTr("Details")
                             onClicked: item.expanded = !item.expanded
                         }
@@ -885,6 +891,10 @@ IntentDialog {
             text: qsTr("Back")
             font.pixelSize: Theme.typography.secondaryText
             color: Theme.palette.textSecondary
+
+            TapHandler {
+                onTapped: backRow.back()
+            }
         }
     }
 
@@ -1133,7 +1143,7 @@ IntentDialog {
                 }
                 LogosText {
                     Layout.fillWidth: true
-                    text: [page.app.version || "", page.app.releasedAt ? qsTr("released %1").arg(page.app.releasedAt) : "", page.app.downloadSize > 0 ? qsTr("%1 to download").arg(Downloads.bytes(page.app.downloadSize)) : ""].filter(s => s !== "").join(" · ")
+                    text: [page.app.version || "", page.app.releasedAt ? qsTr("released %1").arg(page.app.releasedAt.slice(0, 10)) : "", page.app.downloadSize > 0 ? qsTr("%1 to download").arg(Downloads.bytes(page.app.downloadSize)) : ""].filter(s => s !== "").join(" · ")
                     font.pixelSize: Theme.typography.secondaryText
                     color: Theme.palette.text
                     wrapMode: Text.Wrap

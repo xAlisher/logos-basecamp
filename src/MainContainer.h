@@ -75,6 +75,7 @@ private slots:
     void tabLaunchApp(const QString& name);
     void tabInstallApp(const QString& name, const QString& repositoryUrl);
     void closeActivity();
+    void openNotificationSettings();
     // Notifications (docs/experiments/NOTIFICATIONS.md).
     void onNotificationsChanged();
     void placeToasts();

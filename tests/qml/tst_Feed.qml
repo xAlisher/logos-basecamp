@@ -1,6 +1,8 @@
 import QtQuick
 import QtTest
 
+import Logos.Theme
+
 // Directory import, not `import Basecamp.Shell` — see tst_IntentInstallDialog.
 import "../../src/Basecamp/Shell"
 import "../../src/Basecamp/Shell/Feed.js" as Feed
@@ -312,5 +314,59 @@ TestCase {
         findChild(card, "feed.clear").activated("")
         compare(cleared, 1)
         compare(findChild(card, "feed.important.all").text, "Clear")
+    }
+
+    // ── The panel's settings button (the phone page's header) ────────────
+    // Context ActivityPanel reads: `backend`, `activityLog`, `shellPrefs`.
+    property QtObject backend: QtObject {
+        property var notifications: null
+        property int objectsRevision: 0
+        property var launcherApps: []
+        function homeFeed(max) { return { rows: [], total: 0 } }
+        function markObjectsSeen(refs) {}
+        function clearFeed() {}
+    }
+    property QtObject activityLog: QtObject {
+        property var entries: []
+        function clear() {}
+    }
+    property QtObject shellPrefs: QtObject { property bool toastsMuted: false }
+    Component {
+        id: panelComp
+        ActivityPanel { width: 390; height: 640 }
+    }
+    SignalSpy { id: settingsSpy; signalName: "notificationSettingsRequested" }
+    property real savedViewWidth: 0
+    function initTestCase() { savedViewWidth = Theme.viewWidth }
+    function cleanup() { Theme.viewWidth = savedViewWidth }
+
+    function test_the_phone_panel_has_notification_settings_just_before_close() {
+        Theme.viewWidth = 390   // touch sizes, as the page above the one bar
+        const panel = createTemporaryObject(panelComp, testCase.Window.window.contentItem, { compact: true })
+        settingsSpy.target = panel; settingsSpy.clear()
+        waitForRendering(panel)
+        const settings = findChild(panel, "activityPanel.feed.settings")
+        const close = findChild(panel, "activityPanel.feed.close")
+        verify(settings && settings.visible, "a settings button")
+        verify(close.visible)
+        compare(settings.parent, close.parent, "in the header's row")
+        // Just before ✕: nothing shown between them.
+        verify(settings.x + settings.width <= close.x)
+        for (const sibling of close.parent.children)
+            if (sibling !== settings && sibling !== close && sibling.visible)
+                verify(sibling.x + sibling.width <= settings.x, "nothing between: " + sibling.objectName)
+        // A 44 px hit area at touch density.
+        verify(settings.width >= Theme.size.touchTarget, "width " + settings.width)
+        verify(settings.height >= Theme.size.touchTarget, "height " + settings.height)
+        compare(settings.Accessible.name, "Notification settings")
+        mouseClick(settings)
+        compare(settingsSpy.count, 1)
+    }
+
+    function test_the_desktop_panel_has_no_settings_button() {
+        const panel = createTemporaryObject(panelComp, testCase.Window.window.contentItem, { compact: false })
+        waitForRendering(panel)
+        verify(!findChild(panel, "activityPanel.feed.settings").visible)
+        verify(findChild(panel, "activityPanel.feed.close").visible)
     }
 }

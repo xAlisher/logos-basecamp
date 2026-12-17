@@ -21,6 +21,12 @@ Rectangle {
     id: root
 
     signal closeRequested()
+    // The phone page's settings button: Settings, at Notifications (MainContainer).
+    signal notificationSettingsRequested()
+
+    // The page above the one bar at phone width (MainContainer): a
+    // settings button before ✕. The panel on the right edge has none.
+    property bool compact: false
 
     // The panel is on screen (MainContainer): the objects it shows are seen.
     property bool looking: false
@@ -62,11 +68,13 @@ Rectangle {
         newIds: root.newIds
         filterable: true
         closable: true
+        settingsable: root.compact
         muteable: typeof shellPrefs !== "undefined" && !!shellPrefs
         muted: muteable && shellPrefs.toastsMuted
         onMuteToggled: shellPrefs.toastsMuted = !shellPrefs.toastsMuted
         onClearRequested: { backend.clearFeed(); activityLog.clear() }
         onCloseRequested: root.closeRequested()
+        onSettingsRequested: root.notificationSettingsRequested()
         onActivated: row => {
             // Close first: opening the sender moves the window's focus.
             root.closeRequested()

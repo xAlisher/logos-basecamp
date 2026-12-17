@@ -17,6 +17,8 @@ Item {
 
     // Settings at Repositories (home's Manage repositories, via MainContainer).
     function showRepositories() { settingsView.showRepositories() }
+    // Settings at Notifications (the phone Activity page's settings button).
+    function showNotifications() { settingsView.showNotifications() }
 
     Connections {
         target: backend

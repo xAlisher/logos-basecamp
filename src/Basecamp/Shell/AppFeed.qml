@@ -25,6 +25,7 @@ import "Feed.js" as Feed
 //   newIds      row id -> true: new on this visit (a dot)
 //   filterable  one row of filter pills over the feed, the rest under More (the panel, #44)
 //   closable    a close button (the panel)
+//   settingsable a settings button just before it (the panel as the phone page)
 ColumnLayout {
     id: root
 
@@ -40,6 +41,9 @@ ColumnLayout {
     // Earlier's Clear (empties the whole feed): off where the card shows part
     // of it (an Activity widget for one tag), so it never clears rows unseen.
     property bool clearable: true
+    // A settings button just before the close button (the panel as the
+    // phone page): the notification settings (settingsRequested).
+    property bool settingsable: false
     // A bell before the close button (the panel): toasts on or off.
     property bool muteable: false
     property bool muted: false
@@ -58,6 +62,7 @@ ColumnLayout {
     signal allDone()
     signal clearRequested()
     signal closeRequested()
+    signal settingsRequested()
     signal muteToggled()
 
     // The filter (filterable): a pill, "" all, "basecamp" or a type.
@@ -141,6 +146,15 @@ ColumnLayout {
                 placement: LogosToolTip.Bottom
                 visible: parent.hovered
             }
+        }
+        LogosIconButton {
+            objectName: root.objectName + ".settings"
+            visible: root.closable && root.settingsable
+            iconSource: BasecampIcons.settings
+            iconColor: isActive ? Theme.palette.text : Theme.palette.textTertiary
+            flat: true
+            Accessible.name: qsTr("Notification settings")
+            onClicked: root.settingsRequested()
         }
         LogosIconButton {
             objectName: root.objectName + ".close"

@@ -401,6 +401,10 @@ void MainContainer::setupUi()
                 // Phone sizes (Theme.touch) when it is the page above the one bar.
                 Logos::ThemeManager::followViewWidth(qobject_cast<QQuickItem*>(root));
                 connect(root, SIGNAL(closeRequested()), this, SLOT(closeActivity()));
+                connect(root, SIGNAL(notificationSettingsRequested()), this, SLOT(openNotificationSettings()));
+                // A hot reload keeps the phone page's header (set again in searchInBar).
+                if (m_tabArea)
+                    root->setProperty("compact", m_tabArea->isCompact());
             });
         m_activityWidget->hide();
     }
@@ -999,6 +1003,9 @@ void MainContainer::setupTabsUi()
         }
         if (m_toastWidget && m_toastWidget->rootObject())
             m_toastWidget->rootObject()->setProperty("compact", compact);
+        // The phone page's header: a settings button before ✕.
+        if (m_activityWidget && m_activityWidget->rootObject())
+            m_activityWidget->rootObject()->setProperty("compact", compact);
         placeToasts();
         if (m_newTabWidget && m_newTabWidget->rootObject())
             m_newTabWidget->rootObject()->setProperty("searchInBar", compact);
@@ -1404,6 +1411,16 @@ void MainContainer::tabInstallApp(const QString& name, const QString& repository
 void MainContainer::closeActivity()
 {
     setActivityOpen(false);
+}
+
+void MainContainer::openNotificationSettings()
+{
+    // The phone Activity page's settings button: Settings, at Notifications
+    // (which apps may notify, and how).
+    setActivityOpen(false);
+    openSystemTab(QStringLiteral("sys:settings"));
+    if (QObject* root = m_contentWidget ? m_contentWidget->rootObject() : nullptr)
+        QMetaObject::invokeMethod(root, "showNotifications");
 }
 
 void MainContainer::placeActivity()

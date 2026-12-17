@@ -96,6 +96,7 @@ Rectangle {
         settingsSections.currentIndex = d.sectionIntents
         intentsView.showRule(intent, requester)
     }
+    function showNotifications() { settingsSections.currentIndex = d.sectionNotifications }
     function showRepositories() { if (root.repositoriesAvailable) settingsSections.currentIndex = d.sectionRepositories }
 
     QtObject {

@@ -305,6 +305,18 @@ TestCase {
         compare(sections(view).currentIndex, 6)
     }
 
+    // The phone Activity page's settings button: Settings, at Notifications.
+    function test_show_notifications_opens_its_section() {
+        const view = makeView(1200)
+        view.showNotifications()
+        compare(sections(view).currentIndex, 4)
+        const phone = makeView(360)
+        view.destroy()
+        phone.showNotifications()
+        compare(sections(phone).currentIndex, 4)
+        verify(sections(phone).showingSection, "the section, not the list")
+    }
+
     function test_without_repositories_their_sections_go() {
         const view = makeView(1200, { repositoriesAvailable: false })
         compare(sections(view).listItem.count, 6)

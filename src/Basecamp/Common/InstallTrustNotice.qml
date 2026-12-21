@@ -8,10 +8,10 @@ ColumnLayout {
     id: root
 
     // {pending: true} while checking; then {needsPrompt, blocked, packages,
-    // publishers, byName}.
+    // publishers, byName, sameNames, sameNamesUnchecked}.
     property var trust: ({})
 
-    visible: d.pending || d.needsPrompt
+    visible: d.pending || d.needsPrompt || d.sameNamesUnchecked
     spacing: Theme.spacing.small
     Layout.fillHeight: false
 
@@ -23,6 +23,10 @@ ColumnLayout {
         readonly property bool needsPrompt: root.trust.needsPrompt === true
         readonly property var publishers: root.trust.publishers || []
         readonly property var packages: root.trust.packages || []
+        // Apps of another publisher this one is named like (#680), and
+        // whether the catalogue to compare with couldn't be read (G2).
+        readonly property var sameNames: root.trust.sameNames || []
+        readonly property bool sameNamesUnchecked: root.trust.sameNamesUnchecked === true
         readonly property string invalidNames: d.names(p => p.status === "invalid" && !p.reserved && !p.builtIn
                                                             && !p.official && !p.backendTaken
                                                             && !p.checkFailed && !p.revoked)
@@ -57,6 +61,23 @@ ColumnLayout {
             const name = publisher.name ? d.fill(qsTr("“%1”"), [publisher.name]) : qsTr("Unnamed publisher")
             return d.fill(qsTr("%1 · key %2 · %3"), [name, key, signed])
         }
+
+        function signedBy(logos, fingerprint) {
+            if (logos)
+                return qsTr("signed by Logos")
+            return fingerprint ? d.fill(qsTr("signed by key %1"), [fingerprint]) : qsTr("not signed")
+        }
+
+        // "Adress Book looks like “Address Book” (address_book_ui) in Logos
+        // Apps, signed by key …. This one is signed by key …."
+        function sameName(m) {
+            const other = m.displayName ? d.fill(qsTr("“%1” (%2)"), [m.displayName, m.name]) : m.name
+            const where = m.installed ? qsTr(", installed,") : d.fill(qsTr(" in %1,"), [m.repository])
+            const template = m.kind === "same" ? qsTr("%1 has the same name as %2%3 %4. This one is %5.")
+                                               : qsTr("%1 looks like %2%3 %4. This one is %5.")
+            return d.fill(template, [m.app, other, where, d.signedBy(m.logos, m.fingerprint),
+                                     d.signedBy(m.ownLogos, m.ownFingerprint)])
+        }
     }
 
     LogosText {
@@ -71,16 +92,22 @@ ColumnLayout {
     LogosNotice {
         objectName: "installTrust.warning"
         Layout.fillWidth: true
-        shown: !d.pending && d.needsPrompt
+        shown: !d.pending && (d.needsPrompt || d.sameNamesUnchecked)
         severity: d.blocked || d.replaced.length > 0 || d.publishers.some(p => p.impersonates)
                   ? LogosNotice.Error : LogosNotice.Warning
         title: d.blocked ? qsTr("This can't be installed.")
                          : d.replaced.length > 0 ? qsTr("Something here changes who signed it.")
-                                                 : qsTr("Not everything here is from a publisher you trust.")
+                         : d.sameNames.length > 0 ? qsTr("Another publisher has an app with this name.")
+                         : d.needsPrompt ? qsTr("Not everything here is from a publisher you trust.")
+                                         : qsTr("Couldn't check the app's name.")
         message: {
             const lines = []
-            if (!d.blocked)
+            if (!d.blocked && d.needsPrompt)
                 lines.push(qsTr("Install only if you trust its source."))
+            for (let i = 0; i < d.sameNames.length; ++i)
+                lines.push(d.sameName(d.sameNames[i]))
+            if (d.sameNamesUnchecked)
+                lines.push(qsTr("Basecamp couldn't read the catalogue, so it couldn't check for apps with the same name from another publisher."))
             if (d.trusting) {
                 const whom = d.trusting.name ? d.fill(qsTr("“%1”"), [d.trusting.name])
                                              : d.fill(qsTr("key %1"), [d.trusting.fingerprint || qsTr("unreadable")])

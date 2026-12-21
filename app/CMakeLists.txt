@@ -312,6 +312,8 @@ set(PROJECT_SOURCES
     utils/InstalledIntegrity.cpp
     utils/InstalledPlacement.cpp
     utils/InstallTrust.cpp
+    utils/SameName.h
+    utils/SameName.cpp
     utils/CatalogNames.h
     utils/CatalogNames.cpp
     utils/ManifestFile.h

@@ -1635,6 +1635,7 @@ void PackageCoordinator::buildCatalogIndexes(const QVariantList& catalog)
         }
     }
     m_versionsByRepoAndName = std::move(versionsByRepoAndName);
+    m_catalogRows = catalog;
     m_repoByName            = std::move(repoByName);
     m_repoDisplayNameByUrl  = std::move(repoDisplayNameByUrl);
     logCatalog(catalog);
@@ -2872,6 +2873,42 @@ void PackageCoordinator::publishTrust(int epoch, const QVariantMap& trust, const
 
 // ── Installs a link started ─────────────────────────────────────────────────
 
+namespace {
+
+// The app a plan installs, as the look-alike names check compares it: its
+// row's repository, the display name of the release it resolved to, and the
+// key the trust check found on it. Empty when the plan has no row for it, or
+// the release is not a ui_qml app.
+logos::samename::App appOfPlan(const QString& name, const QVariantList& resolved,
+                               const std::function<QVariantList(const QVariantMap&)>& versionsOf,
+                               const QList<logos::trust::Package>& packages)
+{
+    for (const QVariant& v : resolved) {
+        const QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("name")).toString() != name) continue;
+        const QString rootHash = row.value(QStringLiteral("rootHash")).toString();
+        QVariantMap manifest;
+        for (const QVariant& e : versionsOf(row)) {
+            const QVariantMap entry = e.toMap();
+            if (entry.value(QStringLiteral("rootHash")).toString() == rootHash) {
+                manifest = entry.value(QStringLiteral("manifest")).toMap();
+                break;
+            }
+        }
+        if (manifest.value(QStringLiteral("type")).toString() != QLatin1String("ui_qml")) return {};
+        logos::samename::App app;
+        app.name = name;
+        app.displayName = manifest.value(QStringLiteral("display_name")).toString();
+        app.repositoryUrl = row.value(QStringLiteral("repositoryUrl")).toString();
+        for (const logos::trust::Package& p : packages)
+            if (p.name == name) app.did = p.did;
+        return app;
+    }
+    return {};
+}
+
+} // namespace
+
 void PackageCoordinator::judgeLinkApps(const QVariantMap& plans, std::function<void(const QVariantMap&)> done)
 {
     QPointer<PackageCoordinator> self(this);
@@ -2906,7 +2943,8 @@ void PackageCoordinator::judgeLinkApps(const QVariantMap& plans, std::function<v
                         logos::trust::trustedDids(self->m_publisherKeyring->keys()),
                         logos::trust::reservedFor(self->m_bundledNames, self->m_installedPackagesCache, typed),
                         self->officialNames());
-                    out.insert(it.key(), self->trustSummary(it.key(), packages));
+                    out.insert(it.key(), self->trustSummary(it.key(), packages,
+                                                            appOfPlan(it.key(), typed, versionsOf, packages)));
                 }
                 done(out);
             });
@@ -3235,7 +3273,8 @@ void PackageCoordinator::assessPlanTrust(const QString& name, const QVariantList
                     self->officialNames());
                 QStringList plannedOn{name};
                 for (const QVariant& v : resolved) plannedOn << v.toMap().value(QStringLiteral("name")).toString();
-                QVariantMap trust = self->trustSummary(name, packages);
+                QVariantMap trust = self->trustSummary(name, packages,
+                                                       appOfPlan(name, typed, versionsOf, packages));
                 trust.insert(QStringLiteral("outsideDependencies"), self->outsideDependencies(name, resolved));
                 self->publishTrust(epoch, trust,
                                    {{QStringLiteral("plan"),
@@ -3292,12 +3331,20 @@ void PackageCoordinator::beginConfirmationTrust(const QString& name, const QStri
 }
 
 QVariantMap PackageCoordinator::trustSummary(const QString& about,
-                                             const QList<logos::trust::Package>& packages) const
+                                             const QList<logos::trust::Package>& packages,
+                                             const logos::samename::App& subject) const
 {
     // A keyring that can't be read says neither who is trusted nor whose name
     // is taken: every signer is one Basecamp couldn't check.
-    return logos::trust::summary(m_publisherKeyring->readable() ? packages : logos::trust::unchecked(packages),
-                                 m_publisherKeyring->keys(), about);
+    const QVariantMap summary = logos::trust::summary(
+        m_publisherKeyring->readable() ? packages : logos::trust::unchecked(packages),
+        m_publisherKeyring->keys(), about);
+    if (subject.name.isEmpty()) return summary;
+    // Apps named like it from another publisher: every repository that is on,
+    // and what is installed. Until the catalogue is read, "couldn't check".
+    QList<logos::samename::App> others = logos::samename::catalogApps(m_catalogRows, m_repositories);
+    others += logos::samename::installedApps(m_installedPackagesCache);
+    return logos::samename::withSameNames(summary, subject, others, m_catalogFetched);
 }
 
 void PackageCoordinator::assessLocalFileTrust(const QString& name, const QString& version,

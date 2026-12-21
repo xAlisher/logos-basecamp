@@ -185,12 +185,18 @@ IntentDialog {
                 };
             let needsPrompt = false;
             let blocked = false;
+            let sameNamesUnchecked = false;
             const packages = [];
             const publishers = [];
+            const sameNames = [];
             for (let i = 0; i < d.checkedApps.length; ++i) {
                 const n = d.checkedApps[i].notice || {};
                 needsPrompt = needsPrompt || n.needsPrompt === true;
                 blocked = blocked || n.blocked === true;
+                sameNamesUnchecked = sameNamesUnchecked || n.sameNamesUnchecked === true;
+                const same = n.sameNames || [];
+                for (let j = 0; j < same.length; ++j)
+                    sameNames.push(same[j]);
                 const pkgs = n.packages || [];
                 for (let j = 0; j < pkgs.length; ++j)
                     if (!packages.some(p => p.name === pkgs[j].name))
@@ -211,7 +217,9 @@ IntentDialog {
                 needsPrompt: needsPrompt,
                 blocked: blocked,
                 packages: packages,
-                publishers: publishers
+                publishers: publishers,
+                sameNames: sameNames,
+                sameNamesUnchecked: sameNamesUnchecked
             };
         }
         // The install dialog's button says "anyway" over its warning.

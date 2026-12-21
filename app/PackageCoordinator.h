@@ -10,6 +10,7 @@ namespace logos::trust { struct Package; struct OfficialNames; class PublisherKe
 #include "utils/HostProfile.h"
 #include "utils/FreshReads.h"
 #include "utils/PlanBasis.h"
+#include "utils/SameName.h"
 #include "UninstallPlan.h"
 
 #include <QDateTime>
@@ -685,6 +686,8 @@ private:
     QHash<QString, QString> m_repoByName;
     // repositoryUrl → the name the catalogue shows for it.
     QHash<QString, QString> m_repoDisplayNameByUrl;
+    // The last catalogue read, for the look-alike names check.
+    QVariantList m_catalogRows;
     QVariantList m_installedPackagesCache;
     // package_manager's record of the installed `name`, or empty.
     QVariantMap installedRecord(const QString& name) const;
@@ -822,7 +825,11 @@ private:
     void beginConfirmationTrust(const QString& name, const QString& version, bool localFile,
                                 const QVariantMap& params, const QString& requesterName);
     // summary() of `packages` against the keyring, for a dialog about `about`.
-    QVariantMap trustSummary(const QString& about, const QList<logos::trust::Package>& packages) const;
+    // With `subject` (the app the dialog installs), its name is compared with
+    // the apps of the repositories that are on and the installed apps
+    // (utils/SameName.h): "couldn't check" while the catalogue isn't read.
+    QVariantMap trustSummary(const QString& about, const QList<logos::trust::Package>& packages,
+                             const logos::samename::App& subject = {}) const;
     void withTrustedKeys(std::function<void()> then);
     // The same, once the installed packages are known (dependencyDataReady()):
     // what an install replaces is judged by the copy it replaces.

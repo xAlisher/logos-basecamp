@@ -509,6 +509,57 @@ TestCase {
 
     // A check that didn't answer blocks the file, and the box says the check
     // didn't run, not that the file is damaged.
+    // #680: an app whose name matches, or nearly matches, another
+    // publisher's says which app, where, and both keys.
+    function sameName(kind) {
+        return { app: "Adress Book", name: "address_book_ui", displayName: "Address Book",
+                 repository: "Logos Apps", installed: false, kind: kind,
+                 fingerprint: "7F3A 91C2 0B4D E8A6", logos: false,
+                 ownFingerprint: "AE21 6C2E F524 7A37", ownLogos: false }
+    }
+
+    function test_a_lookalike_name_names_the_other_app_and_both_keys() {
+        var dlg = openGate("adress_book_ui")
+        var t = trustable()
+        t.sameNames = [sameName("lookalike")]
+        dlg.trust = t
+        compare(noticeTitle(dlg.contentItem), "Another publisher has an app with this name.")
+        var lines = noticeLines(dlg.contentItem)
+        compare(lines[1], "Adress Book looks like “Address Book” (address_book_ui) in Logos Apps, signed by key 7F3A 91C2 0B4D E8A6. This one is signed by key AE21 6C2E F524 7A37.")
+        compare(findChild(dlg.contentItem, "installTrust.warning").severity, LogosNotice.Warning)
+
+        // The same name, Logos's on the other side, nobody's on this one, and
+        // an installed app.
+        var same = sameName("same")
+        same.app = "Address Book"
+        same.logos = true
+        same.ownFingerprint = ""
+        var installed = sameName("same")
+        installed.app = "Address Book"
+        installed.installed = true
+        installed.ownFingerprint = ""
+        t = unsignedOnly()
+        t.sameNames = [same, installed]
+        dlg.trust = t
+        lines = noticeLines(dlg.contentItem)
+        compare(lines[1], "Address Book has the same name as “Address Book” (address_book_ui) in Logos Apps, signed by Logos. This one is not signed.")
+        compare(lines[2], "Address Book has the same name as “Address Book” (address_book_ui), installed, signed by key 7F3A 91C2 0B4D E8A6. This one is not signed.")
+    }
+
+    // G2: a catalogue that couldn't be read is said, even when nothing else
+    // would show the box.
+    function test_an_unread_catalogue_says_names_were_not_checked() {
+        var dlg = openGate("blockchain_module")
+        var t = signedByLogos(["blockchain_module"])
+        t.sameNamesUnchecked = true
+        dlg.trust = t
+        verify(shown(dlg.contentItem, "installTrust.warning"))
+        compare(noticeLines(dlg.contentItem),
+                ["Basecamp couldn't read the catalogue, so it couldn't check for apps with the same name from another publisher."])
+        // Words only: nothing more to answer than before.
+        compare(findChild(dlg.footer, "confirmationDialog.installGate.confirm").text, "Install")
+    }
+
     function test_a_check_that_did_not_answer_says_so() {
         var dlg = openGate("chat", [change("storage_module")])
         dlg.trust = { needsPrompt: true, blocked: true, canTrust: false, trustCoversAll: false,

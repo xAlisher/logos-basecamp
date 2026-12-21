@@ -386,6 +386,53 @@ TestCase {
         }
     }
 
+    // #680: the link dialog says what the install dialog says about an app
+    // named like another publisher's, for each ticked app.
+    function test_a_lookalike_name_is_said_before_the_click() {
+        var hit = {
+            app: "A",
+            name: "a_real_ui",
+            displayName: "A",
+            repository: "Logos Apps",
+            installed: false,
+            kind: "same",
+            fingerprint: "7F3A 91C2 0B4D E8A6",
+            logos: true,
+            ownFingerprint: "",
+            ownLogos: false
+        };
+        var a = Object.assign({}, testCase.appA, {
+            notice: {
+                needsPrompt: true,
+                blocked: false,
+                packages: [],
+                publishers: [],
+                sameNames: [hit],
+                sameNamesUnchecked: false
+            }
+        });
+        var b = Object.assign({}, testCase.appB, {
+            checked: true,
+            notice: {
+                needsPrompt: false,
+                blocked: false,
+                packages: [],
+                publishers: [],
+                sameNames: [],
+                sameNamesUnchecked: true
+            }
+        });
+        var dlg = openWith(readyState([a, b], false));
+        var notice = waitFor(dlg, "linkInstallTrustNotice");
+        var box = deepFind(notice, "installTrust.warning");
+        compare(box.title, "Another publisher has an app with this name.");
+        var lines = box.message.split("\n");
+        verify(lines.indexOf("A has the same name as “A” (a_real_ui) in Logos Apps, signed by Logos. This one is not signed.") >= 0, box.message);
+        verify(lines.indexOf("Basecamp couldn't read the catalogue, so it couldn't check for apps with the same name from another publisher.") >= 0, box.message);
+        verify(button(dlg, "linkInstallConfirm").text.indexOf("anyway") >= 0);
+        dlg.destroy();
+    }
+
     function test_everything_installed_offers_open() {
         var added = Object.assign({}, testCase.repo, {
             added: true,

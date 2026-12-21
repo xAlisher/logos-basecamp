@@ -518,7 +518,9 @@ void LinkInstallFlow::judged(const QVariantMap& byApp)
             {key("needsPrompt"), summary.value(QStringLiteral("needsPrompt")).toBool()},
             {key("blocked"), summary.value(QStringLiteral("blocked")).toBool()},
             {key("packages"), summary.value(QStringLiteral("packages")).toList()},
-            {key("publishers"), summary.value(QStringLiteral("publishers")).toList()}});
+            {key("publishers"), summary.value(QStringLiteral("publishers")).toList()},
+            {key("sameNames"), summary.value(QStringLiteral("sameNames")).toList()},
+            {key("sameNamesUnchecked"), summary.value(QStringLiteral("sameNamesUnchecked")).toBool()}});
         // Each package it brings, with its own verdict, for its mark.
         const QVariantMap byName = summary.value(QStringLiteral("byName")).toMap();
         QVariantList packages = row.value(QStringLiteral("packages")).toList();

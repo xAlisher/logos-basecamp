@@ -112,7 +112,8 @@ public:
     //               "available", "installed", "no_build", "not_found",
     //               "not_app" or "blocked"; `trust` {pending: true} until
     //               judged; `ownTrust` when it differs from the repository's;
-    //               `notice` {needsPrompt, blocked, packages, publishers}, the
+    //               `notice` {needsPrompt, blocked, packages, publishers, sameNames,
+    //               sameNamesUnchecked}, the
     //               install dialog's warning for it, once judged;
     //               `packages` [{name, version, size, state, trust}] with state
     //               "install", "have" or "outside"

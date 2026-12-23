@@ -117,20 +117,26 @@ nix run .#shell-preview -- --shell "$PWD/result/plugins/test_shell.so"
 
 ## Shipping it
 
-Four places name Legacy alone today; a second shell needs each:
+Basecampium (`shells/basecampium/`) is the second shell shipped; each of
+these names it beside Legacy, and a third shell needs each:
 
 - **The build**: `nix/main-ui.nix` builds `shells/legacy` into
-  `plugins/main_ui/`, which `nix/app.nix` copies into the bundle.
+  `plugins/main_ui/` and `shells/basecampium` into `plugins/basecampium/`,
+  which `nix/app.nix` copies into the bundle.
 - **The list of shells**: `ShellChoice::shipped()` in
   `app/utils/ShellChoice.h` (its id, its name, its plugin under `plugins/`).
   Basecamp loads only a shell on that list, and `BASECAMP_SHELL=<id>` starts
   one. Settings' service has the list and the choice (`shells`,
-  `chooseShell`), but no screen shows them yet: the second shell brings one.
+  `chooseShell`), but no screen shows them yet.
 - **Hot reload**: `mkUiDev` in `flake.nix` sets `DEV_QML_PATH` to
-  `shell-common` and `shells/legacy`; add the shell's folder.
+  `shell-common` and each shell's folder; add the shell's.
 - **The symbol gate**: `nix/symbol-gate.nix` checks the images that share
-  Basecamp's process, the shell's plugin among them, by its file name
-  (`main_ui.*`); a shell's plugin under another name needs adding.
+  Basecamp's process, the shells' plugins among them, by their file names
+  (`main_ui.*`, `basecampium.*`); a shell's plugin under another name needs
+  adding.
+- **Its tests**: as the test shell's, a folder in `tests/` with its own
+  `CMakeLists.txt`, a derivation in `nix/` and a check in `flake.nix` that CI
+  builds (`tests/basecampium/`, `nix/basecampium-test.nix`).
 
 Every shell ships inside Basecamp and is built with it, so the plugin
 interface's version, `IShellHost_abi`, is the only one a shell carries.

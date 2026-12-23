@@ -110,7 +110,7 @@ nix run .#ui-dev                    # the dev build
 # arguments pass through: nix run .#ui-dev-portable -- --user-dir /tmp/bc
 ```
 
-Both run Basecamp with `DEV_QML_PATH=$PWD/shell-common:$PWD/shells/legacy`
+Both run Basecamp with `DEV_QML_PATH=$PWD/shell-common:$PWD/shells/legacy:$PWD/shells/basecampium`
 (folders, separated as in `PATH`; a file comes from the first that has it) and
 refuse to start outside a checkout. Pick by what you need from the package manager: the published
 catalogue ships only portable variants (`darwin-arm64`, `linux-amd64`, …), so a

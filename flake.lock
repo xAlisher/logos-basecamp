@@ -112,11 +112,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797878333,
-        "narHash": "sha256-KJOxG7ivp/6A4OQArUkVdBaarhBDAGu1KnRY0jPEVq4=",
+        "lastModified": 1798029375,
+        "narHash": "sha256-sj/1bBCr/NfnwLls6YdPH5GXbcW1sNkqm2eL+etD9Jw=",
         "owner": "logos-co",
         "repo": "logos-app-manager-ui",
-        "rev": "d4c945b8a07c48cabb6e1ee754514ce9ed2a5011",
+        "rev": "68fc7bbbb4df857ac1385230340b26ba522e6092",
         "type": "github"
       },
       "original": {

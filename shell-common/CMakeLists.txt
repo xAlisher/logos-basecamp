@@ -169,6 +169,7 @@ qt_add_qml_module(basecamp_shell_qml
         Basecamp/Shell/IntentDialog.qml
         Basecamp/Shell/IntentChooserDialog.qml
         Basecamp/Shell/IntentInstallDialog.qml
+        Basecamp/Shell/LinkInstallDialog.qml
         Basecamp/Shell/UninstallDialog.qml
         Basecamp/Shell/OnboardingShell.qml
         Basecamp/Shell/OfflineToast.qml

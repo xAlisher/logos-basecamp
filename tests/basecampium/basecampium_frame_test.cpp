@@ -856,15 +856,21 @@ private slots:
         shell.service().goTo(ShellSection::Settings);
         QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes", "Settings"}));
 
+        // Control+Tab on macOS too, where Command+Tab is the system's.
+#ifdef Q_OS_MACOS
+        constexpr auto tabModifier = Qt::MetaModifier;
+#else
+        constexpr auto tabModifier = Qt::ControlModifier;
+#endif
         // Round the ends.
-        shell.press(Qt::Key_Tab);
+        shell.press(Qt::Key_Tab, tabModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
         QVERIFY(chat->hasFocus());
-        shell.press(Qt::Key_Tab);
+        shell.press(Qt::Key_Tab, tabModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));
-        shell.press(Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        shell.press(Qt::Key_Backtab, tabModifier | Qt::ShiftModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
-        shell.press(Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        shell.press(Qt::Key_Tab, tabModifier | Qt::ShiftModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Settings"));
 
         shell.press(Qt::Key_2);

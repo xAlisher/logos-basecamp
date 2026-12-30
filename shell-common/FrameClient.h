@@ -22,6 +22,8 @@ public:
         // A ShellSection: the workspace, or the section it is shown as.
         int section = 0;
         bool stopped = false;
+        // The URL of its icon, empty if it has none.
+        QString iconPath;
     };
 
     // `service` is borrowed: the host's, and it outlives the shell.

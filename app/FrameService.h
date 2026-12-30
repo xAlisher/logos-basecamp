@@ -24,6 +24,8 @@ public:
     virtual QStringList loadingApps() const = 0;
     // Falls back to `name`.
     virtual QString displayNameFor(const QString& name) const = 0;
+    // The URL of its icon, empty if it has none.
+    virtual QString iconPathFor(const QString& name) const = 0;
     // The ShellSection `name` is shown as here, or -1: it goes in the workspace.
     virtual int sectionOf(const QString& name) const = 0;
     // At once; the service waits a turn before it asks.
@@ -53,6 +55,8 @@ public:
         SectionRole,
         // Its backend stopped; reopening it comes as a new row.
         StoppedRole,
+        // The URL of its icon, empty if it has none.
+        IconPathRole,
     };
 
     struct App {
@@ -60,6 +64,7 @@ public:
         QString title;
         int section = ShellSection::Workspace;
         bool stopped = false;
+        QString iconPath;
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -146,7 +151,8 @@ public:
     // Its row goes, its view once this returns; the app in front stays, as a
     // new view of it may follow.
     void appGoing(const QString& name);
-    // appGoing, and it is no longer in front.
+    // appGoing, and it is no longer in front, unless it was asked to reopen
+    // and is on its way again.
     void appClosed(const QString& name);
     void appStopped(const QString& name);
     // Its load failed, was refused or was replaced (utils/AppNotComing.h). If
@@ -208,6 +214,8 @@ private:
     QString m_behind;
     // Asked to load, not asked of the host yet.
     QStringList m_asked;
+    // Asked to reopen, and not closed for it yet.
+    QStringList m_restarting;
     int m_section = ShellSection::Workspace;
 
     // The apps open at the last quit (OpenAppsStore), as this start found them.

@@ -143,6 +143,7 @@ private slots:
     {
         Shell shell;
         shell.host.frameHost().titles.insert("chat_ui", "Chat");
+        shell.host.frameHost().icons.insert("chat_ui", "file:///apps/chat_ui/icon.png");
         QWidget chat, apps;
         const QString appsName = sectionApp(ShellSection::AppManager);
         shell.host.openView(&chat, "chat_ui");
@@ -151,8 +152,10 @@ private slots:
         QCOMPARE(client->count(), 2);
         QCOMPARE(client->at(0).name, QString("chat_ui"));
         QCOMPARE(client->at(0).title, QString("Chat"));
+        QCOMPARE(client->at(0).iconPath, QString("file:///apps/chat_ui/icon.png"));
         QCOMPARE(client->at(0).section, int(ShellSection::Workspace));
         QCOMPARE(client->at(1).section, int(ShellSection::AppManager));
+        QCOMPARE(client->at(1).iconPath, QString());
         QCOMPARE(client->at(2).name, QString());
         QCOMPARE(client->rowOf(appsName), 1);
         QCOMPARE(client->rowOf("notes_ui"), -1);

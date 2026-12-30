@@ -22,6 +22,7 @@ public:
     QStringList loading;
     QVariantList launcher;
     QHash<QString, QString> titles;
+    QHash<QString, QString> icons;
     // A default app is shown as its section only where it is offered.
     QList<int> offered;
     // Runs inside load(): a load refused there and then.
@@ -30,6 +31,7 @@ public:
     QVariantList launcherApps() const override { return launcher; }
     QStringList loadingApps() const override { return loading; }
     QString displayNameFor(const QString& name) const override { return titles.value(name, name); }
+    QString iconPathFor(const QString& name) const override { return icons.value(name); }
     int sectionOf(const QString& name) const override
     {
         const int section = logos::defaultapps::sectionOf(name);

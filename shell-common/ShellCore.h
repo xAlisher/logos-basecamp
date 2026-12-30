@@ -66,7 +66,7 @@ private slots:
     // transparent when no dialog is open, so the frame still receives clicks,
     // intercepting when one is.
     void onOverlayActiveChanged(bool active);
-    void onTooltipRequested(const QString& text, const QPointF& at);
+    void onTooltipRequested(const QString& text, const QPointF& at, Qt::Edge side);
     void syncOverlay();
     void onOnboardingFinished();
     void onOnlineChanged();

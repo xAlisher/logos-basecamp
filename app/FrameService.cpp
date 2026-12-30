@@ -26,6 +26,7 @@ QVariant FrameApps::data(const QModelIndex& index, int role) const
     case NameRole: return app.name;
     case SectionRole: return ShellSection::nameOf(app.section);
     case StoppedRole: return app.stopped;
+    case IconPathRole: return app.iconPath;
     }
     return {};
 }
@@ -33,7 +34,7 @@ QVariant FrameApps::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> FrameApps::roleNames() const
 {
     return {{NameRole, "name"}, {TitleRole, "title"},
-            {SectionRole, "section"}, {StoppedRole, "stopped"}};
+            {SectionRole, "section"}, {StoppedRole, "stopped"}, {IconPathRole, "iconPath"}};
 }
 
 int FrameApps::rowOf(const QString& name) const
@@ -182,6 +183,7 @@ bool FrameService::close(const QString& name)
 bool FrameService::reopen(const QString& name)
 {
     if (!isOpen(name)) return false;
+    if (!m_restarting.contains(name)) m_restarting << name;
     m_host->restart(name);
     return true;
 }
@@ -276,7 +278,7 @@ void FrameService::appOpened(const QString& name)
     // One back from the last quit takes its place among the others.
     const bool back = m_reopening.contains(name);
     m_apps->add({name, title.isEmpty() ? name : title,
-                 section >= 0 ? section : int(ShellSection::Workspace), false},
+                 section >= 0 ? section : int(ShellSection::Workspace), false, m_host->iconPathFor(name)},
                 back ? keptPlace(m_apps->names(), name) : -1);
     if (section >= 0) return;
     // A new app shows, in the workspace, in front; one back from the last
@@ -300,7 +302,17 @@ void FrameService::appGoing(const QString& name)
 void FrameService::appClosed(const QString& name)
 {
     appGoing(name);
-    if (m_front == name) setFront({});
+    const bool restarting = m_restarting.removeOne(name);
+    if (m_front != name) return;
+    if (!restarting) {
+        setFront({});
+        return;
+    }
+    // Reopened: on its way again at once, unless it only closed.
+    m_behind.clear();
+    QMetaObject::invokeMethod(this, [this, name] {
+        if (m_front == name && !isOpen(name) && !isLoading(name)) setFront({});
+    }, Qt::QueuedConnection);
 }
 
 void FrameService::appStopped(const QString& name)

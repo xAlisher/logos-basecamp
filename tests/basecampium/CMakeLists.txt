@@ -56,6 +56,8 @@ add_executable(basecampium_frame_test
     basecampium_frame_test.cpp
     ${SHELL}/BasecampiumFrame.cpp
     ${SHELL}/BasecampiumFrame.h
+    ${SHELL}/BasecampiumTabs.cpp
+    ${SHELL}/BasecampiumTabs.h
     ${BASECAMP_APP}/FrameService.cpp
     ${BASECAMP_APP}/FrameService.h
     ${BASECAMP_APP}/OpenAppsStore.cpp

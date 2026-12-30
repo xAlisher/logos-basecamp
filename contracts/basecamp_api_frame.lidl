@@ -1,12 +1,13 @@
 module basecamp_api_frame {
-  version "1.1.0"
+  version "1.2.0"
   description "The frame's part of Basecamp's API (basecamp.api.frame.v1): the open apps, the one in front and the section shown, with Basecamp's rules for changing them, served inside Basecamp to the shell's frame (Legacy's sidebar and workspace). Basecamp decides what happens; the frame decides how it looks. Each method is a property or method of FrameService with the same name and parameters, each event a signal. Lists of rows are JSON arrays; an action answers whether Basecamp took it."
   depends []
 
   ; One row per open app, in the order they opened (one reopened by
   ; restoreApps in its old place): name, title, section
   ; ("workspace" or the section it is shown as), stopped (its backend stopped;
-  ; reopening it comes as a new row). Rows are only added and removed.
+  ; reopening it comes as a new row), iconPath (the URL of the app's icon, "" if
+  ; it has none). Rows are only added and removed.
   method apps() -> tstr
   ; The workspace app in front, or the one on its way there; "" for none. It
   ; stays while another section is shown. If the one on its way doesn't come,
@@ -37,7 +38,8 @@ module basecamp_api_frame {
   method open(name: tstr) -> bool
   ; An open app in the workspace. Basecamp asks first if other apps run on it.
   method close(name: tstr) -> bool
-  ; Closes an open app and starts it again (a stopped app's Reopen).
+  ; Closes an open app and starts it again (a stopped app's Reopen); one in
+  ; front stays in front, on its way.
   method reopen(name: tstr) -> bool
   ; The workspace app the person put in front, or "" for the frame's home;
   ; "" is refused while the app in front is still loading, as it comes to

@@ -57,6 +57,8 @@ private:
     using Wire = std::function<void(QQuickWidget* view, QQuickItem* root)>;
     QQuickWidget* makeView(const QString& objectName, const QString& file, const Wire& wire = {},
                            Backdrop backdrop = Backdrop::Theme);
+    // Those of the last quit; from then on Basecamp keeps their order.
+    void restoreTabs();
     void addKeys();
     void showTabAt(int row);
     // The next tab, or the one before (-1), round the ends.

@@ -81,12 +81,18 @@ bool FrameClient::isInstalled(const QString& name) const
     return false;
 }
 
-bool FrameClient::ask(const char* method, const QString& argument)
+QStringList FrameClient::lastOrder() const
+{
+    return read("lastOrder").toStringList();
+}
+
+template <typename... Arguments>
+bool FrameClient::ask(const char* method, const Arguments&... arguments)
 {
     bool taken = false;
     if (!m_service
         || !QMetaObject::invokeMethod(m_service, method, Qt::DirectConnection,
-                                      Q_RETURN_ARG(bool, taken), Q_ARG(QString, argument))) {
+                                      qReturnArg(taken), arguments...)) {
         qWarning() << "FrameClient: the frame service can't" << method;
         return false;
     }
@@ -97,4 +103,6 @@ bool FrameClient::open(const QString& name) { return ask("open", name); }
 bool FrameClient::close(const QString& name) { return ask("close", name); }
 bool FrameClient::reopen(const QString& name) { return ask("reopen", name); }
 bool FrameClient::bringToFront(const QString& name) { return ask("bringToFront", name); }
-bool FrameClient::go(int section) { return ask("go", ShellSection::nameOf(section)); }
+bool FrameClient::go(int section) { return ask("go", QString(ShellSection::nameOf(section))); }
+bool FrameClient::restoreApps() { return ask("restoreApps"); }
+bool FrameClient::keepOrder(const QStringList& order) { return ask("keepOrder", order); }

@@ -79,7 +79,8 @@ QQuickWidget* makeCountingPane(const QString& body, QWidget* parent)
 
 int hits(QQuickWidget* pane)
 {
-    return pane->rootObject()->property("hits").toInt();
+    // -1 for one that didn't load.
+    return pane->rootObject() ? pane->rootObject()->property("hits").toInt() : -1;
 }
 
 // Each way an app can have Ctrl+S (or Alt+S).

@@ -7,7 +7,9 @@
 
 #include <QtTest/QtTest>
 #include <QApplication>
+#include <QJSValue>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -50,6 +52,28 @@ void pump()
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     QCoreApplication::sendPostedEvents();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+}
+
+// A pane with a shortcut for each key, and how often each has run.
+QQuickWidget* makePaneWithKeys(const QStringList& keys, QWidget* parent)
+{
+    QString qml = QStringLiteral("import QtQuick\nItem { id: root; property var hits: ({})\n"
+                                 "function hit(key) { hits[key] = (hits[key] || 0) + 1 }\n");
+    for (const QString& key : keys)
+        qml += QStringLiteral("Shortcut { sequence: \"%1\"; onActivated: root.hit(\"%1\") }\n").arg(key);
+    return makePane(qml + QLatin1Char('}'), parent);
+}
+
+int hits(QQuickWidget* pane, const QString& key)
+{
+    return pane->rootObject()->property("hits").value<QJSValue>().property(key).toInt();
+}
+
+// A key as the window gets it: first a shortcut's, or it is typed.
+void press(QWidget* window, Qt::Key key, bool repeated = false)
+{
+    qt_sendShortcutOverrideEvent(window->windowHandle(), 0, key, Qt::ControlModifier, {}, repeated);
+    pump();
 }
 
 // The bridge as a frame drives it: the pane in front is the stack's current
@@ -600,6 +624,77 @@ private slots:
         emit host.findChild<QShortcut*>()->activated();
         pump();
         QCOMPARE(root->property("hits").toInt(), 1);
+    }
+
+    // -----------------------------------------------------------------
+    // Whose a key is: the pane in front, else the frame's, at every press.
+    // Qt also matches the shortcuts of a hidden pane, and gives a key that
+    // several have to each in turn.
+    // -----------------------------------------------------------------
+
+    void aPaneBehindHasNoKeys()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* front = makePaneWithKeys({"Ctrl+K"}, stack);
+        auto* behind = makePaneWithKeys({"Ctrl+K", "Ctrl+J"}, stack);
+        // One never shown yet, as an app reopened at start.
+        auto* neverShown = makePaneWithKeys({"Ctrl+K", "Ctrl+J"}, stack);
+        for (QWidget* pane : {front, behind, neverShown}) stack->addWidget(pane);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        stack->setCurrentWidget(behind);
+        pump();
+        press(&window, Qt::Key_J);
+        QCOMPARE(hits(behind, "Ctrl+J"), 1);
+
+        stack->setCurrentWidget(front);
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        press(&window, Qt::Key_J);
+        QCOMPARE(hits(front, "Ctrl+K"), 6);
+        QCOMPARE(hits(behind, "Ctrl+K"), 0);
+        QCOMPARE(hits(behind, "Ctrl+J"), 1);
+        QCOMPARE(hits(neverShown, "Ctrl+K") + hits(neverShown, "Ctrl+J"), 0);
+    }
+
+    void aFramesKeyIsThePanesFirst()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* with = makePaneWithKeys({"Ctrl+K"}, stack);
+        auto* without = makePaneWithKeys({"Ctrl+J"}, stack);
+        for (QWidget* pane : {with, without}) stack->addWidget(pane);
+        auto* frames = new QShortcut(QKeySequence("Ctrl+K"), stack);
+        frames->setAutoRepeat(false);
+        int runs = 0;
+        connect(frames, &QShortcut::activated, stack, [&runs] { ++runs; });
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        QCOMPARE(hits(with, "Ctrl+K"), 6);
+        QCOMPARE(runs, 0);
+
+        // Turned off, it is the frame's.
+        QObject* own = with->rootObject()->findChildren<QObject*>().value(0);
+        QVERIFY(own && own->setProperty("enabled", false));
+        press(&window, Qt::Key_K);
+        QCOMPARE(runs, 1);
+        QVERIFY(own->setProperty("enabled", true));
+
+        stack->setCurrentWidget(without);
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        QCOMPARE(runs, 7);
+        // Held down, it runs once, if the frame says so.
+        for (int i = 0; i < 3; ++i) press(&window, Qt::Key_K, true);
+        QCOMPARE(runs, 7);
+        QCOMPARE(hits(with, "Ctrl+K"), 6);
     }
 };
 

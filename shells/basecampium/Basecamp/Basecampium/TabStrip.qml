@@ -86,6 +86,12 @@ LogosSurface {
                 onCloseRequested: root.closeRequested(key)
                 // A finger's right click.
                 onPressAndHold: openMenu(pressX, pressY)
+                Keys.onPressed: event => {
+                    if (event.key !== Qt.Key_Menu && (event.key !== Qt.Key_F10 || event.modifiers !== Qt.ShiftModifier))
+                        return
+                    event.accepted = true
+                    openMenu(0, height)
+                }
 
                 function openMenu(x: real, y: real) {
                     const at = mapToItem(root, x, y)

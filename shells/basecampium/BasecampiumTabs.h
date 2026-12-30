@@ -36,6 +36,10 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     bool contains(const QString& key) const { return rowOf(key) >= 0; }
+    // -1 for none.
+    int rowOf(const QString& key) const;
+    // Empty past the ends.
+    QString keyAt(int row) const { return m_tabs.value(row).key; }
     // The tab of what shows, marked; empty while what showed goes.
     QString current() const { return m_current; }
     // The tab to show once this one goes: the next, else the one before, else
@@ -49,6 +53,8 @@ public:
     // Last, but before the New tab.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
     void remove(const QString& key);
+    // The tab removed last and not here again, and forgets it; empty for none.
+    QString takeLastRemoved();
     void mark(const QString& key);
 
 private:
@@ -57,8 +63,8 @@ private:
         QString title;
         QString iconPath;
     };
-    int rowOf(const QString& key) const;
 
     QList<Tab> m_tabs;
+    QStringList m_removed;   // the last one last
     QString m_current;
 };

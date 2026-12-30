@@ -74,6 +74,13 @@ int FrameClient::section() const
     return section < 0 ? int(ShellSection::Workspace) : section;
 }
 
+bool FrameClient::isInstalled(const QString& name) const
+{
+    for (const QVariant& app : read("launcherApps").toList())
+        if (app.toMap().value(QStringLiteral("name")).toString() == name) return true;
+    return false;
+}
+
 bool FrameClient::ask(const char* method, const QString& argument)
 {
     bool taken = false;

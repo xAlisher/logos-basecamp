@@ -1,11 +1,15 @@
 #include "ShortcutBridge.h"
 
+#include <QCoreApplication>
 #include <QDebug>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QQuickWindow>
 #include <QShortcut>
+#include <QShortcutEvent>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
@@ -15,6 +19,15 @@ namespace {
 // Substring match — QQuickShortcut lives in QtQuick and its moc'd class
 // name is stable across Qt 6.x variants.
 constexpr auto kShortcutClass = "QQuickShortcut";
+
+// Of a QML view that isn't on screen.
+bool isHidden(const QObject* shortcut)
+{
+    for (; shortcut; shortcut = shortcut->parent())
+        if (const auto* item = qobject_cast<const QQuickItem*>(shortcut))
+            return item->window() && !item->window()->isVisible();
+    return false;
+}
 } // namespace
 
 ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
@@ -22,7 +35,37 @@ ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
     , m_host(host)
     , m_pane(std::move(pane))
 {
+    qApp->installEventFilter(this);
     rebindDeferred();
+}
+
+// Qt matches the shortcuts of every QML view in the window, hidden ones too,
+// and gives a key that several have to each in turn.
+bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride)   // comes before each
+        m_keyRepeats = static_cast<QKeyEvent*>(event)->isAutoRepeat();
+    if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
+    const auto* shortcut = static_cast<QShortcutEvent*>(event);
+    const bool frames = shortcut->isAmbiguous() && qobject_cast<QShortcut*>(watched)
+        && !m_mirrorToQml.contains(watched) && m_host->isAncestorOf(qobject_cast<QWidget*>(watched->parent()));
+    if (!frames && !isHidden(watched)) return QObject::eventFilter(watched, event);
+    runShortcutFor(shortcut->key());
+    return true;
+}
+
+void ShortcutBridge::runShortcutFor(const QKeySequence& key)
+{
+    QShortcut* frames = nullptr;
+    for (QShortcut* own : m_host->findChildren<QShortcut*>()) {
+        if (own->key() != key || !own->isEnabled()) continue;
+        if (m_mirrorToQml.contains(own)) {
+            emit own->activated();
+            return;
+        }
+        frames = own;
+    }
+    if (frames && (frames->autoRepeat() || !m_keyRepeats)) emit frames->activated();
 }
 
 void ShortcutBridge::rebindDeferred()

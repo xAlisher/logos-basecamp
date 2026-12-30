@@ -207,8 +207,11 @@ void Window::changeEvent(QEvent* event)
                 m_trafficLightsTitleBar->show();
         }
         applyMacWindowRoundedCorners(this, !fullScreen);
-        // This is needed to fix squared corners after exiting fullscreen mode
-        if (!fullScreen) {
+        // This is needed to fix squared corners after exiting fullscreen mode.
+        // Only then, and not when maximized: resized, a maximized window has no
+        // size to go back to.
+        const auto before = static_cast<QWindowStateChangeEvent*>(event)->oldState();
+        if (!fullScreen && !isMaximized() && (before & Qt::WindowFullScreen)) {
             const int w = width();
             const int h = height();
             resize(w - 1, h - 1);

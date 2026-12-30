@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QQuickWindow>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -112,7 +113,13 @@ private slots:
                 onAnyDialogOpenChanged: overlayActiveChanged(anyDialogOpen)
                 Dialog { id: dialog; modal: true; closePolicy: Popup.CloseOnEscape; width: 90; height: 90; Button { text: "Close"; onClicked: dialog.close() } }
             })"));
-        QVERIFY(write("OnboardingShell.qml", "import QtQuick\nItem { signal finished() }\n"));
+        QVERIFY(write("OnboardingShell.qml", R"(
+            import QtQuick
+            import QtQuick.Controls.Basic
+            Item {
+                signal finished()
+                Row { Button { objectName: "first" } Button { objectName: "last" } }
+            })"));
         qputenv("DEV_QML_PATH", m_qml.path().toUtf8());
         qputenv("LOGOS_QML_HOT_RELOAD", "0");
     }
@@ -221,6 +228,15 @@ private slots:
         QVERIFY(setup && setup->rootObject());
         QVERIFY(setup->rootObject()->metaObject()->indexOfSignal("finished()") >= 0);
         QVERIFY(!app->hasFocus());
+        // Tab stays in it: past the last button is the first again.
+        QStringList reached;
+        for (int i = 0; i < 3; ++i) {
+            QTest::keyClick(window.windowHandle(), Qt::Key_Tab);
+            QCOMPARE(window.focusWidget(), setup);
+            const QQuickItem* item = setup->quickWindow()->activeFocusItem();
+            reached << (item ? item->objectName() : QString());
+        }
+        QCOMPARE(reached, (QStringList{"first", "last", "first"}));
         QVERIFY(QMetaObject::invokeMethod(setup->rootObject(), "finished"));
         QCOMPARE(window.focusWidget(), view);
     }

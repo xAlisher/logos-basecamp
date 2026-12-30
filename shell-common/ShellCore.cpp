@@ -10,6 +10,7 @@
 #include "ViewPlacement.h"
 #include <ThemeManager.h>
 
+#include <QApplication>
 #include <QAbstractItemModel>
 #include <QQuickWidget>
 #include <QQmlContext>
@@ -172,6 +173,12 @@ void ShellCore::setupOverlays()
     }
     // It follows the frame's content, which the layouts size after the window.
     if (QWidget* area = m_frame->contentArea()) area->installEventFilter(this);
+    // Nothing behind takes the keyboard from what covers it, as a Tab past the
+    // setup's last button would.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        QQuickWidget* over = viewOverFrame();
+        if (over && now && m_frame && m_frame->isAncestorOf(now)) over->setFocus(Qt::TabFocusReason);
+    });
     updateOfflineToast();
 
     // === OVERLAY DIALOGS (QML) ===

@@ -100,6 +100,8 @@ void addWaysToHaveAKey()
     add("a menu's action", "MenuBar { Menu { title: \"File\"; Action { text: \"Save\"; shortcut: \"Ctrl+S\"; onTriggered: ++root.hits } } }");
     add("made later", "Timer { running: true; interval: 150; onTriggered: later.active = true }\n"
                       "Loader { id: later; active: false; sourceComponent: Item { Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }");
+    add("a repeater's", "Repeater { model: 1; Item { Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }");
+    add("a list's", "ListView { width: 90; height: 90; model: 1; delegate: Item { height: 20; Action { shortcut: \"Ctrl+S\"; onTriggered: ++root.hits } } }");
     add("a button's letter", "Button { text: \"&Save\"; onClicked: ++root.hits }", Qt::AltModifier);
 }
 
@@ -998,6 +1000,42 @@ private slots:
         QCOMPARE(hits(pane), 3);
         QCOMPARE(frames, 2);
         QCOMPARE(windows, 3);
+    }
+
+    // An item that belongs to one and is drawn in another is found once.
+    void anItemMovedIntoAnotherHasOneMirror()
+    {
+        QWidget host;
+        auto* pane = makeCountingPane("Item { Item { parent: other; Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }\nItem { id: other }", &host);
+        QTRY_COMPARE(pane->status(), QQuickWidget::Ready);
+        ShortcutBridge bridge(&host, [pane] { return pane; });
+        bridge.rebindDeferred();
+        pump();
+        QCOMPARE(host.findChildren<QShortcut*>().size(), 1);
+    }
+
+    // However the pane has it: each press, not each other one.
+    void aFramesKeyIsAnyPanesFirst_data() { addWaysToHaveAKey(); }
+    void aFramesKeyIsAnyPanesFirst()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        if (modifier == Qt::AltModifier) return;   // no frame has a letter's key
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* pane = makeCountingPane(body.toUtf8(), stack);
+        stack->addWidget(pane);
+        QShortcut frames(QKeySequence("Ctrl+S"), &window);
+        QSignalSpy runs(&frames, &QShortcut::activated);
+        StackBridge bridge(&window, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        bridge.rebindDeferred();
+        QTest::qWait(250);
+        for (int i = 0; i < 4; ++i) press(&window, Qt::Key_S);
+        QCOMPARE(hits(pane), 4);
+        QCOMPARE(runs.size(), 0);
     }
 
     void aFramesKeyIsThePanesFirst()

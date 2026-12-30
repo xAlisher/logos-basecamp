@@ -9,6 +9,7 @@
 #include <QQuickWidget>
 #include <QQuickWindow>
 #include <QScopedValueRollback>
+#include <QSet>
 #include <QShortcut>
 #include <QShortcutEvent>
 #include <QString>
@@ -69,6 +70,25 @@ QList<QKeySequence> keysOf(const QObject* object)
     }
     return keys;
 }
+// What the QML holds. A Repeater's or a list's items are in it only as items
+// drawn, not as objects.
+QList<QObject*> objectsIn(QObject* top)
+{
+    QList<QObject*> found{top};
+    QSet<QObject*> seen{top};   // an item can be in both
+    for (qsizetype i = 0; i < found.size(); ++i) {
+        QObjectList next = found.at(i)->children();
+        if (const auto* item = qobject_cast<QQuickItem*>(found.at(i)))
+            for (QQuickItem* child : item->childItems()) next << child;
+        for (QObject* child : std::as_const(next)) {
+            if (seen.contains(child)) continue;
+            seen << child;
+            found << child;
+        }
+    }
+    return found;
+}
+
 } // namespace
 
 ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane, PaneProvider over)
@@ -174,7 +194,7 @@ bool ShortcutBridge::runShown(const QKeySequence& key)
     if (QQuickWidget* pane = m_pane ? m_pane() : nullptr) views.prepend(pane);
     for (QQuickWidget* view : std::as_const(views)) {
         if (!isOnScreen(view) || !view->rootObject()) continue;
-        for (QObject* own : view->rootObject()->findChildren<QObject*>()) {
+        for (QObject* own : objectsIn(view->rootObject())) {
             if (!keysOf(own).contains(key) || !own->property("enabled").toBool()) continue;
             run(own, view);
             return true;
@@ -222,10 +242,7 @@ bool ShortcutBridge::scanPane(QQuickWidget* pane)
     QQuickItem* root = pane->rootObject();
     if (!root) return false;
 
-    // findChildren traverses both QQuickItem child items and their
-    // attached QObject children — where QML `Shortcut { }` lives.
-    for (QObject* obj : root->findChildren<QObject*>()) {
-        if (!obj) continue;
+    for (QObject* obj : objectsIn(root)) {
         if (!isQmlShortcut(obj)) continue;
         mirrorOneShortcut(obj);
         m_qmlToPane.insert(obj, pane);

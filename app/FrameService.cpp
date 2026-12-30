@@ -264,14 +264,10 @@ void FrameService::load(const QString& name)
 {
     m_unwanted.removeAll(name);
     if (m_host->loadingApps().contains(name)) return;
-    const bool back = m_reopening.contains(name);
-    const bool asked = m_asked.contains(name);
-    if (asked && !back) return;
-    // Before those coming back, in their turn; one of those is next.
-    m_asked.removeOne(name);
-    const auto first = std::find_if(m_asked.cbegin(), m_asked.cend(),
-                                    [&](const QString& other) { return back || m_reopening.contains(other); });
-    m_asked.insert(first - m_asked.cbegin(), name);
+    // Next, before those asked for earlier: it is the one in front, and a
+    // request to it waits for one start at most, not for all of them.
+    const bool asked = m_asked.removeOne(name);
+    m_asked.prepend(name);
     if (!asked) emit loadingAppsChanged();
 }
 

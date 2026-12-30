@@ -206,7 +206,7 @@ private:
     // Loading from then on; asked again meanwhile, once. One app starts at a
     // time: started side by side, their backends' first calls are refused
     // (logos-basecamp#558); nor while a closed one is taken down. What a person
-    // asks for goes before those coming back.
+    // asks for goes first, the last of it before the rest.
     void load(const QString& name);
     void startNext();
     bool isLoading(const QString& name) const;

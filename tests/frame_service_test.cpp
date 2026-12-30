@@ -299,8 +299,8 @@ private slots:
     {
         SlowFrame frame;
         QVERIFY(frame.service->open("chat_ui"));
-        QVERIFY(frame.service->open("notes_ui"));
         QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+        QVERIFY(frame.service->open("notes_ui"));
         QSignalSpy loading(frame.service.get(), &FrameService::loadingAppsChanged);
         frame.service->appOpened("notes_ui");
         QCOMPARE(frame.service->loadingApps(), QStringList{"chat_ui"});
@@ -393,9 +393,9 @@ private slots:
         QVERIFY(frame.service->open("chat_ui"));
         QVERIFY(frame.service->open("chat_ui"));
         QVERIFY(frame.host->calls.isEmpty());
-        QCOMPARE(frame.service->loadingApps(), (QStringList{apps, "chat_ui"}));
+        QCOMPARE(frame.service->loadingApps(), (QStringList{"chat_ui", apps}));
         QCOMPARE(loading.size(), 2);
-        QTRY_COMPARE(frame.host->calls, (QStringList{"load " + apps, "load chat_ui"}));
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load chat_ui", "load " + apps}));
         // Asked of the host: loading as it says, here nothing.
         QCOMPARE(frame.service->loadingApps(), QStringList());
         QCOMPARE(loading.size(), 4);
@@ -506,7 +506,7 @@ private slots:
         const QString apps = sectionApp(ShellSection::AppManager);
         QVERIFY(frame.service->go("app_manager"));
         QVERIFY(frame.service->open("wallet_ui"));
-        QTRY_COMPARE(frame.host->calls, (QStringList{"load " + apps, "load wallet_ui"}));
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load wallet_ui", "load " + apps}));
         frame.service->appFailed(apps);
         QCOMPARE(frame.service->section(), QString("workspace"));
         QCOMPARE(frame.service->front(), QString("wallet_ui"));
@@ -879,8 +879,8 @@ private slots:
         QTRY_COMPARE(frame.host->calls.last(), QString("load a_ui"));
     }
 
-    // Asked for while they wait: next, and never beside the one starting. New
-    // ones in the order asked for, one coming back over all.
+    // Asked for while they wait: next, and never beside the one starting. The
+    // last one first: it is in front, and a request to it runs out of time.
     void whatIsAskedForStartsNext()
     {
         QTemporaryDir dir;
@@ -893,7 +893,7 @@ private slots:
         QTest::qWait(20);
         QCOMPARE(frame.host->calls, QStringList{"load a_ui"});
         QVERIFY(frame.service->open("d_ui"));
-        for (const char* name : {"a_ui", "d_ui", "new_ui", "other_ui", "b_ui", "c_ui"}) {
+        for (const char* name : {"a_ui", "d_ui", "other_ui", "new_ui", "b_ui", "c_ui"}) {
             QTRY_COMPARE(frame.host->calls.last(), QString("load ") + name);
             frame.comes(name);
         }
@@ -1006,18 +1006,21 @@ private slots:
         QCOMPARE(coming.size(), 1);
         QVERIFY(frame.service->open("chat_ui"));
         QCOMPARE(coming.size(), 1);
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
         QVERIFY(frame.service->open("notes_ui"));
         QVERIFY(frame.service->open("calc_ui"));
         QVERIFY(frame.service->go("package_manager"));
         QCOMPARE(names(frame.service->comingApps()), (QStringList{"chat_ui", "notes_ui", "calc_ui"}));
-        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
 
         frame.comes("chat_ui");
         QCOMPARE(names(frame.service->comingApps()), (QStringList{"notes_ui", "calc_ui"}));
-        QTRY_COMPARE(frame.host->calls.last(), QString("load notes_ui"));
-        frame.fails("notes_ui");
-        QCOMPARE(names(frame.service->comingApps()), QStringList{"calc_ui"});
-        QVERIFY(frame.service->close("calc_ui"));
+        const QString packages = sectionApp(ShellSection::PackageManager);
+        QTRY_COMPARE(frame.host->calls.last(), "load " + packages);
+        frame.comes(packages);
+        QTRY_COMPARE(frame.host->calls.last(), QString("load calc_ui"));
+        frame.fails("calc_ui");
+        QCOMPARE(names(frame.service->comingApps()), QStringList{"notes_ui"});
+        QVERIFY(frame.service->close("notes_ui"));
         QCOMPARE(frame.service->comingApps(), QVariantList());
         QCOMPARE(coming.size(), 6);
 

@@ -191,6 +191,7 @@ void UIPluginManager::setPackageCoordinator(PackageCoordinator* packageCoordinat
         const InstalledAppsWatch::Change change = m_installedApps.read(apps);
         recordRecent(change.installed);
         forgetUninstalled(change.uninstalled);
+        for (const QString& name : change.uninstalled) emit appUninstalled(name);
     });
 }
 

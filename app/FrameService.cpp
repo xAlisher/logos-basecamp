@@ -392,6 +392,13 @@ void FrameService::appFailed(const QString& name)
     if (m_reopenStarted || !m_reopening.contains(name)) comingEnded(name);
 }
 
+void FrameService::appUninstalled(const QString& name)
+{
+    if (!m_asked.removeOne(name)) return;
+    emit loadingAppsChanged();
+    appFailed(name);
+}
+
 void FrameService::present(const QString& name)
 {
     const FrameApps::App* app = m_apps->find(name);

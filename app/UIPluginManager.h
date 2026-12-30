@@ -220,7 +220,8 @@ signals:
     // failure to the QML overlay instead of only logging it.
     void pluginLoadFailedNotice(const QString& name, const QString& error);
     void appBackendStopped(const QString& name, QWidget* widget);
-
+    // No longer installed.
+    void appUninstalled(const QString& name);
 
     // Failures filtered out of package_manager_ui's installationProgressUpdated.
     void packageInstallFailedNotice(const QString& packageName, const QString& errorMessage);

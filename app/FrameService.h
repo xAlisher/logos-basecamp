@@ -173,6 +173,8 @@ public:
     // still open; if it is the app of the section shown and not asked for
     // again, the workspace shows.
     void appFailed(const QString& name);
+    // Uninstalled: if it still waits to start, it won't.
+    void appUninstalled(const QString& name);
     // An open app shown wherever it is: its section, or the workspace with it
     // in front.
     void present(const QString& name);

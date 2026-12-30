@@ -988,6 +988,29 @@ private slots:
         QTRY_COMPARE(frame.host->calls.last(), QString("load d_ui"));
     }
 
+    // Uninstalled while it waits: it doesn't start, and what was in front
+    // before it is again. One that starts already comes or fails on its own.
+    void anAppUninstalledWhileItWaitsDoesntStart()
+    {
+        SlowFrame frame;
+        QVERIFY(frame.service->open("notes_ui"));
+        QTRY_COMPARE(frame.host->calls, QStringList{"load notes_ui"});
+        frame.comes("notes_ui");
+        QVERIFY(frame.service->open("slow_ui"));
+        QTRY_COMPARE(frame.host->calls.last(), QString("load slow_ui"));
+        QVERIFY(frame.service->bringToFront("notes_ui"));
+        QVERIFY(frame.service->open("chat_ui"));
+        QCOMPARE(frame.service->front(), QString("chat_ui"));
+        frame.service->appUninstalled("slow_ui");
+        frame.service->appUninstalled("chat_ui");
+        QCOMPARE(frame.service->front(), QString("notes_ui"));
+        QCOMPARE(frame.service->loadingApps(), QStringList{"slow_ui"});
+        QCOMPARE(names(frame.service->comingApps()), QStringList{"slow_ui"});
+        frame.comes("slow_ui");
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, (QStringList{"load notes_ui", "load slow_ui"}));
+    }
+
     // One opened is among those coming, before it is said to be in front, until
     // it opens, doesn't come or is closed; a section's app never is.
     void anOpenedAppIsComing()

@@ -40,6 +40,8 @@ TestCase {
             { name: "storage_ui", displayName: "Storage" }, { name: "notes_ui", displayName: "Notes" },
             { name: "mail_ui", displayName: "Mail" }]
         property var installedApps: []
+        property bool installedAppsKnown: true
+        property bool welcomeClosed: true
         property bool catalogAvailable: true
         property bool catalogLoading: false
         property var asked: []
@@ -53,6 +55,8 @@ TestCase {
         function reopenApp(name) { return ask("reopenApp " + name) }
         function showPackage(name, repositoryUrl) { return ask("showPackage " + name + " " + repositoryUrl) }
         function installPackage(name, repositoryUrl) { return ask("installPackage " + name + " " + repositoryUrl) }
+        function installApp(name, repositoryUrl) { return ask("installApp " + name + " " + repositoryUrl) }
+        function closeWelcome() { welcomeClosed = true; return ask("closeWelcome") }
         function discoverApps() { return ask("discoverApps") }
         function managePackages() { return ask("managePackages") }
         function showAllResults(kind, query) { return ask("showAllResults " + kind + " " + query) }
@@ -77,6 +81,8 @@ TestCase {
         home.asked = []
         home.catalogAvailable = true
         home.installedApps = installed(3)
+        home.installedAppsKnown = true
+        home.welcomeClosed = true
         apps.uninstallAll()
     }
 
@@ -501,5 +507,150 @@ TestCase {
         toTheEnd(page)
         const last = find(page, "welcomePage.app." + home.installedApps[data.count - 1].name)
         verify(at(last, page).y + last.height <= page.height + 0.5, "the last app in view")
+    }
+
+    // ── The welcome, until it is closed ──
+
+    readonly property var tiles: ["node", "chat", "files", "apps"]
+
+    function welcomePage(w) {
+        home.welcomeClosed = false
+        return makePage(w, true)
+    }
+
+    function welcomeButton(page, tile) {
+        return find(page, "welcomePage.welcome." + tile + ".button")
+    }
+
+    // The button says what a click does: an installed app opens, as from its
+    // tile; App Manager shows one that isn't, to install.
+    function test_the_welcome_opens_or_gets() {
+        home.installedApps = [{ name: "chat_ui", displayName: "Chat" }]
+        const page = welcomePage(1280)
+        verify(find(page, "welcomePage.welcome").visible)
+        compare(tiles.map(tile => welcomeButton(page, tile).text), ["Get", "Open", "Get", "Browse"])
+        for (const tile of tiles) mouseClick(welcomeButton(page, tile))
+        compare(home.asked, ["installApp blockchain_ui ", "reopenApp chat_ui", "installApp storage_ui ",
+                             "discoverApps"])
+        // Installed meanwhile.
+        home.installedApps = [{ name: "storage_ui" }]
+        compare(tiles.map(tile => welcomeButton(page, tile).text), ["Get", "Get", "Open", "Browse"])
+        verify(welcomeButton(page, "chat").Accessible.name.includes("Chat privately"), "said with what it is for")
+    }
+
+    // At the start Basecamp hasn't read what is installed: no Get for an app
+    // that may be. The page doesn't move when it has.
+    function test_the_welcome_waits_for_what_is_installed() {
+        home.installedApps = []
+        home.installedAppsKnown = false
+        const page = welcomePage(1280)
+        const chat = welcomeButton(page, "chat")
+        verify(!chat.enabled && chat.opacity === 0, "nothing said")
+        const place = at(chat, page), height = find(page, "welcomePage.welcome").height
+        mouseClick(chat)
+        compare(home.asked, [])
+        verify(welcomeButton(page, "apps").enabled, "needs no app")
+        // Already listed, it is installed.
+        home.installedApps = [{ name: "chat_ui" }]
+        verify(chat.enabled && chat.opacity === 1)
+        compare(chat.text, "Open")
+        home.installedApps = []
+        home.installedAppsKnown = true
+        verify(chat.enabled && chat.opacity === 1)
+        compare(chat.text, "Get")
+        waitForRendering(page)
+        compare(at(chat, page), place)
+        compare(find(page, "welcomePage.welcome").height, height)
+    }
+
+    // Nor is a screen reader told so.
+    function test_the_welcome_waits_with_a_screen_reader() {
+        home.installedApps = []
+        home.installedAppsKnown = false
+        const page = welcomePage(1280)
+        const gets = () => screenReader.names(page).filter(name => name.startsWith("Get:"))
+        verify(screenReader.names(page).includes("Browse: Browse apps"))
+        compare(gets(), [])
+        home.installedAppsKnown = true
+        compare(gets(), ["Get: Run a node", "Get: Chat privately", "Get: Keep files"])
+    }
+
+    // Nothing to get apps from: only what is installed.
+    function test_the_welcome_without_a_catalogue() {
+        home.catalogAvailable = false
+        home.installedApps = [{ name: "chat_ui" }]
+        const page = welcomePage(1280)
+        compare(tiles.filter(tile => find(page, "welcomePage.welcome." + tile).visible), ["chat"])
+        compare(welcomeButton(page, "chat").text, "Open")
+        home.installedApps = [{ name: "mail_ui" }]
+        verify(!find(page, "welcomePage.welcome").visible, "no heading over nothing")
+    }
+
+    function test_the_welcome_closes() {
+        const page = welcomePage(1280)
+        const welcome = find(page, "welcomePage.welcome")
+        const close = find(page, "welcomePage.welcome.close")
+        verify(close.Accessible.name.length > 0, "said by a screen reader")
+        mouseClick(close)
+        compare(home.asked, ["closeWelcome"])
+        verify(!welcome.visible)
+        // The apps take its place.
+        verify(find(page, "welcomePage.allApps").visible)
+        // Closed for every page, and for the next start's.
+        verify(!find(makePage(1280, true), "welcomePage.welcome").visible)
+    }
+
+    function test_the_welcome_is_not_everywhere() {
+        const page = welcomePage(1280)
+        search(page, "wal")
+        verify(!find(page, "welcomePage.welcome").visible, "not beside results")
+        page.clearSearch()
+        verify(find(page, "welcomePage.welcome").visible)
+        verify(!find(makePage(1280), "welcomePage.welcome").visible, "today's shell has none")
+    }
+
+    // Tab goes from the cards through the welcome to the apps; Enter closes it,
+    // and Tab goes on from there.
+    function test_the_keyboard_reaches_the_welcome() {
+        const page = welcomePage(1280)
+        find(page, "welcomePage.managePackages").forceActiveFocus(Qt.TabFocusReason)
+        const inTurn = ["close"].concat(tiles.map(tile => tile + ".button"))
+        for (const name of inTurn) {
+            keyClick(Qt.Key_Tab)
+            const item = find(page, "welcomePage.welcome." + name)
+            verify(item.activeFocus, name)
+            if (name === "close") verify(item.backgroundItem.visible, "the × shows it")
+            verify(at(item, page).y + item.height <= page.height + 0.5, name + " in view")
+        }
+        find(page, "welcomePage.welcome.close").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        verify(!find(page, "welcomePage.welcome").visible)
+        keyClick(Qt.Key_Tab)
+        verify(find(page, "welcomePage.recent.wallet_ui").activeFocus, "on to the recent apps")
+    }
+
+    function test_the_welcome_fits_data() {
+        const out = []
+        for (const w of [360, 390, 600, 700, 900, 1280])
+            for (const catalogue of [true, false])
+                out.push({ tag: w + (catalogue ? "" : ", no catalogue"), width: w, catalogue: catalogue })
+        return out
+    }
+
+    function test_the_welcome_fits(data) {
+        home.catalogAvailable = data.catalogue
+        home.installedApps = [{ name: "blockchain_ui" }, { name: "storage_ui" }]
+        const page = welcomePage(data.width)
+        const over = FitChecks.overflow(page)
+        compare(over.map(item => FitChecks.describe(item, page)).join("; "), "", "past the sides")
+        const shown = tiles.filter(tile => data.catalogue || tile === "node" || tile === "files")
+        const places = shown.map(tile => at(find(page, "welcomePage.welcome." + tile), page))
+        compare(places[0].y === places[1].y, data.width >= 700, "two in a row where they fit")
+        for (const tile of shown) {
+            const button = welcomeButton(page, tile)
+            verify(button.width >= Theme.size.touchTarget && button.height >= Theme.size.touchTarget, tile)
+        }
+        const close = find(page, "welcomePage.welcome.close")
+        verify(close.width >= Theme.size.touchTarget && close.height >= Theme.size.touchTarget, "×")
     }
 }

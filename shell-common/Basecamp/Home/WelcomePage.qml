@@ -277,6 +277,22 @@ Item {
                         onClicked: root.home.managePackages()
                     }
                 }
+
+                WelcomeBlock {
+                    objectName: "welcomePage.welcome"
+                    Layout.fillWidth: true
+                    spacing: d.sectionGap
+                    tileGap: d.cardGap
+                    visible: root.launcher && root.home.welcomeClosed === false && !d.searching && hasTiles
+                    installedApps: root.home.installedApps || []
+                    installedAppsKnown: root.home.installedAppsKnown === true
+                    catalogAvailable: root.catalogAvailable
+                    onOpenRequested: (app) => root.home.reopenApp(app)
+                    onGetRequested: (app) => root.home.installApp(app, "")
+                    onBrowseRequested: root.home.discoverApps()
+                    onCloseRequested: root.home.closeWelcome()
+                }
+
                 ColumnLayout {
                     objectName: "welcomePage.recentlyClosed"
                     Layout.fillWidth: true

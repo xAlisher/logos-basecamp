@@ -24,8 +24,8 @@ files: its entry, its frame, one QML file, its `CMakeLists.txt` and
 - **Basecamp's services**, in QML: `frame` (`basecamp.api.frame.v1`), and
   `backend.home` for a home screen; Settings gets `backend.settings` from the
   core. On `Basecamp.Home`'s `WelcomePage`, set `launcher: true` if the shell
-  has no sidebar or other launcher: it then lists every installed app and
-  opens Settings.
+  has no sidebar or other launcher: it then lists every installed app, opens
+  Settings, and welcomes someone new until they close that.
 
 Nothing else. A shell's CMake sees only those two folders, and
 `tests/shell_core_boundary_test.cpp` fails if a shell includes or imports

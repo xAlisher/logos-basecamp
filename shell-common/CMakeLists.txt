@@ -151,6 +151,7 @@ qt_add_qml_module(basecamp_home_qml
     QML_FILES
         Basecamp/Home/WelcomePage.qml
         Basecamp/Home/AppGridDelegate.qml
+        Basecamp/Home/WelcomeBlock.qml
 )
 
 # The core's QML: what every shell shows the same way.

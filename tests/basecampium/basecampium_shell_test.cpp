@@ -154,6 +154,18 @@ private slots:
         QVERIFY(findIn(newTab(), QStringLiteral("welcomePage.app.package_manager_ui")));
     }
 
+    // Someone new is welcomed there, until they close it.
+    void theNewTabWelcomesUntilClosed()
+    {
+        QQuickItem* welcome = findIn(newTab(), QStringLiteral("welcomePage.welcome"));
+        QVERIFY(welcome && welcome->isVisible());
+        QQuickItem* close = findIn(newTab(), QStringLiteral("welcomePage.welcome.close"));
+        QVERIFY(close);
+        const QPointF middle(close->width() / 2, close->height() / 2);
+        QTest::mouseClick(newTab(), Qt::LeftButton, {}, close->mapToScene(middle).toPoint());
+        QTRY_VERIFY(!welcome->isVisible());
+    }
+
     // Opened from the New tab, Settings has its own tab; a click on the New
     // tab, where it is drawn, brings the Welcome page back.
     void theNewTabOpensSettingsAndComesBack()

@@ -19,6 +19,8 @@ LogosSurface {
     signal tabClicked(string key)
     signal closeRequested(string key)
     signal newTabRequested()
+    // Dragged to the place of the tab at `row`.
+    signal moveRequested(string key, int row)
     // What a tab's title cut off, or the +, says: below a place in this view,
     // or hidden, without text. This view is too low for it.
     signal tooltipRequested(string text, real x, real y)
@@ -53,6 +55,7 @@ LogosSurface {
         topPadding: Theme.controls.browserTabBar.paddingTop + d.systemTitleBarPadding
         Accessible.name: qsTr("Open apps")
         onNewTabRequested: root.newTabRequested()
+        onMoveRequested: (from, to) => root.moveRequested(openTabs.itemAt(from).key, to)
         showToolTips: false
         onToolTipRequested: (text, item) => {
             const at = item ? item.mapToItem(root, item.width / 2, item.height + Theme.spacing.small)

@@ -5,8 +5,8 @@
 #include <QString>
 #include <QStringList>
 
-// The tabs of Basecampium's bar, in the order they opened: a tab for each app
-// open in the workspace, by its name, and one for each section shown, the
+// The tabs of Basecampium's bar, in the order they opened, or were dragged to:
+// a tab for each app open in the workspace, by its name, and one for each section shown, the
 // workspace's being the New tab. BasecampiumFrame keeps it; TabStrip.qml draws
 // it, and has the words and icons of the sections.
 class BasecampiumTabs : public QAbstractListModel
@@ -57,6 +57,8 @@ public:
     // the icon.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
     void remove(const QString& key);
+    // To the place of the tab at `row`. The New tab stays last.
+    void move(const QString& key, int row);
     // The tab removed last and not here again, and forgets it; empty for none.
     QString takeLastRemoved();
     void mark(const QString& key);

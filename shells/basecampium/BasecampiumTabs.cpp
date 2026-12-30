@@ -110,6 +110,18 @@ void BasecampiumTabs::remove(const QString& key)
     if (key != newTab()) m_removed << key;
 }
 
+void BasecampiumTabs::move(const QString& key, int row)
+{
+    const int from = rowOf(key);
+    if (from < 0 || key == newTab()) return;
+    const int to = qBound(0, row, int(order().size()) - 1);
+    if (to == from) return;
+    // Qt's place for it is before the row moves away.
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_tabs.move(from, to);
+    endMoveRows();
+}
+
 QString BasecampiumTabs::takeLastRemoved()
 {
     return m_removed.isEmpty() ? QString() : m_removed.takeLast();

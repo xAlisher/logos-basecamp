@@ -106,6 +106,8 @@ public:
     // Once the installed packages are read, at once if they are: until then
     // an app load waits, and a later one replaces it (ParkedLoad).
     void whenAppsKnown(std::function<void()> then);
+    // launcherAppsChanged comes after it turns true.
+    bool appsKnown() const;
 
     // Cross-class helpers used by PackageCoordinator during cascade work.
 

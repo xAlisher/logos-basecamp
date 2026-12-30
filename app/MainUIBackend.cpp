@@ -25,6 +25,7 @@
 #include "PackageCoordinator.h"
 #include "SettingsService.h"
 #include "HomeService.h"
+#include "WelcomeState.h"
 #include "FrameService.h"
 #include "BuildInfo.h"
 #include "utils/AppNotComing.h"
@@ -109,6 +110,7 @@ public:
     QAbstractItemModel* catalog() const override { return m_backend->appsModel(); }
     bool catalogLoading() const override { return m_backend->appsLoading(); }
     QVariantList installedApps() const override { return m_ui->launcherApps(); }
+    bool installedAppsKnown() const override { return m_ui->appsKnown(); }
     QVariantList recentApps() const override { return m_ui->recentApps(); }
     QVariantList recentlyClosedApps() const override { return m_ui->recentlyClosedApps(); }
     void refreshCatalog() override { m_backend->requestCatalog(); }
@@ -127,6 +129,8 @@ public:
     { m_backend->showPackageDetails(name, repositoryUrl); }
     void installPackage(const QString& name, const QString& repositoryUrl) override
     { m_backend->requestPackageInstall(name, repositoryUrl); }
+    void installApp(const QString& name, const QString& repositoryUrl) override
+    { m_backend->requestAppInstall(name, repositoryUrl); }
     bool showApps(const QString& query) override
     {
         if (query.isEmpty()) return m_frame->goTo(ShellSection::AppManager);
@@ -136,6 +140,13 @@ public:
     }
     bool showPackages() override { return m_frame->goTo(ShellSection::PackageManager); }
     bool showSettings() override { return m_frame->goTo(ShellSection::Settings); }
+    bool welcomeClosed() const override
+    { return WelcomeState::closed(LogosBasecampPaths::baseDirectory()); }
+    void keepWelcomeClosed() override
+    {
+        if (!WelcomeState::close(LogosBasecampPaths::baseDirectory()))
+            qWarning() << "MainUIBackend: couldn't keep the welcome closed; it is back at the next start";
+    }
 
 private:
     MainUIBackend* const m_backend;

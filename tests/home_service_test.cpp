@@ -27,10 +27,13 @@ public:
     // Standalone mode can leave either out.
     bool hasAppManager = true;
     bool hasPackageManager = true;
+    bool known = true;
+    bool welcomeWasClosed = false;
 
     QAbstractItemModel* catalog() const override { return rows; }
     bool catalogLoading() const override { return loading; }
     QVariantList installedApps() const override { return installed; }
+    bool installedAppsKnown() const override { return known; }
     QVariantList recentApps() const override { return recent; }
     QVariantList recentlyClosedApps() const override { return closed; }
     void refreshCatalog() override { calls << QStringLiteral("refreshCatalog"); }
@@ -41,6 +44,8 @@ public:
     { calls << "showPackage " + name + " " + repositoryUrl; }
     void installPackage(const QString& name, const QString& repositoryUrl) override
     { calls << "installPackage " + name + " " + repositoryUrl; }
+    void installApp(const QString& name, const QString& repositoryUrl) override
+    { calls << "installApp " + name + " " + repositoryUrl; }
     bool showApps(const QString& query) override
     {
         if (!hasAppManager) return false;
@@ -54,6 +59,8 @@ public:
         return true;
     }
     bool showSettings() override { calls << QStringLiteral("showSettings"); return true; }
+    bool welcomeClosed() const override { return welcomeWasClosed; }
+    void keepWelcomeClosed() override { calls << QStringLiteral("keepWelcomeClosed"); }
 };
 
 QStandardItem* row(const QString& name, const QString& type, const QString& displayName = {},
@@ -118,6 +125,9 @@ private slots:
         m_host->loading = true;
         QCOMPARE(m_home->catalogLoading(), true);
         QCOMPARE(m_home->installedApps(), m_host->installed);
+        QVERIFY(m_home->installedAppsKnown());
+        m_host->known = false;
+        QVERIFY(!m_home->installedAppsKnown());
         QCOMPARE(m_home->recentApps(), m_host->recent);
         QCOMPARE(m_home->recentlyClosedApps(), m_host->closed);
         make(false);
@@ -145,6 +155,7 @@ private slots:
         QVERIFY(m_home->reopenApp("notes_ui"));
         QVERIFY(m_home->showPackage("waku_module", "https://b/"));
         QVERIFY(m_home->installPackage("wallet_module", "https://a/"));
+        QVERIFY(m_home->installApp("chat_ui", {}));
         QVERIFY(m_home->discoverApps());
         QVERIFY(m_home->managePackages());
         QVERIFY(m_home->showAllResults("app", " wal "));
@@ -153,7 +164,7 @@ private slots:
         QCOMPARE(m_host->calls,
                  (QStringList{"refreshCatalog", "openApp wallet_ui https://repo/", "reopenApp notes_ui",
                               "showPackage waku_module https://b/",
-                              "installPackage wallet_module https://a/", "showApps ",
+                              "installPackage wallet_module https://a/", "installApp chat_ui ", "showApps ",
                               "showPackages", "showApps wal", "showPackages", "showSettings"}));
     }
 
@@ -163,12 +174,31 @@ private slots:
         QVERIFY(!m_home->reopenApp({}));
         QVERIFY(!m_home->showPackage({}, "https://a/"));
         QVERIFY(!m_home->installPackage({}, "https://a/"));
+        QVERIFY(!m_home->installApp({}, "https://a/"));
         QVERIFY(!m_home->showAllResults("ui_qml", "wal"));
         QVERIFY(m_host->calls.isEmpty());
         // No catalogue to read.
         make(false);
         QVERIFY(!m_home->refreshCatalog());
+        QVERIFY(!m_home->installApp("chat_ui", {}));
         QVERIFY(m_host->calls.isEmpty());
+    }
+
+    // Closed once, for every home screen, and kept once.
+    void theWelcomeStaysClosed()
+    {
+        QSignalSpy changed(m_home.get(), &HomeService::welcomeClosedChanged);
+        QVERIFY(!m_home->welcomeClosed());
+        QVERIFY(m_home->closeWelcome());
+        QVERIFY(m_home->welcomeClosed());
+        QVERIFY(m_home->closeWelcome());
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(m_host->calls, QStringList{"keepWelcomeClosed"});
+
+        // As the next start finds it.
+        auto host = std::make_unique<FakeHost>();
+        host->welcomeWasClosed = true;
+        QVERIFY(HomeService(true, std::move(host)).welcomeClosed());
     }
 
     // Standalone mode can leave App Manager and Package Manager out: asked

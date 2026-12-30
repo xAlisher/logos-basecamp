@@ -209,9 +209,14 @@ void UIPluginManager::onUiPluginsFetched(const QVariantList& uiPlugins)
     openStartupApps();
 }
 
+bool UIPluginManager::appsKnown() const
+{
+    return !m_packageCoordinator || m_packageCoordinator->dependencyDataReady();
+}
+
 void UIPluginManager::whenAppsKnown(std::function<void()> then)
 {
-    if (!m_packageCoordinator || m_packageCoordinator->dependencyDataReady()) {
+    if (appsKnown()) {
         then();
         return;
     }

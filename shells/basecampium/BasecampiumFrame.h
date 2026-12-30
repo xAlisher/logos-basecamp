@@ -21,6 +21,9 @@ class QStackedWidget;
 // what opens over it takes its place. An app's tab goes once the app has, so
 // one Basecamp doesn't close keeps it. A section's app is Basecamp's own: its
 // tab goes and the app stays loaded. As a tab goes, the one beside it shows.
+//
+// Its keys (addKeys) work whatever has the focus, but for what is over the
+// frame. One the app in front uses itself is the app's (ShortcutBridge).
 class BasecampiumFrame : public ShellFrame
 {
     Q_OBJECT
@@ -54,6 +57,13 @@ private:
     using Wire = std::function<void(QQuickWidget* view, QQuickItem* root)>;
     QQuickWidget* makeView(const QString& objectName, const QString& file, const Wire& wire = {},
                            Backdrop backdrop = Backdrop::Theme);
+    void addKeys();
+    void showTabAt(int row);
+    // The next tab, or the one before (-1), round the ends.
+    void stepTabs(int by);
+    void reopenTab();
+    // The New tab, ready to type in its search.
+    void search();
     void makeTabMenu();
     void closeTabs(const QStringList& keys, const QString& kept);
     // "Loading…", on one of the stacks.

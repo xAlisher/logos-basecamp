@@ -14,6 +14,7 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QShortcut>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QtMath>
@@ -23,6 +24,15 @@
 namespace {
 constexpr int kWorkspacePage = 0;
 constexpr int kSettingsPage = 1;
+
+// Qt's Ctrl is Command on macOS, where Command+Tab and F11 are the system's.
+#ifdef Q_OS_MACOS
+constexpr auto kTabModifier = Qt::MetaModifier;
+constexpr QKeyCombination kFullScreenKey = Qt::ControlModifier | Qt::MetaModifier | Qt::Key_F;
+#else
+constexpr auto kTabModifier = Qt::ControlModifier;
+constexpr QKeyCombination kFullScreenKey = Qt::Key_F11;
+#endif
 }
 
 BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
@@ -84,6 +94,7 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
     connect(frame, &FrameClient::sectionChanged, this, &BasecampiumFrame::showSection);
     connect(m_pages, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
     connect(m_workspace, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
+    addKeys();
 }
 
 QQuickWidget* BasecampiumFrame::makeView(const QString& objectName, const QString& file, const Wire& wire,
@@ -279,6 +290,67 @@ void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
 {
     if (keys.contains(m_tabs->current())) showTab(kept);
     for (const QString& key : keys) closeTab(key);
+}
+
+void BasecampiumFrame::addKeys()
+{
+    const auto add = [this](QKeyCombination key, auto act, bool repeats = false) {
+        auto* shortcut = new QShortcut(key, this);
+        shortcut->setAutoRepeat(repeats);
+        connect(shortcut, &QShortcut::activated, this, [this, act] {
+            // A dialog over the frame has the keyboard, or a tab's menu.
+            const QWidget* focus = window()->focusWidget();
+            if (focus && (focus == m_menu || !(isAncestorOf(focus) || focus->isAncestorOf(this)))) return;
+            act();
+            // Onto what shows now, from the tab bar too.
+            if (QQuickWidget* view = viewInFront()) view->setFocus(Qt::ShortcutFocusReason);
+        });
+    };
+    add(Qt::CTRL | Qt::Key_T, [this] { showNewTab(); });
+    add(Qt::CTRL | Qt::Key_W, [this] { closeTab(m_tabs->current()); });
+    add(Qt::CTRL | Qt::SHIFT | Qt::Key_T, [this] { reopenTab(); });
+    add(kTabModifier | Qt::Key_Tab, [this] { stepTabs(1); }, true);
+    add(kTabModifier | Qt::ShiftModifier | Qt::Key_Tab, [this] { stepTabs(-1); }, true);
+    for (int row = 0; row < 8; ++row)
+        add(Qt::CTRL | Qt::Key(Qt::Key_1 + row), [this, row] { showTabAt(row); });
+    add(Qt::CTRL | Qt::Key_9, [this] { showTabAt(m_tabs->rowCount() - 1); });
+    add(Qt::CTRL | Qt::Key_K, [this] { search(); });
+    add(Qt::CTRL | Qt::Key_Comma, [this] { api()->go(ShellSection::Settings); });
+    add(kFullScreenKey, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
+}
+
+void BasecampiumFrame::showTabAt(int row)
+{
+    if (const QString key = m_tabs->keyAt(row); !key.isEmpty()) showTab(key);
+}
+
+void BasecampiumFrame::stepTabs(int by)
+{
+    // None, for a moment, as the last one goes.
+    if (const int count = m_tabs->rowCount(); count > 0)
+        showTabAt((m_tabs->rowOf(m_tabs->current()) + by + count) % count);
+}
+
+void BasecampiumFrame::reopenTab()
+{
+    for (QString key = m_tabs->takeLastRemoved(); !key.isEmpty(); key = m_tabs->takeLastRemoved()) {
+        if (const int section = BasecampiumTabs::sectionOf(key); section >= 0) {
+            api()->go(section);
+            return;
+        }
+        if (!api()->isInstalled(key)) continue;
+        api()->open(key);
+        return;
+    }
+}
+
+void BasecampiumFrame::search()
+{
+    showNewTab();
+    // The page's own Ctrl+K, which has the key while the page shows.
+    const QObject* page = m_newTab->rootObject();
+    if (QObject* key = page ? page->findChild<QObject*>(QStringLiteral("welcomePage.searchShortcut")) : nullptr)
+        QMetaObject::invokeMethod(key, "activated");
 }
 
 void BasecampiumFrame::makeTabMenu()

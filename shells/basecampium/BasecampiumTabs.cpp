@@ -79,6 +79,7 @@ QStringList BasecampiumTabs::after(const QString& key) const
 void BasecampiumTabs::add(const QString& key, const QString& title, const QString& iconPath)
 {
     if (contains(key)) return;
+    m_removed.removeAll(key);
     const int row = contains(newTab()) ? rowOf(newTab()) : int(m_tabs.size());
     beginInsertRows({}, row, row);
     m_tabs.insert(row, {key, title, iconPath});
@@ -93,6 +94,12 @@ void BasecampiumTabs::remove(const QString& key)
     m_tabs.removeAt(row);
     endRemoveRows();
     if (key == m_current) m_current.clear();
+    if (key != newTab()) m_removed << key;
+}
+
+QString BasecampiumTabs::takeLastRemoved()
+{
+    return m_removed.isEmpty() ? QString() : m_removed.takeLast();
 }
 
 void BasecampiumTabs::mark(const QString& key)

@@ -11,17 +11,20 @@
 #include "FixtureBackend.h"
 #include "FrameClient.h"
 #include "ShellViews.h"
+#include "ShortcutBridge.h"
 #include "fake_frame_host.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPointer>
 #include <QQmlListReference>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTemporaryDir>
@@ -53,6 +56,22 @@ QQuickItem* findIn(QQuickWidget* view, const QString& objectName)
         return nullptr;
     };
     return walk(walk, root);
+}
+
+// An app with a text field, the focus in it, and shortcuts of its own that
+// write in it.
+QQuickWidget* appWithKeys(const QStringList& keys = {})
+{
+    QString qml = QStringLiteral("import QtQuick\nItem { TextInput { id: field; objectName: \"field\"; focus: true }\n");
+    for (const QString& key : keys)
+        qml += QStringLiteral("Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n").arg(key);
+    auto* view = new QQuickWidget;
+    view->setSource(QUrl(QStringLiteral("data:text/plain,") + (qml + QLatin1Char('}')).toUtf8().toPercentEncoding()));
+    return view;
+}
+QString written(QWidget* app)
+{
+    return findIn(qobject_cast<QQuickWidget*>(app), QStringLiteral("field"))->property("text").toString();
 }
 
 // The app side's hot-reload view as the shell sees it: it replaces its
@@ -238,6 +257,29 @@ struct Shell {
             return menu() && menu()->property("opened").toBool();
         });
     }
+    // As the core has it: the shortcuts of the view in front, and a person's
+    // key through the window, to whatever has the focus.
+    std::unique_ptr<ShortcutBridge> bridge;
+    bool bindKeys()
+    {
+        bridge = std::make_unique<ShortcutBridge>(frame.get(), [this] { return frame->viewInFront(); });
+        QObject::connect(frame.get(), &ShellFrame::viewInFrontChanged, bridge.get(), &ShortcutBridge::rebindDeferred);
+        frame->activateWindow();
+        return QTest::qWaitForWindowActive(frame.get());
+    }
+    void press(int key, Qt::KeyboardModifiers modifiers = Qt::ControlModifier) const
+    {
+        // The bridge reads the view in front a turn later.
+        QCoreApplication::processEvents();
+        QTest::keyClick(frame->windowHandle(), Qt::Key(key), modifiers);
+        QCoreApplication::processEvents();
+    }
+
+    void type(const char* text) const
+    {
+        for (const char* letter = text; *letter; ++letter) QTest::keyClick(frame->windowHandle(), *letter);
+    }
+
     // What shows, each time it changes.
     QList<QWidget*> shown;
     bool watching = false;
@@ -750,6 +792,236 @@ private slots:
         QVERIFY(shell.choose("close"));
         shell.unloadAsked();
         QCOMPARE(shell.tabs(), QStringList{"Notes"});
+    }
+
+    // ── The keyboard ──
+
+    void aKeyShowsTheNewTabAndClosesATab()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        QWidget* chat = shell.open("chat_ui", appWithKeys());
+        shell.open("notes_ui", appWithKeys());
+        shell.frame->viewInFront()->setFocus();
+
+        // Out of a text field, which keeps what is typed.
+        shell.type("hi");
+        QCOMPARE(written(shell.views.view("notes_ui")), QStringLiteral("hi"));
+        shell.press(Qt::Key_T);
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes", "New tab"}));
+        QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+        QVERIFY(shell.newTab()->hasFocus());
+        shell.press(Qt::Key_T);
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes", "New tab"}));
+
+        shell.press(Qt::Key_W);
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes"}));
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        QVERIFY(shell.views.view("notes_ui")->hasFocus());
+        // An app's goes once the app has.
+        shell.basecamp.host->calls.clear();
+        shell.press(Qt::Key_W);
+        QCOMPARE(shell.basecamp.host->calls, QStringList{"unload notes_ui"});
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        shell.unloadAsked();
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        QVERIFY(chat->hasFocus());
+        shell.press(Qt::Key_W);
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        shell.press(Qt::Key_W);
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(written(shell.open("notes_ui", appWithKeys())), QString());
+    }
+
+    // Held down, it closes one tab only.
+    void aHeldKeyClosesOneTab()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        for (const int section : {ShellSection::AppManager, ShellSection::PackageManager, ShellSection::Settings})
+            shell.service().goTo(section);
+        QCOMPARE(shell.tabs().size(), 3);
+        for (const bool repeats : {false, true, true})
+            qt_sendShortcutOverrideEvent(shell.frame->windowHandle(), 0, Qt::Key_W, Qt::ControlModifier, {}, repeats);
+        QCOMPARE(shell.tabs().size(), 2);
+    }
+
+    void keysGoThroughTheTabs()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        QWidget* chat = shell.open("chat_ui", appWithKeys());
+        shell.open("notes_ui", appWithKeys());
+        shell.service().goTo(ShellSection::Settings);
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes", "Settings"}));
+
+        // Round the ends.
+        shell.press(Qt::Key_Tab);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        QVERIFY(chat->hasFocus());
+        shell.press(Qt::Key_Tab);
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        shell.press(Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        shell.press(Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.marked(), QStringLiteral("Settings"));
+
+        shell.press(Qt::Key_2);
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        shell.press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        shell.press(Qt::Key_7);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        // The last, however many there are.
+        shell.press(Qt::Key_9);
+        QCOMPARE(shell.marked(), QStringLiteral("Settings"));
+
+        // From the tab bar too, where a click leaves the keyboard.
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        QVERIFY(shell.tabsView()->hasFocus());
+        shell.press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        QVERIFY(chat->hasFocus());
+    }
+
+    void aKeyReopensTheTabClosedLast()
+    {
+        Shell shell;
+        const auto installed = [&shell](const QStringList& names) {
+            shell.basecamp.host->launcher.clear();
+            for (const QString& name : names) shell.basecamp.host->launcher << QVariantMap{{"name", name}};
+        };
+        installed({"chat_ui", "notes_ui"});
+        QVERIFY(shell.bindKeys());
+        const auto reopen = [&shell] {
+            shell.basecamp.host->calls.clear();
+            shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            // Asked a turn later.
+            QCoreApplication::processEvents();
+            return shell.basecamp.host->calls;
+        };
+        QCOMPARE(reopen(), QStringList());
+        shell.open("chat_ui");
+        shell.open("notes_ui");
+        shell.service().goTo(ShellSection::Settings);
+        shell.press(Qt::Key_W);
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes"}));
+        shell.close("chat_ui");
+        shell.close("notes_ui");
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+
+        QCOMPARE(reopen(), QStringList{"load notes_ui"});
+        shell.open("notes_ui");
+        // Opened again by hand: not one to reopen.
+        shell.open("chat_ui");
+        QCOMPARE(reopen(), QStringList());
+        QCOMPARE(shell.marked(), QStringLiteral("Settings"));
+        QCOMPARE(shell.tabs(), QStringList({"Notes", "Chat", "Settings"}));
+        QCOMPARE(reopen(), QStringList());
+
+        // One no longer installed: the one before it.
+        shell.close("notes_ui");
+        shell.close("chat_ui");
+        installed({"notes_ui"});
+        QCOMPARE(reopen(), QStringList{"load notes_ui"});
+    }
+
+    void aKeyShowsSettingsAndTheSearch()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        shell.open("chat_ui", appWithKeys());
+        QQuickItem* search = findIn(shell.newTab(), "welcomePage.search");
+        QVERIFY(search);
+        auto* input = search->property("textInput").value<QQuickItem*>();
+        QVERIFY(input);
+        // Not where the page had the focus last.
+        shell.press(Qt::Key_T);
+        findIn(shell.newTab(), "welcomePage.page")->forceActiveFocus();
+        QVERIFY(!input->hasActiveFocus());
+        shell.press(Qt::Key_Comma);
+        QCOMPARE(shell.marked(), QStringLiteral("Settings"));
+        shell.press(Qt::Key_K);
+        QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+        QVERIFY(shell.newTab()->hasFocus());
+        QVERIFY(input->hasActiveFocus());
+        shell.type("no");
+        QCOMPARE(search->property("text").toString(), QStringLiteral("no"));
+    }
+
+    void aKeyFillsTheScreen()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        const auto fullScreen = [&shell] { return shell.frame->window()->isFullScreen(); };
+#ifdef Q_OS_MACOS
+        const auto key = [&shell] { shell.press(Qt::Key_F, Qt::ControlModifier | Qt::MetaModifier); };
+#else
+        const auto key = [&shell] { shell.press(Qt::Key_F11, Qt::NoModifier); };
+#endif
+        key();
+        QVERIFY(fullScreen());
+        key();
+        QVERIFY(!fullScreen());
+    }
+
+    // While it is in front, and at every press.
+    void anAppKeepsItsOwnKeys()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+T", "Ctrl+W"}));
+        QWidget* notes = shell.open("notes_ui", appWithKeys());
+        shell.press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_T);
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_W);
+        shell.press(Qt::Key_K);
+        QCOMPARE(written(chat), QStringLiteral("Ctrl+T Ctrl+T Ctrl+T Ctrl+W Ctrl+W Ctrl+W Ctrl+K "));
+        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes"}));
+        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList());
+
+        // Behind, it has none.
+        shell.press(Qt::Key_2);
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        shell.press(Qt::Key_T);
+        QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+        shell.press(Qt::Key_1);
+        shell.press(Qt::Key_2);
+        shell.press(Qt::Key_W);
+        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList{"unload notes_ui"});
+        QCOMPARE(written(chat).count("Ctrl"), 7);
+        QCOMPARE(written(notes), QString());
+    }
+
+    // A dialog over the frame, or a tab's menu, has the keyboard.
+    void theKeysWaitForWhatIsOverTheFrame()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        shell.open("chat_ui", appWithKeys());
+        shell.open("notes_ui", appWithKeys());
+        QVERIFY(shell.openMenu("basecampium.tab.chat_ui"));
+        shell.press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        QVERIFY(shell.menuView());
+        QTest::keyClick(shell.frame->windowHandle(), Qt::Key_Escape);
+        QTRY_VERIFY(!shell.menuView());
+
+        QWidget window;
+        shell.frame->setParent(&window);
+        const auto back = qScopeGuard([&shell] { shell.frame->setParent(nullptr); });
+        QLineEdit dialog(&window);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto press = [&window](int key) { QTest::keyClick(window.windowHandle(), Qt::Key(key), Qt::ControlModifier); };
+        dialog.setFocus();
+        press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+        shell.views.view("notes_ui")->setFocus();
+        press(Qt::Key_1);
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
     }
 
     // A new view of an open app takes the old one's place, and shows no other

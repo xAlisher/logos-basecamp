@@ -41,6 +41,8 @@ public:
     QString front() const;
     // A ShellSection.
     int section() const;
+    // Whether the launcher has it: installed, or it couldn't open.
+    bool isInstalled(const QString& name) const;
 
 public slots:
     // Slots, so a view's signals connect to them; each answers whether

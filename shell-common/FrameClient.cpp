@@ -24,6 +24,7 @@ FrameClient::FrameClient(QObject* service, QObject* parent)
     }
     connect(m_service, SIGNAL(frontChanged()), this, SIGNAL(frontChanged()));
     connect(m_service, SIGNAL(sectionChanged()), this, SIGNAL(sectionChanged()));
+    connect(m_service, SIGNAL(comingAppsChanged()), this, SIGNAL(comingAppsChanged()));
 }
 
 void FrameClient::detach()
@@ -84,6 +85,17 @@ bool FrameClient::isInstalled(const QString& name) const
 QStringList FrameClient::lastOrder() const
 {
     return read("lastOrder").toStringList();
+}
+
+QList<FrameClient::App> FrameClient::comingApps() const
+{
+    QList<App> apps;
+    for (const QVariant& row : read("comingApps").toList()) {
+        const QVariantMap app = row.toMap();
+        apps << App{app.value(QStringLiteral("name")).toString(), app.value(QStringLiteral("title")).toString(),
+                    ShellSection::Workspace, false, app.value(QStringLiteral("iconPath")).toString()};
+    }
+    return apps;
 }
 
 template <typename... Arguments>

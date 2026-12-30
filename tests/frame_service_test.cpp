@@ -43,6 +43,36 @@ QList<Row> rows(const FrameService& frame)
     return out;
 }
 
+QStringList names(const QVariantList& launcherRows)
+{
+    QStringList out;
+    for (const QVariant& row : launcherRows) out << row.toMap().value("name").toString();
+    return out;
+}
+
+// As Basecamp loads an app: a load takes until it came, or didn't.
+struct SlowFrame : TestFrame {
+    SlowFrame() { host->onLoad = [this](const QString& name) { host->loading << name; }; }
+    void ends(const QString& name)
+    {
+        host->loading.removeAll(name);
+        emit service->loadingAppsChanged();
+    }
+    void comes(const QString& name) { ends(name); service->appOpened(name); }
+    void fails(const QString& name) { ends(name); service->appFailed(name); }
+    // Those open at the last quit, with the first of them in front.
+    void restore(const QString& path, const QStringList& apps, const QStringList& order)
+    {
+        OpenAppsStore(path).setApps({apps, apps.value(0), "workspace", order});
+        for (const QString& name : apps + QStringList{"new_ui", "other_ui"})
+            host->launcher << QVariantMap{{"name", name}};
+        service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+        QVERIFY(service->restoreApps());
+        host->appsKnown();
+        QTRY_COMPARE(host->calls.size(), 1);
+    }
+};
+
 QStringList names(const TestFrame& frame)
 {
     QStringList out;
@@ -285,6 +315,7 @@ private slots:
         QVERIFY(!frame.service->bringToFront({}));
         QCOMPARE(frame.service->front(), QString("wallet_ui"));
 
+        frame.host->loading.clear();
         frame.service->appOpened("wallet_ui");
         frame.service->appClosed("wallet_ui");
         QCOMPARE(frame.service->front(), QString());
@@ -628,8 +659,7 @@ private slots:
 
     // Once the installed apps are known, each kept app that is still
     // installed, can start and isn't a section's, in its place however they
-    // arrive, without
-    // taking the front; then the one in front last, as nothing else is.
+    // arrive; the one in front then is in front at once.
     void restoringReopensTheKeptApps()
     {
         QTemporaryDir dir;
@@ -647,15 +677,16 @@ private slots:
         QVERIFY(frame.service->restoreApps());
         QVERIFY(!frame.service->restoreApps());
         QVERIFY(frame.host->calls.isEmpty());
+        QCOMPARE(frame.service->front(), QString("chat_ui"));
+        QCOMPARE(names(frame.service->comingApps()), (QStringList{"chat_ui", "gone_ui", "broken_ui", "notes_ui"}));
         frame.host->appsKnown();
         QTRY_COMPARE(frame.host->calls, (QStringList{"load chat_ui", "load notes_ui"}));
         QVERIFY(OpenAppsStore(path).reopening());
         QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"chat_ui", "notes_ui"}));
-        // The frame following its home, none in front: no choice.
-        QVERIFY(frame.service->bringToFront(""));
+        QCOMPARE(names(frame.service->comingApps()), (QStringList{"chat_ui", "notes_ui"}));
 
         frame.service->appOpened("notes_ui");
-        QCOMPARE(frame.service->front(), QString());
+        QCOMPARE(names(frame.service->comingApps()), QStringList{"chat_ui"});
         frame.service->appOpened("chat_ui");
         QCOMPARE(names(frame), (QStringList{"chat_ui", "notes_ui"}));
         QCOMPARE(frame.service->front(), QString("chat_ui"));
@@ -693,6 +724,175 @@ private slots:
         QCOMPARE(frame.service->section(), QString("workspace"));
         QCOMPARE(frame.service->front(), QString("calc_ui"));
         QCOMPARE(names(frame), (QStringList{"wallet_ui", "chat_ui", "notes_ui", "calc_ui"}));
+    }
+
+    // Side by side, their backends' first calls are refused (basecamp#558):
+    // the one in front first, then in the shell's order, each once the one
+    // before came or didn't.
+    void theyStartOneAtATime()
+    {
+        QTemporaryDir dir;
+        SlowFrame frame;
+        frame.restore(dir.filePath("open-apps.ini"), {"d_ui", "a_ui", "b_ui", "c_ui"},
+                      {"c_ui", "section:settings", "b_ui", "a_ui", "d_ui"});
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, QStringList{"load d_ui"});
+        QCOMPARE(frame.service->loadingApps(), (QStringList{"d_ui", "c_ui", "b_ui", "a_ui"}));
+        frame.comes("d_ui");
+        QTRY_COMPARE(frame.host->calls.size(), 2);
+        frame.fails("c_ui");
+        QTRY_COMPARE(frame.host->calls.size(), 3);
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, (QStringList{"load d_ui", "load c_ui", "load b_ui"}));
+        // One that Basecamp starts itself holds them up too.
+        frame.host->loading << "provider_ui";
+        frame.comes("b_ui");
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls.size(), 3);
+        frame.comes("provider_ui");
+        QTRY_COMPARE(frame.host->calls.last(), QString("load a_ui"));
+    }
+
+    // Asked for while they wait: next, and never beside the one starting. New
+    // ones in the order asked for, one coming back over all.
+    void whatIsAskedForStartsNext()
+    {
+        QTemporaryDir dir;
+        SlowFrame frame;
+        frame.restore(dir.filePath("open-apps.ini"), {"a_ui", "b_ui", "c_ui", "d_ui"}, {});
+        QVERIFY(frame.service->open("new_ui"));
+        QVERIFY(frame.service->open("other_ui"));
+        QVERIFY(frame.service->open("d_ui"));
+        QVERIFY(frame.service->open("a_ui"));
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, QStringList{"load a_ui"});
+        QVERIFY(frame.service->open("d_ui"));
+        for (const char* name : {"a_ui", "d_ui", "new_ui", "other_ui", "b_ui", "c_ui"}) {
+            QTRY_COMPARE(frame.host->calls.last(), QString("load ") + name);
+            frame.comes(name);
+        }
+        QCOMPARE(frame.host->calls.size(), 6);
+    }
+
+    // One that takes long doesn't hold up the others, nor the start's being a
+    // good one; it is still coming.
+    void aSlowAppHoldsUpTheOthersNoLongerThanTheLimit()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        SlowFrame frame;
+        frame.service->setStartLimitMs(100);
+        frame.service->setReopenSettleMs(50);
+        frame.restore(path, {"slow_ui", "b_ui", "c_ui"}, {});
+        QTest::qWait(30);
+        QCOMPARE(frame.host->calls.size(), 1);
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load slow_ui", "load b_ui"}));
+        // The next has its own time.
+        QTest::qWait(30);
+        QCOMPARE(frame.host->calls.size(), 2);
+        frame.comes("b_ui");
+        QTRY_COMPARE(frame.host->calls.size(), 3);
+        frame.comes("c_ui");
+        QTRY_VERIFY(!OpenAppsStore(path).reopening());
+        QCOMPARE(names(frame.service->comingApps()), QStringList{"slow_ui"});
+        QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"slow_ui", "b_ui", "c_ui"}));
+        frame.comes("slow_ui");
+        QCOMPARE(frame.service->front(), QString("slow_ui"));
+    }
+
+    // Each app has the whole limit, whenever the one before came.
+    void theLimitIsEachApps()
+    {
+        QTemporaryDir dir;
+        SlowFrame frame;
+        frame.service->setStartLimitMs(600);
+        frame.restore(dir.filePath("open-apps.ini"), {"slow_ui", "b_ui", "c_ui", "d_ui"}, {});
+        QTRY_COMPARE(frame.host->calls.size(), 2);
+        QTest::qWait(400);
+        frame.comes("b_ui");
+        QTRY_COMPARE(frame.host->calls.size(), 3);
+        QTest::qWait(400);
+        QCOMPARE(frame.host->calls.size(), 3);
+        QTRY_COMPARE(frame.host->calls.size(), 4);
+    }
+
+    // The one in front uninstalled since: the home, and the others come.
+    void aFrontThatCantComeLeavesTheHome()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        OpenAppsStore(path).setApps({{"gone_ui", "chat_ui"}, "gone_ui"});
+        SlowFrame frame;
+        frame.host->launcher = {launcherRow("chat_ui")};
+        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+        QVERIFY(frame.service->restoreApps());
+        QCOMPARE(frame.service->front(), QString("gone_ui"));
+        frame.host->appsKnown();
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+        QCOMPARE(frame.service->front(), QString());
+        frame.comes("chat_ui");
+        QCOMPARE(frame.service->front(), QString());
+        QCOMPARE(names(frame), QStringList{"chat_ui"});
+    }
+
+    // Closed on its way: one that waits doesn't start, one that starts closes
+    // as it comes, unseen. Neither is kept. Opened again before, it stays.
+    void anAppClosedOnItsWayDoesntCome()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        SlowFrame frame;
+        frame.restore(path, {"a_ui", "b_ui", "c_ui", "d_ui"}, {});
+        QVERIFY(frame.service->close("a_ui"));
+        QVERIFY(frame.service->close("b_ui"));
+        QVERIFY(!frame.service->close("b_ui"));
+        QCOMPARE(frame.service->front(), QString());
+        QCOMPARE(names(frame.service->comingApps()), (QStringList{"c_ui", "d_ui"}));
+        QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"c_ui", "d_ui"}));
+        QCOMPARE(OpenAppsStore(path).apps().front, QString());
+        frame.comes("a_ui");
+        QCOMPARE(names(frame), QStringList());
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load a_ui", "unload a_ui", "load c_ui"}));
+
+        QVERIFY(frame.service->close("c_ui"));
+        QVERIFY(frame.service->open("c_ui"));
+        frame.comes("c_ui");
+        QCOMPARE(names(frame), QStringList{"c_ui"});
+        QCOMPARE(frame.service->front(), QString("c_ui"));
+        QTRY_COMPARE(frame.host->calls.last(), QString("load d_ui"));
+    }
+
+    // Before the installed apps are known, their titles and icons are the last
+    // quit's; then the host's.
+    void theirTitlesAreKnownAtOnce()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        {
+            TestFrame frame;
+            frame.host->titles.insert("chat_ui", "Chat");
+            frame.host->icons.insert("chat_ui", "file:///chat.png?v=1");
+            frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+            frame.service->appOpened("chat_ui");
+            frame.service->appOpened("notes_ui");
+        }
+        SlowFrame frame;
+        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+        QVERIFY(frame.service->restoreApps());
+        const auto row = [](const char* name, const char* title, const char* icon) {
+            return QVariant(QVariantMap{{"name", name}, {"title", title}, {"iconPath", icon}});
+        };
+        const QVariant notes = row("notes_ui", "notes_ui", "");
+        QCOMPARE(frame.service->comingApps(), (QVariantList{row("chat_ui", "Chat", "file:///chat.png?v=1"), notes}));
+        frame.host->launcher = {launcherRow("chat_ui"), launcherRow("notes_ui")};
+        frame.host->titles.insert("chat_ui", "Talk");
+        QSignalSpy coming(frame.service.get(), &FrameService::comingAppsChanged);
+        emit frame.service->launcherAppsChanged();
+        QCOMPARE(coming.size(), 1);
+        frame.host->appsKnown();
+        QTRY_COMPARE(frame.host->calls.size(), 1);
+        QCOMPARE(frame.service->comingApps(), (QVariantList{row("chat_ui", "Talk", ""), notes}));
+        QCOMPARE(OpenAppsStore(path).apps().titles, (QHash<QString, QString>{{"chat_ui", "Talk"}}));
     }
 
     // Ending while another section shows, the one in front last is in front
@@ -750,8 +950,12 @@ private slots:
         QTRY_COMPARE(frame.host->calls, QStringList{"load notes_ui"});
         frame.host->loading << "notes_ui";
         frame.host->appsKnown();
-        QTRY_COMPARE(frame.host->calls, (QStringList{"load notes_ui", "load chat_ui"}));
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, QStringList{"load notes_ui"});
+        frame.host->loading.clear();
         frame.service->appOpened("notes_ui");
+        emit frame.service->loadingAppsChanged();
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load notes_ui", "load chat_ui"}));
         frame.service->appOpened("chat_ui");
         QCOMPARE(names(frame), (QStringList{"chat_ui", "notes_ui"}));
         QCOMPARE(frame.service->front(), QString("notes_ui"));
@@ -858,9 +1062,6 @@ private slots:
             frame.host->appsKnown();
             QTRY_COMPARE(frame.host->calls.size(), 3);
             frame.host->loading << "wallet_ui";
-            // The frame showing its home again, which it already shows: no
-            // choice.
-            QVERIFY(!frame.service->bringToFront(""));
             const auto walletFails = [&frame]() {
                 frame.host->loading.removeAll("wallet_ui");
                 frame.service->appFailed("wallet_ui");
@@ -870,7 +1071,7 @@ private slots:
             frame.service->appOpened("notes_ui");
             if (!failsFirst) {
                 QCOMPARE(frame.service->front(), QString("wallet_ui"));
-                QVERIFY(!frame.service->bringToFront(""));
+                QCOMPARE(OpenAppsStore(path).apps().front, QString("chat_ui"));
                 walletFails();
             }
             QCOMPARE(frame.service->front(), QString("chat_ui"));
@@ -907,7 +1108,8 @@ private slots:
             case Arrives:
                 frame.host->loading.removeAll("wallet_ui");
                 frame.service->appOpened("wallet_ui");
-                frame.service->appGoing("wallet_ui");
+                QVERIFY(frame.service->reopen("wallet_ui"));
+                frame.service->appClosed("wallet_ui");
                 frame.service->appFailed("wallet_ui");
                 break;
             case Fails:
@@ -932,7 +1134,8 @@ private slots:
                 QCOMPARE(frame.service->front(), QString());
                 QVERIFY(frame.service->open("wallet_ui"));
             }
-            QTRY_COMPARE(frame.host->calls.size(), 4);
+            // Still loading in the last two: not asked of the host again.
+            QTRY_COMPARE(frame.host->calls.count("load wallet_ui"), then == Arrives || then == Fails ? 2 : 1);
             frame.host->loading << "wallet_ui";
             walletFails();
             QCOMPARE(frame.service->front(), QString());
@@ -970,10 +1173,22 @@ private slots:
     }
 
     // The home the person goes to from an app while they come stays: from
-    // the link's app in front, or from the app shown while the link's app is
-    // on its way (which then doesn't come); and is kept so.
+    // the link's app in front, from the app shown while the link's app is on
+    // its way (which then doesn't come), or from the one coming back in front;
+    // and is kept so.
     void aHomeChosenWhileReopeningStays()
     {
+        {
+            QTemporaryDir dir;
+            const QString path = dir.filePath("open-apps.ini");
+            SlowFrame frame;
+            frame.restore(path, {"chat_ui", "notes_ui"}, {});
+            QCOMPARE(frame.service->front(), QString("chat_ui"));
+            QVERIFY(frame.service->bringToFront(""));
+            frame.comes("chat_ui");
+            QCOMPARE(frame.service->front(), QString());
+            QCOMPARE(OpenAppsStore(path).apps().front, QString());
+        }
         for (const bool onItsWay : {false, true}) {
             QTemporaryDir dir;
             const QString path = dir.filePath("open-apps.ini");
@@ -1002,30 +1217,6 @@ private slots:
         }
     }
 
-    // A frame that shows its home as the app in front goes, before the
-    // service has moved the front, chose nothing: the kept front comes.
-    void aHomeAsTheFrontGoesIsNoChoice()
-    {
-        QTemporaryDir dir;
-        const QString path = dir.filePath("open-apps.ini");
-        OpenAppsStore(path).setApps({{"chat_ui", "notes_ui"}, "chat_ui"});
-        TestFrame frame;
-        frame.host->launcher = {launcherRow("chat_ui"), launcherRow("notes_ui"),
-                                launcherRow("wallet_ui")};
-        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
-        QVERIFY(frame.service->open("wallet_ui"));
-        frame.service->appOpened("wallet_ui");
-        QVERIFY(frame.service->restoreApps());
-        frame.host->appsKnown();
-        QTRY_COMPARE(frame.host->calls.size(), 3);
-        QObject::connect(frame.service->apps(), &QAbstractItemModel::rowsRemoved,
-                         frame.service.get(), [&frame]() { frame.service->bringToFront(""); });
-        frame.service->appClosed("wallet_ui");
-        frame.service->appOpened("chat_ui");
-        frame.service->appOpened("notes_ui");
-        QCOMPARE(frame.service->front(), QString("chat_ui"));
-    }
-
     // What opens before the shell asks (a link that started Basecamp) doesn't
     // take the place of what was open at the last quit, nor lose it.
     void anAppOpenedFirstIsReopenedBeside()
@@ -1043,29 +1234,31 @@ private slots:
         QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
     }
 
-    // Quitting while they come is no crash, and keeps them all.
+    // Quitting while they come is no crash, and keeps them all; none starts
+    // any more.
     void quittingWhileReopeningKeepsThem()
     {
         QTemporaryDir dir;
         const QString path = dir.filePath("open-apps.ini");
         OpenAppsStore(path).setApps({{"chat_ui", "notes_ui"}, "chat_ui"});
-        TestFrame frame;
-        frame.host->launcher = {launcherRow("chat_ui"), launcherRow("notes_ui")};
-        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
-        QVERIFY(frame.service->restoreApps());
-        frame.host->appsKnown();
-        QTRY_COMPARE(frame.host->calls.size(), 2);
-        frame.service->appOpened("chat_ui");
+        const QStringList order{"calc_ui", "section:settings", "chat_ui", "notes_ui"};
+        SlowFrame frame;
+        frame.restore(path, {"chat_ui", "notes_ui", "calc_ui"}, order);
+        frame.comes("chat_ui");
+        QTRY_COMPARE(frame.host->calls, (QStringList{"load chat_ui", "load calc_ui"}));
         frame.service->stopKeepingOpenApps();
-        frame.service->appFailed("notes_ui");
+        frame.fails("calc_ui");
         frame.service->appClosed("chat_ui");
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls.size(), 2);
         QVERIFY(!OpenAppsStore(path).reopening());
-        QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"chat_ui", "notes_ui"}));
+        QCOMPARE(OpenAppsStore(path).apps().order, order);
+        QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"chat_ui", "notes_ui", "calc_ui"}));
         QCOMPARE(OpenAppsStore(path).apps().front, QString("chat_ui"));
     }
 
-    // The section on screen at the quit is again, once the apps come back,
-    // with the one in front behind it.
+    // The section on screen at the quit is again, at once, with the one in
+    // front behind it, which comes without showing.
     void theSectionShownAtTheQuitShowsAgain()
     {
         QTemporaryDir dir;
@@ -1082,9 +1275,9 @@ private slots:
         frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
         QVERIFY(frame.service->restoreApps());
         QCOMPARE(OpenAppsStore(path).apps().section, QString("settings"));
-        QCOMPARE(frame.service->section(), QString("workspace"));
+        QCOMPARE(frame.service->section(), QString("settings"));
         frame.host->appsKnown();
-        QTRY_COMPARE(frame.service->section(), QString("settings"));
+        QTRY_COMPARE(frame.host->calls.size(), 1);
         frame.service->appOpened("chat_ui");
         QCOMPARE(frame.service->section(), QString("settings"));
         QCOMPARE(frame.service->front(), QString("chat_ui"));
@@ -1121,8 +1314,9 @@ private slots:
         QVERIFY(!OpenAppsStore(path).reopening());
     }
 
-    // Not over what the person or a link asked for meanwhile.
-    void theSectionStaysAsAskedForMeanwhile()
+    // Not over what a link asked for before, nor again over what the person did
+    // since.
+    void theSectionStaysAsAskedFor()
     {
         for (const bool link : {false, true}) {
             QTemporaryDir dir;
@@ -1131,16 +1325,17 @@ private slots:
             TestFrame frame;
             frame.host->launcher = {launcherRow("chat_ui")};
             frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+            if (link) QVERIFY(frame.service->open("notes_ui"));
             QVERIFY(frame.service->restoreApps());
-            QVERIFY(link ? frame.service->open("notes_ui") : frame.service->go("app_manager"));
+            if (!link) QVERIFY(frame.service->go("app_manager"));
             frame.host->appsKnown();
             QTRY_VERIFY(frame.host->calls.contains("load chat_ui"));
             QCOMPARE(frame.service->section(), QString(link ? "workspace" : "app_manager"));
         }
     }
 
-    // The shell's own order: kept as it changes, given back at the next
-    // start, and not replaced while the apps come back.
+    // The shell's own order: kept as it changes, while the apps come back too,
+    // and given back at the next start.
     void itKeepsTheShellsOrder()
     {
         QTemporaryDir dir;
@@ -1165,15 +1360,9 @@ private slots:
         frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
         QCOMPARE(frame.service->lastOrder(), order);
         QVERIFY(frame.service->restoreApps());
-        QVERIFY(frame.service->keepOrder({"section:settings"}));
         QCOMPARE(OpenAppsStore(path).apps().order, order);
-        frame.host->appsKnown();
-        QTRY_COMPARE(frame.host->calls.size(), 2);
-        frame.service->appOpened("chat_ui");
-        QVERIFY(frame.service->keepOrder({"section:settings", "chat_ui"}));
-        QCOMPARE(OpenAppsStore(path).apps().order, order);
-        frame.service->appFailed("notes_ui");
-        QCOMPARE(OpenAppsStore(path).apps().order, (QStringList{"section:settings", "chat_ui"}));
+        QVERIFY(frame.service->keepOrder({"notes_ui", "chat_ui"}));
+        QCOMPARE(OpenAppsStore(path).apps().order, (QStringList{"notes_ui", "chat_ui"}));
         QCOMPARE(frame.service->lastOrder(), order);
     }
 

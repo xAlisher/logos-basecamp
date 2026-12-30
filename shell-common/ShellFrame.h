@@ -6,6 +6,7 @@
 
 class FrameClient;
 class QQuickWidget;
+class QShortcut;
 class ShellViews;
 
 // What a frame is made from. The frame is the core's child.
@@ -57,6 +58,10 @@ signals:
     void tooltipRequested(const QString& text, const QPointF& at, Qt::Edge side = Qt::RightEdge);
 
 protected:
+    // A key of the frame's that no app can have, as a browser's Ctrl+T. The
+    // others (each a QShortcut under the frame) an app in front may use itself.
+    static void reserve(QShortcut* key);
+
     FrameClient* api() const { return m_api; }
     const ShellViews& views() const { return *m_views; }
     QObject* backend() const { return m_backend; }

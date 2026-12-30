@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
 // The workspace apps open when Basecamp last quit, in the order they opened,
 // the one in front and the section shown: what FrameService::restoreApps
-// brings back; and the shell's own order, for the shell. With them,
+// brings back; each one's title and icon, for a tab before the installed apps
+// are known; and the shell's own order, for the shell. With them,
 // whether a start reopening them didn't get 15 s in, so an app that brings
 // Basecamp down isn't reopened at every start. <user dir>/open-apps.ini.
 class OpenAppsStore {
@@ -15,9 +17,13 @@ public:
         QString front;
         QString section;
         QStringList order;
+        // By name; one without has none here.
+        QHash<QString, QString> titles;
+        QHash<QString, QString> icons;
         bool operator==(const Apps& o) const
         {
-            return names == o.names && front == o.front && section == o.section && order == o.order;
+            return names == o.names && front == o.front && section == o.section && order == o.order
+                && titles == o.titles && icons == o.icons;
         }
     };
 

@@ -241,7 +241,9 @@ void BasecampiumFrame::showFront()
     }
     if (api()->rowOf(m_back) >= 0) m_back.clear();
     QWidget* shown = front.isEmpty() ? m_newTab : shownFor(front);
-    // One on its way has no view yet: what shows stays until it comes.
+    // One on its way has no view yet: "Loading…" if it has a tab, or what
+    // shows stays until it comes.
+    if (!shown && m_tabs->contains(front)) shown = m_waitingApp;
     if (shown && m_workspace->indexOf(shown) >= 0) m_workspace->setCurrentWidget(shown);
     markShown();
 }
@@ -257,7 +259,9 @@ void BasecampiumFrame::showTab(const QString& key)
     } else {
         // The app first, or the one behind Settings shows a moment.
         if (key == m_back) m_workspace->setCurrentWidget(m_waitingApp);
-        api()->bringToFront(key);
+        // One coming back starts next.
+        if (api()->rowOf(key) < 0 && key != m_back) api()->open(key);
+        else api()->bringToFront(key);
         api()->go(ShellSection::Workspace);
     }
     markShown();
@@ -295,23 +299,37 @@ void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
 
 void BasecampiumFrame::restoreTabs()
 {
-    if (api()->restoreApps()) {
-        const QStringList order = api()->lastOrder();
-        m_tabs->setLastOrder(order);
-        // An app's comes with its app.
-        for (const QString& key : order)
-            if (BasecampiumTabs::sectionOf(key) >= 0) m_tabs->add(key);
-    }
+    connect(api(), &FrameClient::comingAppsChanged, this, &BasecampiumFrame::showComingApps);
+    // All at once; showComingApps then leaves out those whose app won't come.
+    for (const QString& key : api()->lastOrder()) m_tabs->add(key);
+    if (!api()->restoreApps()) showComingApps();
     const auto keep = [this] { api()->keepOrder(m_tabs->order()); };
     connect(m_tabs, &QAbstractItemModel::rowsInserted, this, keep);
     connect(m_tabs, &QAbstractItemModel::rowsRemoved, this, keep);
 }
 
+// An app coming back has its tab before it is here; one that won't come loses
+// it.
+void BasecampiumFrame::showComingApps()
+{
+    QStringList coming;
+    for (const FrameClient::App& app : api()->comingApps()) {
+        coming << app.name;
+        if (m_tabs->contains(app.name)) m_tabs->add(app.name, app.title, app.iconPath);
+    }
+    for (const QString& key : m_tabs->order()) {
+        if (BasecampiumTabs::sectionOf(key) >= 0 || coming.contains(key) || key == m_back) continue;
+        if (api()->rowOf(key) < 0) dropTab(key);
+    }
+}
+
 void BasecampiumFrame::addKeys()
 {
-    const auto add = [this](QKeyCombination key, auto act, bool repeats = false) {
+    enum Kind { Apps, Reserved };
+    const auto add = [this](QKeyCombination key, Kind kind, auto act, bool repeats = false) {
         auto* shortcut = new QShortcut(key, this);
         shortcut->setAutoRepeat(repeats);
+        if (kind == Reserved) reserve(shortcut);
         connect(shortcut, &QShortcut::activated, this, [this, act] {
             // A dialog over the frame has the keyboard, or a tab's menu.
             const QWidget* focus = window()->focusWidget();
@@ -321,17 +339,17 @@ void BasecampiumFrame::addKeys()
             if (QQuickWidget* view = viewInFront()) view->setFocus(Qt::ShortcutFocusReason);
         });
     };
-    add(Qt::CTRL | Qt::Key_T, [this] { showNewTab(); });
-    add(Qt::CTRL | Qt::Key_W, [this] { closeTab(m_tabs->current()); });
-    add(Qt::CTRL | Qt::SHIFT | Qt::Key_T, [this] { reopenTab(); });
-    add(kTabModifier | Qt::Key_Tab, [this] { stepTabs(1); }, true);
-    add(kTabModifier | Qt::ShiftModifier | Qt::Key_Tab, [this] { stepTabs(-1); }, true);
+    add(Qt::CTRL | Qt::Key_T, Reserved, [this] { showNewTab(); });
+    add(Qt::CTRL | Qt::Key_W, Reserved, [this] { closeTab(m_tabs->current()); });
+    add(Qt::CTRL | Qt::SHIFT | Qt::Key_T, Reserved, [this] { reopenTab(); });
+    add(kTabModifier | Qt::Key_Tab, Reserved, [this] { stepTabs(1); }, true);
+    add(kTabModifier | Qt::ShiftModifier | Qt::Key_Tab, Reserved, [this] { stepTabs(-1); }, true);
     for (int row = 0; row < 8; ++row)
-        add(Qt::CTRL | Qt::Key(Qt::Key_1 + row), [this, row] { showTabAt(row); });
-    add(Qt::CTRL | Qt::Key_9, [this] { showTabAt(m_tabs->rowCount() - 1); });
-    add(Qt::CTRL | Qt::Key_K, [this] { search(); });
-    add(Qt::CTRL | Qt::Key_Comma, [this] { api()->go(ShellSection::Settings); });
-    add(kFullScreenKey, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
+        add(Qt::CTRL | Qt::Key(Qt::Key_1 + row), Apps, [this, row] { showTabAt(row); });
+    add(Qt::CTRL | Qt::Key_9, Apps, [this] { showTabAt(m_tabs->rowCount() - 1); });
+    add(Qt::CTRL | Qt::Key_K, Apps, [this] { search(); });
+    add(Qt::CTRL | Qt::Key_Comma, Apps, [this] { api()->go(ShellSection::Settings); });
+    add(kFullScreenKey, Apps, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
 }
 
 void BasecampiumFrame::showTabAt(int row)
@@ -451,7 +469,7 @@ void BasecampiumFrame::markShown()
     QString key = BasecampiumTabs::sectionKey(api()->section());
     if (m_pages->currentWidget() == m_workspace) {
         QWidget* page = m_workspace->currentWidget();
-        if (page == m_waitingApp) key = m_back;
+        if (page == m_waitingApp) key = api()->front();
         for (int row = 0; page != m_newTab && row < api()->count(); ++row) {
             const QString name = api()->at(row).name;
             if (shownFor(name) == page) key = name;

@@ -60,11 +60,12 @@ QQuickItem* findIn(QQuickWidget* view, const QString& objectName)
 
 // An app with a text field, the focus in it, and shortcuts of its own that
 // write in it.
-QQuickWidget* appWithKeys(const QStringList& keys = {})
+QQuickWidget* appWithKeys(const QStringList& keys = {},
+                          const QString& kind = "Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n")
 {
-    QString qml = QStringLiteral("import QtQuick\nItem { TextInput { id: field; objectName: \"field\"; focus: true }\n");
-    for (const QString& key : keys)
-        qml += QStringLiteral("Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n").arg(key);
+    QString qml = QStringLiteral("import QtQuick\nimport QtQuick.Controls.Basic\n"
+                                 "Item { TextInput { id: field; objectName: \"field\"; focus: true }\n");
+    for (const QString& key : keys) qml += kind.arg(key);
     auto* view = new QQuickWidget;
     view->setSource(QUrl(QStringLiteral("data:text/plain,") + (qml + QLatin1Char('}')).toUtf8().toPercentEncoding()));
     return view;
@@ -838,8 +839,9 @@ private slots:
 
     // ── The tabs of the last quit ──
 
-    // The same tabs in the same order with the same one in front, however
-    // their apps come, and no other app shows meanwhile.
+    // The same tabs in the same order with the same one in front, at once, by
+    // their names; then their apps, however they come, and no other one shows
+    // meanwhile.
     void theTabsComeBack()
     {
         const Session kept;
@@ -856,23 +858,82 @@ private slots:
             // Nothing says goodbye: as a crash leaves it.
         }
         Shell shell(false);
+        shell.basecamp.host->titles.clear();
         kept.start(shell);
-        QCOMPARE(shell.tabs(), (QStringList{"Settings", "New tab"}));
+        const QStringList all{"Chat", "Settings", "Notes", "calc_ui"};
+        QCOMPARE(shell.tabs(), all);
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QWidget* waiting = shell.page("basecampium.waitingApp");
+        QCOMPARE(shell.workspace()->currentWidget(), waiting);
+        shell.basecamp.host->titles = {{"chat_ui", "Talk"}, {"notes_ui", "Notes"}};
         shell.basecamp.host->appsKnown();
-        QTRY_COMPARE(shell.basecamp.host->calls.size(), 3);
+        QTRY_COMPARE(shell.basecamp.host->calls, (QStringList{"load notes_ui", "load chat_ui", "load calc_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Talk", "Settings", "Notes", "calc_ui"}));
         shell.watch();
         shell.open("calc_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Settings", "calc_ui", "New tab"}));
+        QCOMPARE(shell.workspace()->currentWidget(), waiting);
         shell.open("notes_ui");
         shell.open("chat_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes", "calc_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Talk", "Settings", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Notes"));
         QCOMPARE(shell.shown, QList<QWidget*>{shell.views.view("notes_ui")});
 
         // From here on as ever: opened again by hand, it is the last.
         shell.close("chat_ui");
         shell.open("chat_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Settings", "Notes", "calc_ui", "Chat"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Settings", "Notes", "calc_ui", "Talk"}));
+    }
+
+    // One that waits for its app is a tab as any: picked, its app is next and
+    // "Loading…" shows till it comes; closed, the one beside it shows and its
+    // app doesn't come; and the person may go elsewhere meanwhile.
+    void aTabThatWaitsIsATab()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui", "link_ui"}) shell.open(name);
+        }
+        Shell shell(false);
+        shell.basecamp.host->onLoad = [&shell](const QString& name) { shell.basecamp.host->loading << name; };
+        const auto comes = [&shell](const QString& name) {
+            shell.basecamp.host->loading.removeOne(name);
+            emit shell.service().loadingAppsChanged();
+            shell.open(name);
+        };
+        kept.start(shell);
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.basecamp.host->calls, QStringList{"load link_ui"});
+        QWidget* waiting = shell.page("basecampium.waitingApp");
+
+        QVERIFY(shell.click(shell.tab("basecampium.tab.calc_ui")));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), waiting);
+        comes("link_ui");
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), waiting);
+        QTRY_COMPARE(shell.basecamp.host->calls.last(), QString("load calc_ui"));
+
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.calc_ui")));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "link_ui"}));
+        QCOMPARE(shell.marked(), QString("link_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.views.view("link_ui"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "link_ui"}));
+        QCOMPARE(OpenAppsStore(kept.path()).apps().order, (QStringList{"chat_ui", "link_ui"}));
+        QCOMPARE(shell.marked(), QString("link_ui"));
+
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.basecamp.host->loading.clear();
+        emit shell.service().loadingAppsChanged();
+        QTRY_COMPARE(shell.basecamp.host->calls.last(), QString("load chat_ui"));
+        comes("chat_ui");
+        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "link_ui", "New tab"}));
     }
 
     void settingsInFrontComesBackInFront()
@@ -888,8 +949,10 @@ private slots:
         }
         Shell shell(false);
         kept.start(shell);
+        QCOMPARE(shell.marked(), QString("Settings"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings"}));
         shell.basecamp.host->appsKnown();
-        QTRY_COMPARE(shell.marked(), QString("Settings"));
+        QTRY_COMPARE(shell.basecamp.host->calls.size(), 1);
         shell.open("chat_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings"}));
         QCOMPARE(shell.marked(), QString("Settings"));
@@ -898,8 +961,8 @@ private slots:
         QCOMPARE(OpenAppsStore(kept.path()).apps().order, QStringList{"chat_ui"});
     }
 
-    // One that can't start leaves no tab and holds up no other; opened by hand
-    // later, it still has its place.
+    // One that can't start leaves no tab and holds up no other, in front or
+    // not.
     void aTabWhoseAppDoesntComeIsLeftOut()
     {
         const Session kept;
@@ -912,14 +975,16 @@ private slots:
         kept.start(shell);
         shell.basecamp.host->appsKnown();
         // Not one uninstalled meanwhile.
-        QTRY_COMPARE(shell.basecamp.host->calls, (QStringList{"load chat_ui", "load notes_ui", "load calc_ui"}));
+        QTRY_COMPARE(shell.basecamp.host->calls, (QStringList{"load calc_ui", "load chat_ui", "load notes_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         shell.service().appFailed("chat_ui");
-        shell.open("calc_ui");
-        shell.open("notes_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("calc_ui"));
-        shell.open("chat_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        shell.service().appFailed("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "New tab"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.open("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "New tab"}));
     }
 
     // Kept by a shell without tabs: in the order the apps opened then.
@@ -957,8 +1022,7 @@ private slots:
         }
     }
 
-    // A link's app, there first, stays in front, and the others find their
-    // places round it.
+    // A link's app stays in front, after the others.
     void anAppOpenedMeanwhileStaysInFront()
     {
         const Session kept;
@@ -974,7 +1038,7 @@ private slots:
         QTRY_COMPARE(shell.basecamp.host->calls.size(), 4);
         shell.open("link_ui");
         for (const char* name : {"calc_ui", "chat_ui", "notes_ui"}) shell.open(name);
-        QCOMPARE(shell.tabs(), (QStringList{"link_ui", "Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "link_ui"}));
         QCOMPARE(shell.marked(), QString("link_ui"));
     }
 
@@ -1202,33 +1266,72 @@ private slots:
         QVERIFY(!fullScreen());
     }
 
-    // While it is in front, and at every press.
+    // While it is in front, and at every press; but not those for the tabs.
     void anAppKeepsItsOwnKeys()
     {
         Shell shell;
         QVERIFY(shell.bindKeys());
-        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+T", "Ctrl+W"}));
+        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+2", "Ctrl+,"}));
         QWidget* notes = shell.open("notes_ui", appWithKeys());
         shell.press(Qt::Key_1);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
-        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_T);
-        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_W);
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_2);
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_Comma);
         shell.press(Qt::Key_K);
-        QCOMPARE(written(chat), QStringLiteral("Ctrl+T Ctrl+T Ctrl+T Ctrl+W Ctrl+W Ctrl+W Ctrl+K "));
-        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes"}));
-        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList());
+        QCOMPARE(written(chat), QStringLiteral("Ctrl+2 Ctrl+2 Ctrl+2 Ctrl+, Ctrl+, Ctrl+, Ctrl+K "));
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
 
         // Behind, it has none.
-        shell.press(Qt::Key_2);
+        shell.press(Qt::Key_9);
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));
-        shell.press(Qt::Key_T);
+        shell.press(Qt::Key_K);
         QCOMPARE(shell.marked(), QStringLiteral("New tab"));
-        shell.press(Qt::Key_1);
-        shell.press(Qt::Key_2);
-        shell.press(Qt::Key_W);
-        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList{"unload notes_ui"});
         QCOMPARE(written(chat).count("Ctrl"), 7);
         QCOMPARE(written(notes), QString());
+    }
+
+    void noAppHasTheTabsKeys_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("shortcuts") << "Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n";
+        QTest::newRow("actions") << "Action { shortcut: \"%1\"; onTriggered: field.text += \"%1 \" }\n";
+    }
+    void noAppHasTheTabsKeys()
+    {
+        QFETCH(QString, kind);
+#ifdef Q_OS_MACOS
+        const QString tabKey = QStringLiteral("Meta+Tab");
+        constexpr auto tabModifier = Qt::MetaModifier;
+#else
+        const QString tabKey = QStringLiteral("Ctrl+Tab");
+        constexpr auto tabModifier = Qt::ControlModifier;
+#endif
+        Shell shell;
+        shell.basecamp.host->launcher << QVariantMap{{"name", "notes_ui"}};
+        QVERIFY(shell.bindKeys());
+        const QStringList keys{"Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", tabKey};
+        QWidget* chat = shell.open("chat_ui", appWithKeys(keys, kind));
+        for (int time = 0; time < 3; ++time) {
+            shell.open("notes_ui", appWithKeys());
+            shell.close("notes_ui");
+            QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+            shell.basecamp.host->calls.clear();
+            shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            QCoreApplication::processEvents();
+            QCOMPARE(shell.basecamp.host->calls, QStringList{"load notes_ui"});
+            shell.press(Qt::Key_T);
+            QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            shell.press(Qt::Key_Tab, tabModifier);
+            QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+            shell.press(Qt::Key_Tab, tabModifier);
+            QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            shell.press(Qt::Key_W);
+            QCOMPARE(shell.tabs(), QStringList{"Chat"});
+            shell.basecamp.host->calls.clear();
+            shell.press(Qt::Key_W);
+            QCOMPARE(shell.basecamp.host->calls, QStringList{"unload chat_ui"});
+        }
+        QCOMPARE(written(chat), QString());
     }
 
     // A dialog over the frame, or a tab's menu, has the keyboard.

@@ -11,9 +11,8 @@ module basecamp_api_frame {
   method apps() -> tstr
   ; The workspace app in front, or the one on its way there; "" for none. It
   ; stays while another section is shown. If the one on its way doesn't come,
-  ; what was in front before it, if still open (or, for one in front and on
-  ; its way since the apps restoreApps reopens came back with none open
-  ; behind it, the one in front at the last quit), else "".
+  ; what was in front before it, if still open or coming back (comingApps),
+  ; else "".
   method front() -> tstr
   ; The section shown: "workspace", "app_manager", "package_manager" or
   ; "settings". Basecamp may show the workspace itself when the shown
@@ -24,7 +23,8 @@ module basecamp_api_frame {
   ; The launcher's rows, installed apps that aren't sections: name,
   ; displayName, iconPath, isLoaded, hasMissingDeps, …
   method launcherApps() -> tstr
-  ; Loading, from when Basecamp is asked to start them.
+  ; Loading, from when Basecamp is asked to start them. One starts at a time:
+  ; the others wait for it, for 15 s at most.
   method loadingApps() -> [tstr]
   method stoppedApps() -> [tstr]
   ; What the build is, for the frame to say: version, kind ("portable",
@@ -37,36 +37,40 @@ module basecamp_api_frame {
   ; at the last quit that weren't in it, last; empty where Basecamp keeps none
   ; and after a start restoreApps is refused for.
   method lastOrder() -> [tstr]
+  ; The apps restoreApps brings back that aren't here yet, in lastOrder's order:
+  ; name, title, iconPath, known at once. One goes from it as it opens, or when
+  ; it won't come. Opening one makes it the next to start.
+  method comingApps() -> tstr
 
   ; Starts the app, or brings it to the front if it is open; a section's app
   ; shows its section.
   method open(name: tstr) -> bool
-  ; An open app in the workspace. Basecamp asks first if other apps run on it.
+  ; An app in the workspace, open or on its way: one on its way doesn't show
+  ; any more. Basecamp asks first if other apps run on an open one.
   method close(name: tstr) -> bool
   ; Closes an open app and starts it again (a stopped app's Reopen); one in
   ; front stays in front, on its way.
   method reopen(name: tstr) -> bool
   ; The workspace app the person put in front, or "" for the frame's home;
   ; "" is refused while the app in front is still loading, as it comes to
-  ; the front once it arrives.
+  ; the front once it arrives, unless it is one coming back (comingApps).
   method bringToFront(name: tstr) -> bool
   ; Shows a section this Basecamp offers; its app starts the first time.
   method go(section: tstr) -> bool
-  ; Reopens the workspace apps open when Basecamp last quit, in their old
-  ; places, once the installed apps are known, without taking the front; the
-  ; one in front at the quit is in front again unless another app is by then
-  ; or the person went from an app to the home meanwhile. The section shown
-  ; at the quit shows, unless an app or a section was asked for meanwhile.
-  ; A shell turns it on by asking, once a start; its frame then
+  ; Shows the section and the workspace app that were in front when Basecamp
+  ; last quit, at once, unless an app or a section was asked for already. The
+  ; app is on its way: it and the others open then start once the installed
+  ; apps are known, one after another, it first and then in lastOrder's order,
+  ; and come in their old places without taking the front; comingApps has them
+  ; till then. A shell turns it on by asking, once a start; its frame then
   ; places each row at its index and doesn't raise a new one on its own.
   ; Refused where Basecamp keeps none (standalone mode, another instance),
   ; asked again, or after a start that reopened them and ended within 15 s
   ; of their coming.
   method restoreApps() -> bool
   ; The shell's own order of what it shows, such as its tabs': the apps by
-  ; name, and what else it has in names of its own. Given back as lastOrder
-  ; at the next start. While restoreApps brings the apps back, the last one
-  ; stays kept; this one is, once they came. Refused where Basecamp keeps
+  ; name, those coming back too, and what else it has in names of its own.
+  ; Given back as lastOrder at the next start. Refused where Basecamp keeps
   ; none, and as it quits.
   method keepOrder(order: [tstr]) -> bool
 
@@ -75,4 +79,5 @@ module basecamp_api_frame {
   event launcherAppsChanged()
   event loadingAppsChanged()
   event stoppedAppsChanged()
+  event comingAppsChanged()
 }

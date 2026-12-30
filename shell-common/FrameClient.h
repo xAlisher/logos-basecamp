@@ -43,6 +43,8 @@ public:
     int section() const;
     // What keepOrder was last given before this start.
     QStringList lastOrder() const;
+    // Those restoreApps brings back that aren't here yet: name, title, icon.
+    QList<App> comingApps() const;
     // Whether the launcher has it: installed, or it couldn't open.
     bool isInstalled(const QString& name) const;
 
@@ -61,6 +63,7 @@ public slots:
 signals:
     void frontChanged();
     void sectionChanged();
+    void comingAppsChanged();
 
 private:
     template <typename... Arguments>

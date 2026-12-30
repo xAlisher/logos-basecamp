@@ -81,7 +81,7 @@ ShellCore::ShellCore(IShellHost* host, const FrameFactory& makeFrame, QWidget* p
     // The frame's view in front, whichever it is.
     m_shortcutBridge = new ShortcutBridge(this, [this] {
         return m_frame ? m_frame->viewInFront() : nullptr;
-    });
+    }, [this] { return viewOverFrame(); });
     connect(m_frame, &ShellFrame::viewInFrontChanged,
             m_shortcutBridge, &ShortcutBridge::rebindDeferred);
     connect(m_frame, &ShellFrame::tooltipRequested, this, &ShellCore::onTooltipRequested);
@@ -327,6 +327,13 @@ void ShellCore::onOnboardingFinished()
     if (!m_onboardingWidget) return;
     m_onboardingWidget->hide();
     m_onboardingWidget->deleteLater();
+}
+
+QQuickWidget* ShellCore::viewOverFrame() const
+{
+    const QObject* overlay = m_overlayWidget ? m_overlayWidget->rootObject() : nullptr;
+    if (overlay && overlay->property("anyDialogOpen").toBool()) return m_overlayWidget;
+    return m_onboardingWidget && !m_onboardingWidget->isHidden() ? m_onboardingWidget.data() : nullptr;
 }
 
 void ShellCore::onOverlayActiveChanged(bool)

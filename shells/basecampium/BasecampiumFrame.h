@@ -23,7 +23,9 @@ class QStackedWidget;
 // tab goes and the app stays loaded. As a tab goes, the one beside it shows.
 //
 // Its keys (addKeys) work whatever has the focus, but for what is over the
-// frame. One the app in front uses itself is the app's (ShortcutBridge).
+// frame. Those that open, close, reopen and step through tabs are its own, as
+// in a browser; another that the app in front uses itself is the app's
+// (ShortcutBridge).
 class BasecampiumFrame : public ShellFrame
 {
     Q_OBJECT
@@ -59,6 +61,7 @@ private:
                            Backdrop backdrop = Backdrop::Theme);
     // Those of the last quit; from then on Basecamp keeps their order.
     void restoreTabs();
+    void showComingApps();
     void addKeys();
     void showTabAt(int row);
     // The next tab, or the one before (-1), round the ends.

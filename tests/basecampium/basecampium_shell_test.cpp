@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QPluginLoader>
 #include <QQmlContext>
@@ -53,6 +54,7 @@ private:
     QTemporaryDir m_temp;
     QPluginLoader m_loader{QStringLiteral(BASECAMPIUM_PLUGIN)};
     IShellView* m_view = nullptr;
+    QJsonObject m_fixture;
     std::unique_ptr<FixtureShellHost> m_host;
     std::unique_ptr<QMainWindow> m_window;
     QWidget* m_shell = nullptr;
@@ -74,15 +76,6 @@ private:
         return m_shell->findChild<QStackedWidget*>(QStringLiteral("basecampium.pages"));
     }
     QQuickItem* bar() const { return findIn(tabs(), QStringLiteral("basecampium.tabBar")); }
-    // The core's, for the frame's tooltips.
-    QObject* frameTip() const
-    {
-        for (QQuickWidget* view : m_shell->findChildren<QQuickWidget*>()) {
-            QObject* root = view->rootObject();
-            if (QObject* tip = root ? root->findChild<QObject*>(QStringLiteral("overlay.frameTip")) : nullptr) return tip;
-        }
-        return nullptr;
-    }
     // Each tab's title, the marked one's in brackets.
     QStringList titles() const
     {
@@ -96,6 +89,27 @@ private:
             out << (tab->property("current").toBool() ? QLatin1Char('[') + text + QLatin1Char(']') : text);
         }
         return out;
+    }
+
+    bool start()
+    {
+        m_window = std::make_unique<QMainWindow>();
+        m_shell = m_view->createShell(m_host.get());
+        if (!m_shell) return false;
+        m_window->setCentralWidget(m_shell);
+        m_window->resize(1280, 860);
+        m_window->show();
+        return QTest::qWaitForWindowExposed(m_window.get());
+    }
+    // The root of the core's view that has this, whichever it is.
+    QObject* inTheCore(const char* objectName) const
+    {
+        for (QQuickWidget* view : m_shell->findChildren<QQuickWidget*>()) {
+            QObject* root = view->rootObject();
+            if (root && root->objectName() == QLatin1String(objectName)) return root;
+            if (QObject* found = root ? root->findChild<QObject*>(QLatin1String(objectName)) : nullptr) return found;
+        }
+        return nullptr;
     }
 
 private slots:
@@ -113,15 +127,10 @@ private slots:
 
         QFile fixture(QStringLiteral(PREVIEW_FIXTURE));
         QVERIFY(fixture.open(QIODevice::ReadOnly));
-        m_host = std::make_unique<FixtureShellHost>(QJsonDocument::fromJson(fixture.readAll()).object());
+        m_fixture = QJsonDocument::fromJson(fixture.readAll()).object();
+        m_host = std::make_unique<FixtureShellHost>(m_fixture);
 
-        m_window = std::make_unique<QMainWindow>();
-        m_shell = m_view->createShell(m_host.get());
-        QVERIFY(m_shell);
-        m_window->setCentralWidget(m_shell);
-        m_window->resize(1280, 860);
-        m_window->show();
-        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        QVERIFY(start());
     }
 
     void cleanupTestCase()
@@ -147,7 +156,7 @@ private slots:
     // and inside the window.
     void aFramesTooltipShowsBesideOrBelow()
     {
-        QObject* tip = frameTip();
+        QObject* tip = inTheCore("overlay.frameTip");
         QVERIFY(tip);
         QWidget* frame = nullptr;
         for (QWidget* widget : m_shell->findChildren<QWidget*>())
@@ -187,7 +196,7 @@ private slots:
     // page below: here the +'s.
     void aTooltipShowsBelowTheBar()
     {
-        QObject* tip = frameTip();
+        QObject* tip = inTheCore("overlay.frameTip");
         QVERIFY(tip);
         auto* plus = bar()->property("newTabItem").value<QQuickItem*>();
         QVERIFY(plus);
@@ -238,6 +247,35 @@ private slots:
         QTRY_VERIFY(!welcome->isVisible());
     }
 
+    // A dialog of Basecamp's has the keyboard, whatever has the focus: an app
+    // behind the install question isn't closed, nor another page shown.
+    void noKeyWorksUnderADialog()
+    {
+        QObject* dialog = inTheCore("confirmationDialog.installGate");
+        QVERIFY(dialog);
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        newTab()->setFocus();
+        const auto showSettings = [this] {
+            QTest::keyClick(m_window->windowHandle(), Qt::Key_Comma, Qt::ControlModifier);
+            QCoreApplication::processEvents();
+            return titles();
+        };
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openWithInstallGate", Q_ARG(QVariant, "chat_ui"),
+                                          Q_ARG(QVariant, "1.0.0"), Q_ARG(QVariant, QVariantList()),
+                                          Q_ARG(QVariant, "app_manager_ui"), Q_ARG(QVariant, true),
+                                          Q_ARG(QVariant, true), Q_ARG(QVariant, "r1")));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(showSettings(), QStringList{"[New tab]"});
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(showSettings(), QStringList{"[Settings]"});
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_T, Qt::ControlModifier);
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_1, Qt::ControlModifier);
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_W, Qt::ControlModifier);
+        QTRY_COMPARE(titles(), QStringList{"[New tab]"});
+    }
+
     // Opened from the New tab, Settings takes its place; a click on the +,
     // where it is drawn, brings the Welcome page back.
     void thePlusLeavesSettings()
@@ -261,6 +299,25 @@ private slots:
         QTRY_COMPARE(frame()->property("section").toString(), QStringLiteral("workspace"));
         QTRY_VERIFY(newTab()->isVisible());
         QCOMPARE(titles(), (QStringList{"Settings", "[New tab]"}));
+    }
+
+    // Nor under the first-run setup. The last: another start.
+    void noKeyWorksUnderTheFirstRunSetup()
+    {
+        cleanupTestCase();
+        m_host = std::make_unique<FixtureShellHost>(m_fixture);
+        m_host->backendObject()->setProperty("onboardingRequired", true);
+        QVERIFY(start());
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        newTab()->setFocus();
+        QObject* setup = inTheCore("onboarding.page");
+        QVERIFY(setup);
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_Comma, Qt::ControlModifier);
+        QCOMPARE(titles(), QStringList{"[New tab]"});
+        QVERIFY(QMetaObject::invokeMethod(setup, "finished"));
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_Comma, Qt::ControlModifier);
+        QCOMPARE(titles(), QStringList{"[Settings]"});
     }
 };
 

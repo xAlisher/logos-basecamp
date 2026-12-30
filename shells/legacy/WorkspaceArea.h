@@ -37,7 +37,8 @@ public:
 
     void addPluginDock(QWidget* pluginWidget,
                        const QString& moduleName,
-                       const QString& displayLabel = {});
+                       const QString& displayLabel = {},
+                       bool raise = true);
     void removePluginDock(const QString& moduleName);
     void activatePluginDock(const QString& moduleName);
     void removePluginDock(QWidget* pluginWidget);
@@ -51,7 +52,8 @@ public:
     QString nameForWidget(QWidget* w) const;
     QQuickWidget* welcomePageWidget() const { return m_welcomeWidget; }
     // Front-most plugin dock's QQuickWidget (its stopped panel, once the app
-    // stopped), or nullptr if none is up. Its shortcuts are the ones in force.
+    // stopped), or nullptr if none is up; of several side by side the one that
+    // had the keyboard last. Its shortcuts are the ones in force.
     QQuickWidget* activeDockWidget() const;
 
 signals:
@@ -60,6 +62,10 @@ signals:
     // Emitted when the front-most dock changes (tab click, close, activate).
     // Empty string when no real dock is current (welcome page).
     void activeAppChanged(const QString& moduleName);
+    // The person clicked its tab; Qt raises docks itself too.
+    void tabPicked(const QString& moduleName);
+    // Another dock's view has the keyboard, as side by side.
+    void focusedViewChanged();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -76,6 +82,9 @@ private:
     void styleAllTabBars();
     void hideSpacerTab(QTabBar* tabBar);
     void updateQmlPluginActiveStates();
+    // The view of a dock on screen; null for none.
+    QQuickWidget* viewOnScreen(QDockWidget* dock) const;
+    void onFocusChanged(QWidget* now);
     void syncWelcomeVisibility();
     void clearWelcomeSearch();
     QString moduleNameForTab(const QTabBar* tabBar, int index) const;
@@ -96,4 +105,5 @@ private:
     QDockWidget*                m_tabBarSpacer = nullptr;
     bool                        m_sideBySide = false;
     QQuickWidget*               m_welcomeWidget = nullptr;
+    QPointer<QQuickWidget>      m_focusedView;   // had the keyboard last
 };

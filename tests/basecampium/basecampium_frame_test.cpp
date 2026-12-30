@@ -1731,15 +1731,19 @@ private slots:
         QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
         QCOMPARE(shell.marked(), QString("Notes"));
         QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
+        // It leaves the person in Settings, then, and is behind it.
         QVERIFY(shell.service().go("settings"));
         QWidget* notes = shell.open("notes_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Settings"));
+        QCOMPARE(shell.service().section(), QString("settings"));
+        QVERIFY(shell.service().go("workspace"));
         QCOMPARE(shell.marked(), QString("Notes"));
         QCOMPARE(shell.workspace()->currentWidget(), notes);
     }
 
-    // A click on the New tab shows it while an app is on its way too; the
-    // app comes to the front once it is here all the same.
+    // A click on the New tab shows it while an app is on its way too, and it
+    // stays, as another tab does: the app is here behind it.
     void theNewTabShowsWhileAnAppComes()
     {
         Shell shell;
@@ -1757,8 +1761,14 @@ private slots:
         QCOMPARE(shell.marked(), QString("New tab"));
 
         QWidget* notes = shell.open("notes_ui");
+        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+        QCOMPARE(shell.marked(), QString("New tab"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
         QCOMPARE(shell.workspace()->currentWidget(), notes);
-        QCOMPARE(shell.marked(), QString("Notes"));
+        QVERIFY(shell.service().open("draw_ui"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        shell.open("draw_ui");
+        QCOMPARE(shell.marked(), QString("Chat"));
 
         // From Settings, and an app that doesn't come.
         QVERIFY(shell.service().open("calc_ui"));

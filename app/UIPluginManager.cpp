@@ -50,6 +50,13 @@ namespace {
 // indefinitely.
 constexpr int kUnloadGraceMs = 10000;
 
+// The app's `logos`; null without a view.
+LogosQmlBridge* bridgeOf(const QQuickWidget* view)
+{
+    return view ? qobject_cast<LogosQmlBridge*>(
+        view->rootContext()->contextProperty(QStringLiteral("logos")).value<QObject*>()) : nullptr;
+}
+
 } // namespace
 
 UIPluginManager::UIPluginManager(LogosAPI* logosAPI,
@@ -475,10 +482,7 @@ void UIPluginManager::onPluginLoaded(const QString& name, QWidget* widget,
     if (type == UIPluginType::UiQml) {
         QQuickWidget* qw = m_qmlPluginWidgets.value(name);
         if (qw) {
-            auto* bridge = qobject_cast<LogosQmlBridge*>(
-                qw->rootContext()->contextProperty(QStringLiteral("logos"))
-                    .value<QObject*>());
-            if (bridge) {
+            if (LogosQmlBridge* bridge = bridgeOf(qw)) {
                 const auto* defaultApp = logos::defaultapps::appNamed(name);
                 // An installer app (basecamp-installer-common) says when each
                 // change Basecamp approved ends.
@@ -655,6 +659,7 @@ void UIPluginManager::unloadUiModuleImpl(const QString& moduleName)
         // Its shortcuts work in the window it is in, hidden or not.
         if (!m_shuttingDown) widget->setParent(nullptr);
     }
+    if (!m_shuttingDown) m_pluginLoader->leaveIntents(bridgeOf(m_qmlPluginWidgets.value(moduleName)));
     m_closedApps->add(moduleName, [component, isQml, widget = QPointer<QWidget>(widget)] {
         if (component && widget) component->destroyWidget(widget);
         if (isQml && widget) widget->deleteLater();

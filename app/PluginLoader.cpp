@@ -758,6 +758,11 @@ void PluginLoader::finishUiQmlLoad(QQuickWidget* qmlWidget,
     emit pluginLoaded(request.name, qmlWidget, nullptr, UIPluginType::UiQml, viewHost);
 }
 
+void PluginLoader::leaveIntents(LogosQmlBridge* bridge)
+{
+    if (m_intentAdapter && bridge) m_intentAdapter->detach(bridge);
+}
+
 // No async pre-compile and no failure path: a view that does not compile still
 // becomes the app's tab, so the next save that compiles brings it up.
 void PluginLoader::loadHotReloadView(const PluginLoadRequest& request,

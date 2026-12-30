@@ -347,10 +347,11 @@ void BasecampiumFrame::reopenTab()
 void BasecampiumFrame::search()
 {
     showNewTab();
-    // The page's own Ctrl+K, which has the key while the page shows.
+    // The page's own Ctrl+K, which has the key while the page shows, unless
+    // the page has no search.
     const QObject* page = m_newTab->rootObject();
-    if (QObject* key = page ? page->findChild<QObject*>(QStringLiteral("welcomePage.searchShortcut")) : nullptr)
-        QMetaObject::invokeMethod(key, "activated");
+    QObject* key = page ? page->findChild<QObject*>(QStringLiteral("welcomePage.searchShortcut")) : nullptr;
+    if (key && key->property("enabled").toBool()) QMetaObject::invokeMethod(key, "activated");
 }
 
 void BasecampiumFrame::makeTabMenu()

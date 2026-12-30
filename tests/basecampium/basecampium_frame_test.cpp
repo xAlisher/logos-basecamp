@@ -948,6 +948,15 @@ private slots:
         QVERIFY(input->hasActiveFocus());
         shell.type("no");
         QCOMPARE(search->property("text").toString(), QStringLiteral("no"));
+
+        // Where the page has no search, as with no catalogue, only it shows.
+        findIn(shell.newTab(), "welcomePage.page")->forceActiveFocus();
+        QVERIFY(shell.newTab()->rootObject()->findChild<QObject*>("welcomePage.searchShortcut")
+                    ->setProperty("enabled", false));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        shell.press(Qt::Key_K);
+        QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+        QVERIFY(!input->hasActiveFocus());
     }
 
     // As on any control with a menu: the Menu key, or Shift+F10.

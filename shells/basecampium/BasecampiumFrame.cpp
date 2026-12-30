@@ -167,6 +167,7 @@ void BasecampiumFrame::leaveRoom()
     if (!strip || !m_titleRow) return;
     const QMargins room = m_titleRow->room();
     strip->setProperty("roomLeft", room.left());
+    strip->setProperty("roomAbove", room.top());
     strip->setProperty("roomRight", room.right());
 }
 
@@ -346,7 +347,7 @@ void BasecampiumFrame::addKeys()
     add(Qt::CTRL | Qt::Key_9, [this] { showTabAt(m_tabs->rowCount() - 1); });
     add(Qt::CTRL | Qt::Key_K, [this] { search(); });
     add(Qt::CTRL | Qt::Key_Comma, [this] { api()->go(ShellSection::Settings); });
-    add(kFullScreenKey, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
+    add(kFullScreenKey, [this] { m_titleRow->toggleFullScreen(); });
 }
 
 void BasecampiumFrame::showTabAt(int row)

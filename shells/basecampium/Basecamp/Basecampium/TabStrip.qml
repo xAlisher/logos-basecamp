@@ -25,9 +25,10 @@ LogosSurface {
     // At a place in this view.
     signal menuRequested(string key, real x, real y)
     // The bar is the window's title row. Set by the frame: what the window's
-    // buttons take of its ends.
+    // buttons take of its ends, and what of its top is past the screen.
     property real roomLeft: 0
     property real roomRight: 0
+    property real roomAbove: 0
     // Whether a place in this view is the window's to be moved by: not a tab's,
     // nor the +. The frame can't go by who took a press, as Qt passes on one
     // that a tab took.
@@ -57,7 +58,7 @@ LogosSurface {
         id: bar
         objectName: "basecampium.tabBar"
         anchors.fill: parent
-        topPadding: Theme.controls.browserTabBar.paddingTop
+        topPadding: Math.max(Theme.controls.browserTabBar.paddingTop, root.roomAbove)
         leftPadding: Theme.controls.browserTabBar.paddingX + root.roomLeft
         rightPadding: Theme.controls.browserTabBar.paddingX + root.roomRight
         Accessible.name: qsTr("Open apps")

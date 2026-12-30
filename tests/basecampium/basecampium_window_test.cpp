@@ -336,6 +336,14 @@ private slots:
             QTRY_COMPARE(buttons()->height(), strip()->height());
             QTRY_COMPARE(middle("windowButtons.close").y(), middle(strip(), tab(0)).y());
         }
+        // Nor are the tabs cut where the window begins above the screen.
+        const auto top = [this] { return tab(0)->mapToScene({0, 0}).y(); };
+        const qreal before = top();
+        strip()->rootObject()->setProperty("roomAbove", 9);
+        QTRY_COMPARE(top(), 9);
+        QTRY_COMPARE(middle("windowButtons.close").y(), middle(strip(), tab(0)).y());
+        strip()->rootObject()->setProperty("roomAbove", 2);
+        QTRY_COMPARE(top(), before);
     }
 
     // The system says a window's new place before its new monitor, so neither

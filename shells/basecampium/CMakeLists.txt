@@ -17,6 +17,11 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 COMPONENTS Core Gui Widgets Quick Qml QuickWidgets QuickControls2 REQUIRED)
+if(WIN32)
+    # Private Gui API, re-checked on a Qt upgrade: BasecampiumWindow.cpp has the
+    # window's content reach into the system's title row.
+    find_package(Qt6 COMPONENTS GuiPrivate REQUIRED)
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../shell-common
@@ -62,6 +67,7 @@ target_link_libraries(basecampium
         shell_common
         basecampium_qml
         $<LINK_LIBRARY:WHOLE_ARCHIVE,basecampium_qmlplugin>
+        $<$<PLATFORM_ID:Windows>:Qt6::GuiPrivate>
 )
 
 # The names app/utils/ShellPlugin.cpp looks for: basecampium.{so,dylib,dll}.

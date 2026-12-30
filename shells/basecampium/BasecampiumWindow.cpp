@@ -9,6 +9,12 @@
 #include <QWindow>
 #include <QtMath>
 
+#ifdef Q_OS_WIN
+#include <qpa/qplatformwindow_p.h>
+#include <qpa/qwindowsysteminterface.h>
+#include <qt_windows.h>
+#endif
+
 namespace {
 
 constexpr int kEdge = 5;
@@ -64,6 +70,8 @@ QList<Qt::Edges> ourEdges()
 {
 #if defined(Q_OS_MACOS)
     return {};
+#elif defined(Q_OS_WIN)
+    return {Qt::TopEdge};
 #else
     return {Qt::LeftEdge, Qt::RightEdge, Qt::TopEdge, Qt::BottomEdge,
             Qt::LeftEdge | Qt::TopEdge, Qt::RightEdge | Qt::TopEdge,
@@ -108,7 +116,7 @@ QMargins BasecampiumWindow::room() const
 #else
     const QQuickItem* root = m_buttons ? m_buttons->rootObject() : nullptr;
     const int buttons = root ? qCeil(root->property("buttonsWidth").toReal()) : 0;
-    return {0, 0, buttons + grip, 0};
+    return {0, m_past, buttons + grip, 0};
 #endif
 }
 
@@ -153,6 +161,11 @@ bool BasecampiumWindow::eventFilter(QObject* watched, QEvent* event)
     if (!m_window || watched != m_window) return false;
     switch (event->type()) {
     case QEvent::WindowStateChange:
+    case QEvent::DevicePixelRatioChange:
+    case QEvent::WinIdChange:
+        takeTitleRow(m_window->windowState());
+        layOut();
+        break;
     case QEvent::Resize:
         layOut();
         break;
@@ -165,10 +178,8 @@ bool BasecampiumWindow::eventFilter(QObject* watched, QEvent* event)
 void BasecampiumWindow::placed()
 {
     release();
-#ifndef Q_OS_WIN // keeps the system's
     QWidget* window = m_shell->parentWidget();
     if (window && window->isWindow()) take(window);
-#endif
 }
 
 void BasecampiumWindow::take(QWidget* window)
@@ -182,6 +193,7 @@ void BasecampiumWindow::take(QWidget* window)
     window->setWindowFlag(Qt::FramelessWindowHint);
     if (shown) window->show();
 #endif
+    takeTitleRow(m_window->windowState());
     // Moving the window leaves the keyboard where it is, so a click takes it
     // only on a tab or the + (mouse()).
     m_row->setFocusPolicy(Qt::TabFocus);
@@ -311,8 +323,55 @@ void BasecampiumWindow::toggleMaximized()
     else m_window->showMaximized();
 }
 
+void BasecampiumWindow::toggleFullScreen()
+{
+    QWidget* window = m_frame->window();
+    const Qt::WindowStates to = window->windowState() ^ Qt::WindowFullScreen;
+#ifdef Q_OS_WIN
+    // On the way in, the title row goes first. Changed in full screen, it has Qt
+    // forget that the window was maximised, and show it above the screen when it
+    // comes back from the tray. Nor may what Qt still has to say of the change
+    // reach the window in full screen.
+    if (m_window && (to & Qt::WindowFullScreen)) {
+        takeTitleRow(to);
+        QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
+    }
+#endif
+    window->setWindowState(to);
+}
+
 // As the title bar's: Basecamp decides, and hides in the tray where it can.
 void BasecampiumWindow::close()
 {
     if (m_window) m_window->close();
+}
+
+// Windows' frame stays, for its shadow, corners, snapping and edges; its title
+// row becomes part of the window's content. All that follows from it goes by
+// the window's state and scale and is worked out here, not by its place, which
+// changes before Qt knows the monitor.
+void BasecampiumWindow::takeTitleRow([[maybe_unused]] Qt::WindowStates state)
+{
+#ifdef Q_OS_WIN
+    const HWND handle = reinterpret_cast<HWND>(m_window->winId());
+    QWindow* window = m_window->windowHandle();
+    auto* native = window ? window->nativeInterface<QNativeInterface::Private::QWindowsWindow>() : nullptr;
+    if (!native) return;
+    const UINT dpi = GetDpiForWindow(handle);
+    const int edge = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int title = edge + GetSystemMetricsForDpi(SM_CYCAPTION, dpi);
+    const bool maximized = state & Qt::WindowMaximized, fullScreen = state & Qt::WindowFullScreen;
+    // Maximised, the window's edges are past the screen.
+    m_past = maximized && !fullScreen ? qCeil(edge / m_window->devicePixelRatioF()) : 0;
+    // Full screen has no title row to take: Qt would count it all the same, and
+    // have the window begin above the screen.
+    const QMargins margins(0, fullScreen ? 0 : -title, 0, 0);
+    if (native->customMargins() == margins) return;
+    // Qt keeps the content's size; the window's is what stays.
+    RECT frame;
+    GetWindowRect(handle, &frame);
+    native->setCustomMargins(margins);
+    SetWindowPos(handle, nullptr, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+#endif
 }

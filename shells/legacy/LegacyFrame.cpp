@@ -137,6 +137,7 @@ LegacyFrame::LegacyFrame(const ShellFrameParts& parts)
         api()->bringToFront(name);
         emit viewInFrontChanged();
     });
+    connect(m_workspaceArea, &WorkspaceArea::focusedViewChanged, this, &ShellFrame::viewInFrontChanged);
     connect(m_contentStack, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
 }
 

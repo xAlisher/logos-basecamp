@@ -7,7 +7,11 @@
 
 #include <QtTest/QtTest>
 #include <QApplication>
+#include <QJSValue>
+#include <QKeySequence>
 #include <QLineEdit>
+#include <QDockWidget>
+#include <QMainWindow>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -52,6 +56,62 @@ void pump()
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 }
 
+// A pane with a shortcut for each key, and how often each has run.
+QQuickWidget* makePaneWithKeys(const QStringList& keys, QWidget* parent)
+{
+    QString qml = QStringLiteral("import QtQuick\nItem { id: root; property var hits: ({})\n"
+                                 "function hit(key) { hits[key] = (hits[key] || 0) + 1 }\n");
+    for (const QString& key : keys)
+        qml += QStringLiteral("Shortcut { sequence: \"%1\"; onActivated: root.hit(\"%1\") }\n").arg(key);
+    return makePane(qml + QLatin1Char('}'), parent);
+}
+
+int hits(QQuickWidget* pane, const QString& key)
+{
+    return pane->rootObject()->property("hits").value<QJSValue>().property(key).toInt();
+}
+
+// A pane that counts in `hits` how often its own shortcut has run.
+QQuickWidget* makeCountingPane(const QString& body, QWidget* parent)
+{
+    return makePane(QStringLiteral("import QtQuick\nimport QtQuick.Controls.Basic\n"
+                                   "Item { id: root; property int hits: 0\n%1\n}").arg(body), parent);
+}
+
+int hits(QQuickWidget* pane)
+{
+    // -1 for one that didn't load.
+    return pane->rootObject() ? pane->rootObject()->property("hits").toInt() : -1;
+}
+
+// Each way an app can have Ctrl+S (or Alt+S).
+void addWaysToHaveAKey()
+{
+    QTest::addColumn<QString>("body");
+    QTest::addColumn<int>("modifier");
+    const auto add = [](const char* way, const char* body, Qt::KeyboardModifier modifier = Qt::ControlModifier) {
+        QTest::newRow(way) << QString::fromLatin1(body) << int(modifier);
+    };
+    add("a sequence", "Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits }");
+    add("a standard key", "Shortcut { sequence: StandardKey.Save; onActivated: ++root.hits }");
+    add("a list of standard keys", "Shortcut { sequences: [StandardKey.Save]; onActivated: ++root.hits }");
+    add("an action", "Action { shortcut: \"Ctrl+S\"; onTriggered: ++root.hits }");
+    add("an action's standard key", "Action { shortcut: StandardKey.Save; onTriggered: ++root.hits }");
+    add("a menu's action", "MenuBar { Menu { title: \"File\"; Action { text: \"Save\"; shortcut: \"Ctrl+S\"; onTriggered: ++root.hits } } }");
+    add("made later", "Timer { running: true; interval: 150; onTriggered: later.active = true }\n"
+                      "Loader { id: later; active: false; sourceComponent: Item { Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }");
+    add("a repeater's", "Repeater { model: 1; Item { Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }");
+    add("a list's", "ListView { width: 90; height: 90; model: 1; delegate: Item { height: 20; Action { shortcut: \"Ctrl+S\"; onTriggered: ++root.hits } } }");
+    add("a button's letter", "Button { text: \"&Save\"; onClicked: ++root.hits }", Qt::AltModifier);
+}
+
+// A key as the window gets it: first a shortcut's, or it is typed.
+void press(QWidget* window, Qt::Key key)
+{
+    qt_sendShortcutOverrideEvent(window->windowHandle(), 0, key, Qt::ControlModifier, {});
+    pump();
+}
+
 // The bridge as a frame drives it: the pane in front is the stack's current
 // page, rescanned when it changes (LegacyFrame's viewInFrontChanged).
 class StackBridge : public ShortcutBridge {
@@ -61,6 +121,32 @@ public:
     {
         connect(stack, &QStackedWidget::currentChanged, this, &ShortcutBridge::rebindDeferred);
     }
+};
+
+// Panes as Legacy has them: docks, behind one another as tabs. Qt doesn't hide
+// one that is behind, it puts it outside the window.
+struct Docks {
+    QMainWindow window;
+    QQuickWidget* front = nullptr;
+    ShortcutBridge bridge{&window, [this] { return front; }};
+
+    QDockWidget* add(QQuickWidget* pane)
+    {
+        auto* dock = new QDockWidget(&window);
+        dock->setWidget(pane);
+        window.addDockWidget(Qt::TopDockWidgetArea, dock);
+        return dock;
+    }
+
+    void raise(QQuickWidget* pane)
+    {
+        front = pane;
+        pane->parentWidget()->raise();
+        bridge.rebindDeferred();
+        QTest::qWait(200);
+    }
+
+    void press(int modifier) { QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::KeyboardModifier(modifier)); }
 };
 
 } // namespace
@@ -600,6 +686,237 @@ private slots:
         emit host.findChild<QShortcut*>()->activated();
         pump();
         QCOMPARE(root->property("hits").toInt(), 1);
+    }
+
+    // -----------------------------------------------------------------
+    // Whose a key is: the pane in front's, at every press.
+    // Qt also matches the shortcuts of a hidden pane, and gives a key that
+    // several have to each in turn.
+    // -----------------------------------------------------------------
+
+    void aPaneBehindHasNoKeys()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* front = makePaneWithKeys({"Ctrl+K"}, stack);
+        auto* behind = makePaneWithKeys({"Ctrl+K", "Ctrl+J"}, stack);
+        // One never shown yet, as an app reopened at start.
+        auto* neverShown = makePaneWithKeys({"Ctrl+K", "Ctrl+J"}, stack);
+        for (QWidget* pane : {front, behind, neverShown}) stack->addWidget(pane);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        stack->setCurrentWidget(behind);
+        pump();
+        press(&window, Qt::Key_J);
+        QCOMPARE(hits(behind, "Ctrl+J"), 1);
+
+        stack->setCurrentWidget(front);
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        press(&window, Qt::Key_J);
+        QCOMPARE(hits(front, "Ctrl+K"), 6);
+        QCOMPARE(hits(behind, "Ctrl+K"), 0);
+        QCOMPARE(hits(behind, "Ctrl+J"), 1);
+        QCOMPARE(hits(neverShown, "Ctrl+K") + hits(neverShown, "Ctrl+J"), 0);
+    }
+
+    void aPanesKeyRunsOnceInFrontAndNotBehind_data() { addWaysToHaveAKey(); }
+    void aPanesKeyRunsOnceInFrontAndNotBehind()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* pane = makeCountingPane(body, stack);
+        auto* other = makeCountingPane({}, stack);
+        for (QWidget* page : {pane, other}) stack->addWidget(page);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::qWait(200);
+        const auto pressed = [&] {
+            for (int i = 0; i < 4; ++i) QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::KeyboardModifier(modifier));
+            return hits(pane);
+        };
+        QCOMPARE(pressed(), 4);
+        // However often it has been behind.
+        for (int time = 1; time <= 3; ++time) {
+            stack->setCurrentWidget(other);
+            pump();
+            QCOMPARE(pressed(), 4 * time);
+            stack->setCurrentWidget(pane);
+            pump();
+            QCOMPARE(pressed(), 4 * time + 4);
+        }
+    }
+
+    // Each press, whatever way each has the key; but a button's letter that two
+    // panes have goes to each in turn.
+    void aKeyThatAPaneBehindHasTooIsTheFronts_data() { addWaysToHaveAKey(); }
+    void aKeyThatAPaneBehindHasTooIsTheFronts()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* front = makeCountingPane(body, stack);
+        auto* behind = makeCountingPane(modifier == Qt::AltModifier ? QString() : body, stack);
+        auto* sequence = makeCountingPane("Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits }", stack);
+        for (QWidget* page : {behind, front, sequence}) stack->addWidget(page);
+        stack->setCurrentWidget(front);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::qWait(200);
+        for (int i = 0; i < 6; ++i) QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::KeyboardModifier(modifier));
+        QCOMPARE(hits(front), 6);
+        QCOMPARE(hits(behind) + hits(sequence), 0);
+    }
+
+    void aPaneInADockBehindHasNoKeys_data() { addWaysToHaveAKey(); }
+    void aPaneInADockBehindHasNoKeys()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        Docks docks;
+        auto* pane = makeCountingPane(body, &docks.window);
+        auto* same = makeCountingPane(modifier == Qt::AltModifier ? QString() : body, &docks.window);
+        auto* other = makeCountingPane({}, &docks.window);
+        docks.window.tabifyDockWidget(docks.add(pane), docks.add(same));
+        docks.window.tabifyDockWidget(qobject_cast<QDockWidget*>(same->parentWidget()), docks.add(other));
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(pane);
+        QVERIFY(same->isVisible());
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(pane), 6);
+        QCOMPARE(hits(same), 0);
+        docks.raise(other);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(pane), 6);
+        QCOMPARE(hits(same), 0);
+    }
+
+    // An item that belongs to one and is drawn in another is found once.
+    void anItemMovedIntoAnotherHasOneMirror()
+    {
+        QWidget host;
+        auto* pane = makeCountingPane("Item { Item { parent: other; Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } } }\nItem { id: other }", &host);
+        QTRY_COMPARE(pane->status(), QQuickWidget::Ready);
+        ShortcutBridge bridge(&host, [pane] { return pane; });
+        bridge.rebindDeferred();
+        pump();
+        QCOMPARE(host.findChildren<QShortcut*>().size(), 1);
+    }
+
+    // A key that only a pane behind has is typed in the one in front: Escape
+    // closes its popup, and Return and Ctrl+Z are what its QML makes of them.
+    void aPaneBehindKeepsNoKeyFromTheFront()
+    {
+        Docks docks;
+        auto* front = makeCountingPane(
+            "Popup { id: popup; focus: true; visible: true; width: 50; height: 50; onClosed: { ++root.hits; keys.forceActiveFocus() } }\n"
+            "Item { id: keys; Keys.onPressed: event => {\n"
+            "    if (event.key === Qt.Key_Return || (event.key === Qt.Key_Z && event.modifiers === Qt.ControlModifier)) ++root.hits } }",
+            &docks.window);
+        auto* behind = makeCountingPane("Shortcut { sequences: [\"Esc\", \"Return\", \"Ctrl+Z\"]; onActivated: ++root.hits }",
+                                        &docks.window);
+        docks.window.tabifyDockWidget(docks.add(front), docks.add(behind));
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(front);
+        front->setFocus();
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Escape);
+        QTRY_COMPARE(hits(front), 1);
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Return);
+        QCOMPARE(hits(front), 2);
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(hits(front), 3);
+        QCOMPARE(hits(behind), 0);
+    }
+
+    // Both on screen: a key that both have is that of the one in front, each
+    // time; one that only the other has still works.
+    void ofTwoPanesSideBySideTheOneInFrontHasTheKey_data() { addWaysToHaveAKey(); }
+    void ofTwoPanesSideBySideTheOneInFrontHasTheKey()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        Docks docks;
+        auto* left = makeCountingPane(body, &docks.window);
+        auto* right = makeCountingPane(body, &docks.window);
+        auto* none = makeCountingPane({}, &docks.window);
+        for (QQuickWidget* pane : {left, right, none}) docks.add(pane);
+        docks.window.resize(900, 300);
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(left);
+        if (modifier == Qt::AltModifier) {
+            // A letter that two buttons have goes to each in turn.
+            for (int i = 0; i < 6; ++i) docks.press(modifier);
+            QCOMPARE(hits(left), 3);
+            QCOMPARE(hits(right), 3);
+            return;
+        }
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(left), 6);
+        QCOMPARE(hits(right), 0);
+        docks.raise(right);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(left), 6);
+        QCOMPARE(hits(right), 6);
+        delete left->parentWidget();
+        docks.raise(none);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(right), 12);
+    }
+
+    // A standard key is a number in QML, not that digit.
+    void aStandardKeyIsNotADigit()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* pane = makeCountingPane("Shortcut { sequence: StandardKey.Close; onActivated: ++root.hits }", stack);
+        stack->addWidget(pane);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        pump();
+        QTest::keyClick(window.windowHandle(), Qt::Key('0' + int(QKeySequence::Close)));
+        QCOMPARE(hits(pane), 0);
+    }
+
+    // An app's own window has its keys, whichever pane is in front.
+    void aPanesOwnWindowKeepsItsKeys()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* pane = makeCountingPane(
+            "property var own: Window { objectName: \"own\"; width: 200; height: 100; visible: true\n"
+            "Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits } }", stack);
+        for (QWidget* page : {pane, makeCountingPane({}, stack)}) stack->addWidget(page);
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QWindow* own = nullptr;
+        for (QWindow* any : QGuiApplication::allWindows()) if (any->objectName() == "own") own = any;
+        QVERIFY(own);
+        for (const int page : {0, 1}) {
+            stack->setCurrentIndex(page);
+            pump();
+            own->show();
+            own->requestActivate();
+            QTRY_COMPARE(QGuiApplication::focusWindow(), own);
+            const int before = hits(pane);
+            for (int i = 0; i < 3; ++i) QTest::keyClick(own, Qt::Key_S, Qt::ControlModifier);
+            QCOMPARE(hits(pane), before + 3);
+        }
     }
 };
 

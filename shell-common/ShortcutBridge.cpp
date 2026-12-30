@@ -1,11 +1,17 @@
 #include "ShortcutBridge.h"
 
+#include <QCoreApplication>
 #include <QDebug>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QQuickWindow>
+#include <QScopedValueRollback>
+#include <QSet>
 #include <QShortcut>
+#include <QShortcutEvent>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
@@ -15,6 +21,73 @@ namespace {
 // Substring match — QQuickShortcut lives in QtQuick and its moc'd class
 // name is stable across Qt 6.x variants.
 constexpr auto kShortcutClass = "QQuickShortcut";
+
+bool isQmlShortcut(const QObject* object)
+{
+    return QLatin1String(object->metaObject()->className()).contains(QLatin1String(kShortcutClass));
+}
+
+// The window whose QML has this shortcut; null for a QShortcut.
+const QWindow* windowOf(const QObject* shortcut)
+{
+    for (; shortcut; shortcut = shortcut->parent()) {
+        const auto* item = qobject_cast<const QQuickItem*>(shortcut);
+        if (item && item->window()) return item->window();
+    }
+    return nullptr;
+}
+
+// Not isVisible(): a dock behind another as a tab is, outside the window.
+bool isOnScreen(const QQuickWidget* view)
+{
+    return !view->visibleRegion().isEmpty();
+}
+
+// The keys a pane's QML object has: a Shortcut's, for the whole pane, or an
+// Action's. A standard key is a number.
+QList<QKeySequence> keysOf(const QObject* object)
+{
+    QList<QKeySequence> keys;
+    const auto add = [&keys](const QVariant& key) {
+        const bool standard = key.metaType().id() == QMetaType::Int;
+        const QKeySequence sequence = standard
+            ? QKeySequence(static_cast<QKeySequence::StandardKey>(key.toInt())) : QKeySequence(key.toString());
+        if (!sequence.isEmpty()) keys << sequence;
+    };
+    if (object->inherits("QQuickAction")) {
+        add(object->property("shortcut"));
+    } else if (isQmlShortcut(object)) {
+        const int context = object->property("context").toInt();
+        if (context == Qt::WidgetShortcut || context == Qt::WidgetWithChildrenShortcut) return keys;
+        const QVariantList sequences = object->property("sequences").toList();
+        for (const QVariant& key : sequences) {
+            if (key.metaType().id() == QMetaType::Int)
+                keys << QKeySequence::keyBindings(static_cast<QKeySequence::StandardKey>(key.toInt()));
+            else add(key);
+        }
+        if (sequences.isEmpty()) add(object->property("sequence"));
+    }
+    return keys;
+}
+// What the QML holds. A Repeater's or a list's items are in it only as items
+// drawn, not as objects.
+QList<QObject*> objectsIn(QObject* top)
+{
+    QList<QObject*> found{top};
+    QSet<QObject*> seen{top};   // an item can be in both
+    for (qsizetype i = 0; i < found.size(); ++i) {
+        QObjectList next = found.at(i)->children();
+        if (const auto* item = qobject_cast<QQuickItem*>(found.at(i)))
+            for (QQuickItem* child : item->childItems()) next << child;
+        for (QObject* child : std::as_const(next)) {
+            if (seen.contains(child)) continue;
+            seen << child;
+            found << child;
+        }
+    }
+    return found;
+}
+
 } // namespace
 
 ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
@@ -22,7 +95,77 @@ ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
     , m_host(host)
     , m_pane(std::move(pane))
 {
+    qApp->installEventFilter(this);
     rebindDeferred();
+}
+
+// Qt matches the shortcuts of every QML view in the window, hidden ones too,
+// and gives a key that several have to each in turn.
+bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride)   // comes before each
+        m_press.reset(static_cast<QKeyEvent*>(event)->clone());
+    if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
+    const auto* shortcut = static_cast<QShortcutEvent*>(event);
+    // Beside the pane in front, which may have the key too, or behind it.
+    QQuickWidget* front = m_pane ? m_pane() : nullptr;
+    const QQuickWidget* view = viewOf(watched);
+    const bool beside = view && view != front;
+    const bool behind = beside && !isOnScreen(view);
+    // A button's letter beside isn't among those runShown() knows.
+    if (behind || (beside && shortcut->isAmbiguous())) {
+        if (runShown(shortcut->key())) return true;
+        if (behind) {
+            typePress();
+            return true;
+        }
+    }
+    // One made since the last scan has no mirror, whose signal would run it.
+    if (!shortcut->isAmbiguous() || !isQmlShortcut(watched) || m_qmlToMirrors.contains(watched))
+        return QObject::eventFilter(watched, event);
+    run(watched, front);
+    return true;
+}
+
+// Qt took it for a shortcut, so nobody has got it.
+void ShortcutBridge::typePress()
+{
+    const auto* focus = qobject_cast<QQuickWidget*>(m_host->window()->focusWidget());
+    if (m_typing || !m_press || !focus) return;
+    QKeyEvent typed(QEvent::KeyPress, m_press->key(), m_press->modifiers(), m_press->text(), m_press->isAutoRepeat());
+    // Qt tries the shortcuts once more for a key that is sent.
+    const QScopedValueRollback<bool> typing(m_typing, true);
+    QCoreApplication::sendEvent(focus->quickWindow(), &typed);
+}
+
+QQuickWidget* ShortcutBridge::viewOf(const QObject* shortcut) const
+{
+    const QWindow* window = windowOf(shortcut);
+    if (!window) return nullptr;
+    for (QQuickWidget* view : m_host->findChildren<QQuickWidget*>())
+        if (view->quickWindow() == window) return view;
+    return nullptr;
+}
+
+bool ShortcutBridge::runShown(const QKeySequence& key)
+{
+    QList<QQuickWidget*> views = m_host->findChildren<QQuickWidget*>();
+    if (QQuickWidget* pane = m_pane ? m_pane() : nullptr) views.prepend(pane);
+    for (QQuickWidget* view : std::as_const(views)) {
+        if (!isOnScreen(view) || !view->rootObject()) continue;
+        for (QObject* own : objectsIn(view->rootObject())) {
+            if (!keysOf(own).contains(key) || !own->property("enabled").toBool()) continue;
+            run(own, view);
+            return true;
+        }
+    }
+    return false;
+}
+
+void ShortcutBridge::run(QObject* qml, QQuickWidget* pane)
+{
+    if (pane) pane->setFocus(Qt::ShortcutFocusReason);
+    QMetaObject::invokeMethod(qml, qml->inherits("QQuickAction") ? "trigger" : "activated", Qt::DirectConnection);
 }
 
 void ShortcutBridge::rebindDeferred()
@@ -58,12 +201,8 @@ bool ShortcutBridge::scanPane(QQuickWidget* pane)
     QQuickItem* root = pane->rootObject();
     if (!root) return false;
 
-    // findChildren traverses both QQuickItem child items and their
-    // attached QObject children — where QML `Shortcut { }` lives.
-    for (QObject* obj : root->findChildren<QObject*>()) {
-        if (!obj) continue;
-        const QString cls = QString::fromUtf8(obj->metaObject()->className());
-        if (!cls.contains(QLatin1String(kShortcutClass))) continue;
+    for (QObject* obj : objectsIn(root)) {
+        if (!isQmlShortcut(obj)) continue;
         mirrorOneShortcut(obj);
         m_qmlToPane.insert(obj, pane);
     }
@@ -83,29 +222,10 @@ void ShortcutBridge::mirrorOneShortcut(QObject* obj)
     if (obj->metaObject()->indexOfSignal("activated()") < 0) return;
 
     // Widget-scoped shortcuts are deliberately item-local — don't
-    // silently promote them to pane-wide via a mirror.
-    const int contextVal = obj->property("context").toInt();
-    if (contextVal == Qt::WidgetShortcut ||
-        contextVal == Qt::WidgetWithChildrenShortcut) {
-        return;
-    }
-
-    // QML shortcuts declare either `sequence` (single) or `sequences`
-    // (list of alternatives) — mirror each so any of them fires.
-    QVariantList sequences;
-    const QVariant sequencesVar = obj->property("sequences");
-    if (sequencesVar.isValid() && sequencesVar.canConvert<QVariantList>()) {
-        sequences = sequencesVar.toList();
-    }
-    if (sequences.isEmpty()) {
-        const QVariant seqVar = obj->property("sequence");
-        if (seqVar.isValid()) sequences.append(seqVar);
-    }
-
-    for (const QVariant& seqVar : sequences) {
-        const QKeySequence seq(seqVar.toString());
-        if (seq.isEmpty()) continue;
-
+    // silently promote them to pane-wide via a mirror (keysOf has none).
+    // `sequences` is a list of alternatives — mirror each so any of them fires.
+    const QList<QKeySequence> keys = keysOf(obj);
+    for (const QKeySequence& seq : keys) {
         // ApplicationShortcut: we've already scoped by "this pane is
         // current" via mirror lifetime, so widget/window scoping would
         // just re-introduce the offscreen-window problem.
@@ -145,7 +265,7 @@ void ShortcutBridge::mirrorOneShortcut(QObject* obj)
         connect(mirror, SIGNAL(activatedAmbiguously()),
                 this,   SLOT(onWiredShortcut()));
         connect(obj,    SIGNAL(activatedAmbiguously()),
-                this,   SLOT(onWiredShortcut()));
+                this,   SLOT(onWiredShortcut()), Qt::UniqueConnection);
         m_mirrors.append(mirror);
     }
 }
@@ -210,9 +330,5 @@ void ShortcutBridge::onWiredShortcut()
 
     // Check enabled at fire time so `enabled: someBinding` still works.
     if (!qml->property("enabled").toBool()) return;
-    if (QQuickWidget* pane = m_qmlToPane.value(qml.data()))
-        pane->setFocus(Qt::ShortcutFocusReason);
-
-    QMetaObject::invokeMethod(qml.data(), "activated",
-                              Qt::DirectConnection);
+    run(qml, m_qmlToPane.value(qml.data()));
 }

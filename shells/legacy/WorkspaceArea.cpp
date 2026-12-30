@@ -246,6 +246,7 @@ WorkspaceArea::WorkspaceArea(QObject* backend, QWidget* parent)
                    | QMainWindow::AllowTabbedDocks
                    | QMainWindow::AnimatedDocks);
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) { onFocusChanged(now); });
 
     ThemeColours::paintBackground(this);
     setContentsMargins(0, 0, 0, 0);
@@ -839,18 +840,35 @@ void WorkspaceArea::syncWelcomeVisibility()
     if (!welcomeIsCurrent) clearWelcomeSearch();
 }
 
+QQuickWidget* WorkspaceArea::viewOnScreen(QDockWidget* dock) const
+{
+    if (!dock || dock->visibleRegion().isEmpty()) return nullptr;
+    QWidget* dockChild = dock->widget();
+    if (auto* card = dynamic_cast<DockCard*>(dockChild))
+        dockChild = card->shownWidget();
+    return appQuickWidget(dockChild);
+}
+
 QQuickWidget* WorkspaceArea::activeDockWidget() const
 {
-    for (auto it = m_docks.cbegin(); it != m_docks.cend(); ++it) {
-        QDockWidget* dock = it.value();
-        if (!dock || dock->visibleRegion().isEmpty()) continue;
-        QWidget* dockChild = dock->widget();
-        if (auto* card = dynamic_cast<DockCard*>(dockChild))
-            dockChild = card->shownWidget();
-        if (auto* qw = appQuickWidget(dockChild))
-            return qw;
+    QQuickWidget* first = nullptr;
+    for (QDockWidget* dock : m_docks) {
+        QQuickWidget* view = viewOnScreen(dock);
+        if (view && view == m_focusedView) return view;
+        if (!first) first = view;
     }
-    return nullptr;
+    return first;
+}
+
+void WorkspaceArea::onFocusChanged(QWidget* now)
+{
+    if (!now || now == m_focusedView) return;
+    for (QDockWidget* dock : std::as_const(m_docks)) {
+        if (viewOnScreen(dock) != now) continue;
+        m_focusedView = qobject_cast<QQuickWidget*>(now);
+        emit focusedViewChanged();
+        return;
+    }
 }
 
 void WorkspaceArea::updateQmlPluginActiveStates()

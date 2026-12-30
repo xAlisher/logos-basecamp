@@ -287,6 +287,7 @@ void FrameService::startNext()
         if (!m_startLimit.isActive()) m_startLimit.start();
         return;
     }
+    if (m_host->closing()) return;
     const QString name = m_asked.takeFirst();
     m_startLimit.start();
     m_host->load(name);

@@ -36,11 +36,16 @@ private slots:
             OpenAppsStore store(path);
             QCOMPARE(store.apps(), OpenAppsStore::Apps{});
             QVERIFY(!store.reopening());
-            store.setApps({{"chat_ui", "notes_ui"}, "notes_ui"});
+            store.setApps({{"chat_ui", "notes_ui"}, "notes_ui", "settings", {"notes_ui", "chat_ui"}});
         }
-        const OpenAppsStore again(path);
+        OpenAppsStore again(path);
         QCOMPARE(again.apps().names, (QStringList{"chat_ui", "notes_ui"}));
         QCOMPARE(again.apps().front, QString("notes_ui"));
+        QCOMPARE(again.apps().section, QString("settings"));
+        QCOMPARE(again.apps().order, (QStringList{"notes_ui", "chat_ui"}));
+        // None are none, not one without a name.
+        again.setApps({});
+        QCOMPARE(OpenAppsStore(path).apps(), OpenAppsStore::Apps{});
     }
 
     void theGuardIsKeptUntilCleared()

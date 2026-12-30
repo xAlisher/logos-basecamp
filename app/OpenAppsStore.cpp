@@ -8,6 +8,8 @@
 namespace {
 constexpr auto kAppsKey = "apps";
 constexpr auto kFrontKey = "front";
+constexpr auto kSectionKey = "section";
+constexpr auto kOrderKey = "order";
 constexpr auto kReopeningKey = "reopening";
 }
 
@@ -16,9 +18,15 @@ OpenAppsStore::OpenAppsStore(QString filePath)
 {
     const QSettings settings(m_path, QSettings::IniFormat);
     // A hand-edited file: no blanks, no app twice, a front that is open.
-    for (const QString& name : settings.value(kAppsKey).toStringList()) {
-        if (!name.isEmpty() && !m_apps.names.contains(name)) m_apps.names << name;
-    }
+    const auto read = [&settings](const char* key) {
+        QStringList names = settings.value(key).toStringList();
+        names.removeAll(QString());
+        names.removeDuplicates();
+        return names;
+    };
+    m_apps.names = read(kAppsKey);
+    m_apps.order = read(kOrderKey);
+    m_apps.section = settings.value(kSectionKey).toString();
     const QString front = settings.value(kFrontKey).toString();
     if (m_apps.names.contains(front)) m_apps.front = front;
     m_reopening = settings.value(kReopeningKey, false).toBool();
@@ -47,6 +55,8 @@ bool OpenAppsStore::save()
     QSettings settings(m_path, QSettings::IniFormat);
     settings.setValue(kAppsKey, m_apps.names);
     settings.setValue(kFrontKey, m_apps.front);
+    settings.setValue(kSectionKey, m_apps.section);
+    settings.setValue(kOrderKey, m_apps.order);
     if (m_reopening)
         settings.setValue(kReopeningKey, true);
     else

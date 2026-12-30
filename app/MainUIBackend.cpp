@@ -571,6 +571,8 @@ void MainUIBackend::wireFrame()
             [frame = m_frame](const QString& name, QWidget*) { frame->appStopped(name); });
     onAppNotComing(m_uiPluginManager, m_frame, frameStillLoading(m_frame),
                    [frame = m_frame](const QString& name) { frame->appFailed(name); });
+    connect(m_uiPluginManager, &UIPluginManager::appUninstalled,
+            m_frame, &FrameService::appUninstalled);
     connect(m_uiPluginManager, &UIPluginManager::presentAppRequested,
             m_frame, &FrameService::present);
     connect(m_uiPluginManager, &UIPluginManager::startupAppsOpened,

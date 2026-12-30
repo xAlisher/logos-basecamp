@@ -248,7 +248,8 @@ private slots:
     }
 
     // A dialog of Basecamp's has the keyboard, whatever has the focus: an app
-    // behind the install question isn't closed, nor another page shown.
+    // behind the install question isn't closed, nor another page shown. Escape
+    // closes the question, and the page has the keyboard again.
     void noKeyWorksUnderADialog()
     {
         QObject* dialog = inTheCore("confirmationDialog.installGate");
@@ -266,9 +267,11 @@ private slots:
                                           Q_ARG(QVariant, "app_manager_ui"), Q_ARG(QVariant, true),
                                           Q_ARG(QVariant, true), Q_ARG(QVariant, "r1")));
         QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!newTab()->hasFocus());
         QCOMPARE(showSettings(), QStringList{"[New tab]"});
-        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTest::keyClick(m_window->windowHandle(), Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(newTab()->hasFocus());
         QCOMPARE(showSettings(), QStringList{"[Settings]"});
         QTest::keyClick(m_window->windowHandle(), Qt::Key_T, Qt::ControlModifier);
         QTest::keyClick(m_window->windowHandle(), Qt::Key_1, Qt::ControlModifier);

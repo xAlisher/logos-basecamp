@@ -13,6 +13,7 @@ module basecamp_api_home {
   method installedApps() -> tstr
   ; Opened or installed, newest first, and still installed.
   method recentApps() -> tstr
+  ; Closed, newest first, still installed and not open again.
   method recentlyClosedApps() -> tstr
   ; The apps ("app") or other packages ("package") that match `query`, in the
   ; order Basecamp ranks them. Each call is its own: two screens searching

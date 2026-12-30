@@ -123,6 +123,19 @@ private slots:
         QVERIFY(!m_home->catalogAvailable());
     }
 
+    // Closed once and open again, an app is no longer one that was closed. It
+    // is back when it closes: Basecamp's list still has it.
+    void recentlyClosedLeavesOutWhatIsOpenAgain()
+    {
+        const auto app = [](const char* name, bool open) {
+            return QVariantMap{{"name", name}, {"isLoaded", open}};
+        };
+        m_host->closed = {app("chat_ui", true), app("notes_ui", false)};
+        QCOMPARE(m_home->recentlyClosedApps(), QVariantList{app("notes_ui", false)});
+        m_host->closed = {app("chat_ui", false), app("notes_ui", false)};
+        QCOMPARE(m_home->recentlyClosedApps(), m_host->closed);
+    }
+
     // What the Welcome page asks for, as it asked the sidebar shell before.
     void handsEachRequestToBasecamp()
     {

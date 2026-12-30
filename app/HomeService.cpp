@@ -31,7 +31,15 @@ bool HomeService::catalogLoading() const { return m_host->catalogLoading(); }
 QAbstractItemModel* HomeService::catalog() const { return m_host->catalog(); }
 QVariantList HomeService::installedApps() const { return m_host->installedApps(); }
 QVariantList HomeService::recentApps() const { return m_host->recentApps(); }
-QVariantList HomeService::recentlyClosedApps() const { return m_host->recentlyClosedApps(); }
+
+// Basecamp's list keeps an app that is open again; it isn't closed now.
+QVariantList HomeService::recentlyClosedApps() const
+{
+    QVariantList closed;
+    for (const QVariant& app : m_host->recentlyClosedApps())
+        if (!app.toMap().value(QStringLiteral("isLoaded")).toBool()) closed << app;
+    return closed;
+}
 
 QAbstractItemModel* HomeService::search(const QString& query, const QString& kind) const
 {

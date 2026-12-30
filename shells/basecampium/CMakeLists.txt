@@ -29,6 +29,8 @@ add_library(basecampium SHARED
     BasecampiumFrame.cpp
     BasecampiumTabs.h
     BasecampiumTabs.cpp
+    BasecampiumWindow.h
+    BasecampiumWindow.cpp
 )
 
 # QML_FILES resolve against CMAKE_CURRENT_SOURCE_DIR, so Basecamp/ must stay
@@ -45,6 +47,7 @@ qt_add_qml_module(basecampium_qml
         Basecamp/Basecampium/TabStrip.qml
         Basecamp/Basecampium/TabMenu.qml
         Basecamp/Basecampium/NewTab.qml
+        Basecamp/Basecampium/WindowButtons.qml
 )
 
 # Registers the STATIC QML modules' plugins with this target.

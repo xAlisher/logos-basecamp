@@ -37,9 +37,10 @@ module basecamp_api_frame {
   ; at the last quit that weren't in it, last; empty where Basecamp keeps none
   ; and after a start restoreApps is refused for.
   method lastOrder() -> [tstr]
-  ; The apps restoreApps brings back that aren't here yet, in lastOrder's order:
-  ; name, title, iconPath, known at once. One goes from it as it opens, or when
-  ; it won't come. Opening one makes it the next to start.
+  ; The workspace's apps on their way: those restoreApps brings back, in
+  ; lastOrder's order, then those opened: name, title, iconPath, known at once.
+  ; One goes from it as it opens, or when it won't come. Opening one coming back
+  ; makes it the next to start.
   method comingApps() -> tstr
 
   ; Starts the app, or brings it to the front if it is open; a section's app

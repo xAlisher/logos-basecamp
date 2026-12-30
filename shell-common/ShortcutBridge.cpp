@@ -36,12 +36,10 @@ const QWindow* windowOf(const QObject* shortcut)
     return nullptr;
 }
 
-// Of a QML view that isn't on screen. Not isVisible(): a QQuickWidget's window
-// never is.
-bool isHidden(const QObject* shortcut)
+// Not isVisible(): a dock behind another as a tab is, outside the window.
+bool isOnScreen(const QQuickWidget* view)
 {
-    const QWindow* window = windowOf(shortcut);
-    return window && window->visibility() == QWindow::Hidden;
+    return !view->visibleRegion().isEmpty();
 }
 
 // The keys a pane's QML object has: a Shortcut's, for the whole pane, or an
@@ -110,19 +108,34 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
     if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
     if (isUnderSomething(watched)) return true;
     const auto* shortcut = static_cast<QShortcutEvent*>(event);
-    const bool behind = isHidden(watched);
+    QQuickWidget* front = m_over ? m_over() : nullptr;
+    if (!front && m_pane) front = m_pane();
+    // Beside the pane in front, which may have the key too, or behind it.
+    const QQuickWidget* view = viewOf(watched);
+    const bool beside = view && view != front;
+    const bool behind = beside && !isOnScreen(view);
     if (!behind && !shortcut->isAmbiguous()) return QObject::eventFilter(watched, event);
     QShortcut* frames = framesShortcut(shortcut->key());
     const bool reserved = frames && frames->property(kReserved).toBool();
-    if (behind || reserved || watched == frames) {
+    if (beside || reserved || watched == frames) {
         const bool ran = !reserved && runShown(shortcut->key());
         if (!ran && frames && (frames->autoRepeat() || !m_keyRepeats)) emit frames->activated();
-        return true;
+        // A button's letter beside isn't among those runShown() knows.
+        if (ran || frames || behind) return true;
     }
     // One made since the last scan has no mirror, whose signal would run it.
     if (!isQmlShortcut(watched) || m_qmlToMirrors.contains(watched)) return QObject::eventFilter(watched, event);
-    run(watched, m_pane ? m_pane() : nullptr);
+    run(watched, front);
     return true;
+}
+
+QQuickWidget* ShortcutBridge::viewOf(const QObject* shortcut) const
+{
+    const QWindow* window = windowOf(shortcut);
+    if (!window) return nullptr;
+    for (QQuickWidget* view : m_host->findChildren<QQuickWidget*>())
+        if (view->quickWindow() == window) return view;
+    return nullptr;
 }
 
 bool ShortcutBridge::isUnderSomething(const QObject* shortcut) const
@@ -147,7 +160,7 @@ bool ShortcutBridge::runShown(const QKeySequence& key)
     QList<QQuickWidget*> views = m_host->findChildren<QQuickWidget*>();
     if (QQuickWidget* pane = m_pane ? m_pane() : nullptr) views.prepend(pane);
     for (QQuickWidget* view : std::as_const(views)) {
-        if (!view->isVisible() || !view->rootObject()) continue;
+        if (!isOnScreen(view) || !view->rootObject()) continue;
         for (QObject* own : view->rootObject()->findChildren<QObject*>()) {
             if (!keysOf(own).contains(key) || !own->property("enabled").toBool()) continue;
             run(own, view);

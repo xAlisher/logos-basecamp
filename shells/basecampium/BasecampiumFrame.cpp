@@ -241,8 +241,7 @@ void BasecampiumFrame::showFront()
     }
     if (api()->rowOf(m_back) >= 0) m_back.clear();
     QWidget* shown = front.isEmpty() ? m_newTab : shownFor(front);
-    // One on its way has no view yet: "Loading…" if it has a tab, or what
-    // shows stays until it comes.
+    // One on its way has no view yet.
     if (!shown && m_tabs->contains(front)) shown = m_waitingApp;
     if (shown && m_workspace->indexOf(shown) >= 0) m_workspace->setCurrentWidget(shown);
     markShown();
@@ -308,14 +307,13 @@ void BasecampiumFrame::restoreTabs()
     connect(m_tabs, &QAbstractItemModel::rowsRemoved, this, keep);
 }
 
-// An app coming back has its tab before it is here; one that won't come loses
-// it.
+// An app has its tab before it is here; one that won't come loses it.
 void BasecampiumFrame::showComingApps()
 {
     QStringList coming;
     for (const FrameClient::App& app : api()->comingApps()) {
         coming << app.name;
-        if (m_tabs->contains(app.name)) m_tabs->add(app.name, app.title, app.iconPath);
+        m_tabs->add(app.name, app.title, app.iconPath);
     }
     for (const QString& key : m_tabs->order()) {
         if (BasecampiumTabs::sectionOf(key) >= 0 || coming.contains(key) || key == m_back) continue;
@@ -462,8 +460,8 @@ void BasecampiumFrame::showSection()
     markShown();
 }
 
-// What the pages show, not what Basecamp has in front: an app on its way is
-// in front before it has a tab.
+// What the pages show, not what Basecamp has in front: the New tab can show
+// while an app on its way is.
 void BasecampiumFrame::markShown()
 {
     QString key = BasecampiumTabs::sectionKey(api()->section());

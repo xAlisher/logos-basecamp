@@ -424,7 +424,8 @@ private slots:
         QCOMPARE(shell.marked(), QString("New tab"));
 
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
         shell.open("notes_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
         QCOMPARE(shell.marked(), QString("Notes"));
@@ -604,8 +605,8 @@ private slots:
         QCOMPARE(shell.workspace()->currentWidget(), chat);
     }
 
-    // With another app on its way: the one in front closes and its neighbour
-    // shows, until the other comes to the front.
+    // With another app on its way, another tab closes and it still shows; it
+    // closes too, and its neighbour shows.
     void closingWhatShowsWhileAnAppComes()
     {
         Shell shell;
@@ -614,12 +615,13 @@ private slots:
         QVERIFY(shell.service().open("calc_ui"));
         QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
         shell.unloadAsked();
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.calc_ui")));
         QCOMPARE(shell.tabs(), QStringList{"Chat"});
         QCOMPARE(shell.marked(), QString("Chat"));
         QCOMPARE(shell.workspace()->currentWidget(), chat);
-        QWidget* calc = shell.open("calc_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
-        QCOMPARE(shell.workspace()->currentWidget(), calc);
     }
 
     // A stopped app closes as any other.
@@ -1319,6 +1321,7 @@ private slots:
             shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
             QCoreApplication::processEvents();
             QCOMPARE(shell.basecamp.host->calls, QStringList{"load notes_ui"});
+            shell.service().appFailed("notes_ui");
             shell.press(Qt::Key_T);
             QCOMPARE(shell.marked(), QStringLiteral("New tab"));
             shell.press(Qt::Key_Tab, tabModifier);
@@ -1572,48 +1575,58 @@ private slots:
         QCOMPARE(shell.pages()->currentWidget(), shell.page("basecampium.waiting"));
     }
 
-    // An app on its way has no view yet: what shows stays until it comes,
-    // or doesn't; its neighbour if what showed goes meanwhile.
-    void whatShowsStaysWhileTheFrontComes()
+    // It can wait for others to start: its tab is there at the click, with its
+    // title and icon, over "Loading…". It takes the New tab's place, which is
+    // back if it doesn't come.
+    void anOpenedAppHasItsTabAtOnce()
     {
         Shell shell;
+        QWidget* waiting = shell.page("basecampium.waitingApp");
+        const auto isOnItsWay = [&](const QStringList& tabs, const QString& title) {
+            QCOMPARE(shell.tabs(), tabs);
+            QCOMPARE(shell.marked(), title);
+            QCOMPARE(shell.workspace()->currentWidget(), waiting);
+            QCOMPARE(shell.frame->viewInFront(), nullptr);
+        };
+        shell.basecamp.host->icons.insert("chat_ui", "file:///chat.png");
+        QVERIFY(shell.service().open("chat_ui"));
+        isOnItsWay({"Chat"}, "Chat");
+        QCOMPARE(shell.tab("basecampium.tab.chat_ui")->property("iconSource").toString(), QString("file:///chat.png"));
+        shell.service().appFailed("chat_ui");
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+
+        QVERIFY(shell.service().open("chat_ui"));
         QWidget* chat = shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.service().front(), QString("notes_ui"));
+        isOnItsWay({"Chat", "Notes"}, "Notes");
+        shell.service().appFailed("notes_ui");
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.marked(), QString("Chat"));
         QCOMPARE(shell.workspace()->currentWidget(), chat);
-        QCOMPARE(shell.frame->viewInFront(), chat);
-        QWidget* notes = shell.open("notes_ui");
-        QCOMPARE(shell.workspace()->currentWidget(), notes);
-        QCOMPARE(shell.marked(), QString("Notes"));
-
-        QVERIFY(shell.service().open("calc_ui"));
-        shell.service().appFailed("calc_ui");
-        QCOMPARE(shell.workspace()->currentWidget(), notes);
-        QCOMPARE(shell.marked(), QString("Notes"));
-
-        QVERIFY(shell.service().open("calc_ui"));
-        QVERIFY(shell.close("notes_ui"));
-        QCOMPARE(shell.workspace()->currentWidget(), chat);
-        QWidget* calc = shell.open("calc_ui");
-        QCOMPARE(shell.workspace()->currentWidget(), calc);
     }
 
-    // The mark follows what shows: an app on its way has no tab yet.
-    void whatShowsIsMarkedWhileAnAppComes()
+    // Asked for from a section, such as App Manager: its tab comes, and the
+    // section shows until the app is here.
+    void aSectionStaysWhileAnOpenedAppComes()
     {
         Shell shell;
-        QVERIFY(shell.service().open("chat_ui"));
-        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
-        QCOMPARE(shell.marked(), QString("New tab"));
         shell.open("chat_ui");
-        QCOMPARE(shell.marked(), QString("Chat"));
-
-        QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.marked(), QString("Chat"));
         QVERIFY(shell.service().go("settings"));
+        QVERIFY(shell.service().open("notes_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes"}));
         QCOMPARE(shell.marked(), QString("Settings"));
-        QVERIFY(shell.service().go("workspace"));
-        QCOMPARE(shell.marked(), QString("Chat"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
+        QVERIFY(shell.service().go("settings"));
+        QWidget* notes = shell.open("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.workspace()->currentWidget(), notes);
     }
 
     // A click on the New tab shows it while an app is on its way too; the
@@ -1850,7 +1863,7 @@ private slots:
     }
 
     // Another app opened while the only one reopens: nothing of the first is
-    // left, and the New tab shows until one of them is here.
+    // left until it is here.
     void anAppOpensWhileTheOnlyOneReopens()
     {
         Shell shell;
@@ -1860,8 +1873,8 @@ private slots:
         QCOMPARE(shell.tabs(), QStringList{"Chat"});
         shell.basecamp.host->loading << "notes_ui";
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.tabs(), QStringList{"New tab"});
-        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
         shell.arrives("notes_ui");
         QCOMPARE(shell.tabs(), QStringList{"Notes"});
         shell.arrives("chat_ui");
@@ -1874,11 +1887,11 @@ private slots:
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat", "Settings"}));
         shell.basecamp.host->loading << "calc_ui";
         QVERIFY(shell.service().open("calc_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Settings"));
         QVERIFY(shell.service().go("workspace"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings", "New tab"}));
-        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
     }
 };
 

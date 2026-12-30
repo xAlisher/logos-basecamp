@@ -39,6 +39,9 @@ TestCase {
             { name: "wallet_ui", displayName: "Wallet" }, { name: "chat_ui", displayName: "Chat" },
             { name: "storage_ui", displayName: "Storage" }, { name: "notes_ui", displayName: "Notes" },
             { name: "mail_ui", displayName: "Mail" }]
+        property var installedApps: []
+        property bool installedAppsKnown: true
+        property bool welcomeClosed: true
         property bool catalogAvailable: true
         property bool catalogLoading: false
         property var asked: []
@@ -52,9 +55,12 @@ TestCase {
         function reopenApp(name) { return ask("reopenApp " + name) }
         function showPackage(name, repositoryUrl) { return ask("showPackage " + name + " " + repositoryUrl) }
         function installPackage(name, repositoryUrl) { return ask("installPackage " + name + " " + repositoryUrl) }
+        function installApp(name, repositoryUrl) { return ask("installApp " + name + " " + repositoryUrl) }
+        function closeWelcome() { welcomeClosed = true; return ask("closeWelcome") }
         function discoverApps() { return ask("discoverApps") }
         function managePackages() { return ask("managePackages") }
         function showAllResults(kind, query) { return ask("showAllResults " + kind + " " + query) }
+        function openSettings() { return ask("openSettings") }
     }
 
     Component { id: pageComp; WelcomePage { home: testCase.home } }
@@ -74,6 +80,9 @@ TestCase {
         failOnWarning(/ReferenceError|TypeError/)
         home.asked = []
         home.catalogAvailable = true
+        home.installedApps = installed(3)
+        home.installedAppsKnown = true
+        home.welcomeClosed = true
         apps.uninstallAll()
     }
 
@@ -82,9 +91,19 @@ TestCase {
         Theme.hasKeyboard = true
     }
 
-    function makePage(w) {
+    // The first is Recently Closed's Wallet; the others' names are too long.
+    function installed(count) {
+        const rows = []
+        for (let i = 0; i < count; ++i)
+            rows.push(i === 0 ? { name: "wallet_ui", displayName: "Wallet" }
+                              : { name: "app_" + i, displayName: "An app with quite a long name, number " + i })
+        return rows
+    }
+
+    function makePage(w, launcher) {
         Theme.viewWidth = w
-        const page = createTemporaryObject(pageComp, testCase, { width: w, height: testCase.height })
+        const page = createTemporaryObject(pageComp, testCase,
+                                           { width: w, height: testCase.height, launcher: launcher === true })
         verify(page)
         waitForRendering(page)
         return page
@@ -308,5 +327,330 @@ TestCase {
         home.catalogAvailable = false
         const page = makePage(1280)
         verify(!find(page, "welcomePage.scroller").visible)
+        verify(find(page, "welcomePage.noApps").visible)
+    }
+
+    // ── In a shell with no launcher of its own ──
+
+    function toTheEnd(page) {
+        const flick = find(page, "welcomePage.scroller").contentItem
+        flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+        waitForRendering(page)
+    }
+
+    // A shell with a sidebar has both there: its page is as it was.
+    function test_a_shell_with_a_launcher_keeps_its_page() {
+        const page = makePage(1280)
+        verify(!find(page, "welcomePage.allApps").visible, "no All Apps")
+        verify(!find(page, "welcomePage.settings").visible, "no Settings")
+        const search = find(page, "welcomePage.search")
+        compare(search.width, find(page, "welcomePage.actions").width, "the search over the whole column")
+    }
+
+    function test_the_launcher_opens_every_app_and_settings() {
+        const page = makePage(1280, true)
+        const all = find(page, "welcomePage.allApps")
+        verify(all.visible)
+        const recents = find(page, "welcomePage.recentlyClosed")
+        verify(at(all, page).y >= at(recents, page).y + recents.height, "below Recently Closed")
+        compare(find(page, "welcomePage.settings").Accessible.name, "Settings", "only an icon to see")
+        mouseClick(find(page, "welcomePage.settings"))
+        // As the sidebar opens it: without the catalogue, which openApp reads.
+        toTheEnd(page)
+        mouseClick(find(page, "welcomePage.app.wallet_ui"))
+        compare(home.asked, ["openSettings", "reopenApp wallet_ui"])
+
+        // It follows what is installed, and says nothing of apps with none.
+        home.installedApps = []
+        verify(!all.visible)
+        home.installedApps = installed(2)
+        verify(all.visible)
+        find(page, "welcomePage.app.app_1")
+    }
+
+    function test_a_finger_opens_an_app_and_settings() {
+        const page = makePage(390, true)
+        for (const name of ["welcomePage.settings", "welcomePage.app.wallet_ui"]) {
+            const item = find(page, name)
+            if (name !== "welcomePage.settings") toTheEnd(page)
+            const finger = touchEvent(item)
+            finger.press(0, item).commit()
+            finger.release(0, item).commit()
+        }
+        tryCompare(home, "asked", ["openSettings", "reopenApp wallet_ui"])
+    }
+
+    // An app that opens, closes, comes or goes changes its own tile. The
+    // others stay as they are, with the keyboard and a press on them.
+    function test_the_launchers_tiles_stay_data() {
+        const all = installed(3)
+        return [{ tag: "one opened", now: all.map(row => Object.assign({ isLoaded: row.name === "app_2" }, row)) },
+                { tag: "one installed", now: [{ name: "a_ui", displayName: "A new app" }].concat(all) },
+                { tag: "one removed", now: all.filter(row => row.name !== "app_1") },
+                { tag: "one renamed", now: all.map(row => row.name === "app_1" ? { name: "app_1", displayName: "Zebra" } : row) }]
+    }
+
+    function test_the_launchers_tiles_stay(data) {
+        const page = makePage(1280, true)
+        toTheEnd(page)
+        const tile = find(page, "welcomePage.app.wallet_ui")
+        tile.forceActiveFocus(Qt.TabFocusReason)
+        mousePress(tile)
+        home.installedApps = data.now
+        compare(find(page, "welcomePage.app.wallet_ui"), tile, "the same tile")
+        verify(tile.activeFocus, "the keyboard keeps its place")
+        waitForRendering(page)
+        mouseRelease(tile)
+        compare(home.asked, ["reopenApp wallet_ui"], "the press is not lost")
+
+        const all = find(page, "welcomePage.allApps")
+        const shown = data.now.slice().sort((a, b) => a.displayName < b.displayName ? -1 : 1)
+        compare(shown.map(row => find(all, "welcomePage.app." + row.name).Accessible.name),
+                shown.map(row => row.displayName))
+        const places = shown.map(row => find(all, "welcomePage.app." + row.name).x)
+        compare(places, places.slice().sort((a, b) => a - b), "in order")
+        compare(findChild(all, "welcomePage.app.app_1") !== null, data.now.some(row => row.name === "app_1"))
+    }
+
+    // One finds an app by the name its tile shows; the service has them by
+    // module name.
+    function test_the_launcher_sorts_by_the_name_shown() {
+        home.installedApps = [{ name: "a_ui", displayName: "Radio" }, { name: "b_ui", displayName: "chat" },
+                              { name: "mail_ui", displayName: "" }, { name: "z_ui", displayName: "Books" }]
+        const all = find(makePage(1280, true), "welcomePage.allApps")
+        const order = ["z_ui", "b_ui", "mail_ui", "a_ui"].map(name => find(all, "welcomePage.app." + name).x)
+        compare(order, order.slice().sort((a, b) => a - b))
+    }
+
+    function test_a_search_takes_the_launchers_place() {
+        const page = makePage(1280, true)
+        search(page, "wal")
+        verify(!find(page, "welcomePage.allApps").visible)
+        verify(!find(page, "welcomePage.settings").visible)
+        page.clearSearch()
+        verify(find(page, "welcomePage.allApps").visible)
+        verify(find(page, "welcomePage.settings").visible)
+    }
+
+    // No sidebar to open an app from, so the page still offers its apps.
+    function test_the_launcher_without_a_catalogue() {
+        home.catalogAvailable = false
+        const page = makePage(1280, true)
+        verify(find(page, "welcomePage.app.wallet_ui").visible)
+        verify(!find(page, "welcomePage.search").visible, "nothing to search")
+        verify(!find(page, "welcomePage.actions").visible, "nothing to discover")
+        verify(!find(page, "welcomePage.noApps").visible, "no word of a sidebar")
+        // Nor to type into: what one types would hide the apps and Settings.
+        keyClick(Qt.Key_W)
+        keyClick(Qt.Key_K, Qt.ControlModifier)
+        keyClick(Qt.Key_W)
+        verify(find(page, "welcomePage.app.wallet_ui").visible && find(page, "welcomePage.settings").visible)
+        const settings = find(page, "welcomePage.settings")
+        const allApps = find(page, "welcomePage.allApps")
+        compare(at(settings, page).x + settings.width, at(allApps, page).x + allApps.width, "at the column's end")
+        mouseClick(settings)
+        compare(home.asked, ["openSettings"])
+    }
+
+    // Tab goes through the tiles, each marked and scrolled into view as it is
+    // reached; Enter or Space opens the one it is at, on every platform.
+    function test_the_keyboard_opens_an_app_data() {
+        return [{ tag: "Enter", key: Qt.Key_Return }, { tag: "keypad's Enter", key: Qt.Key_Enter },
+                { tag: "Space", key: Qt.Key_Space }]
+    }
+
+    function test_the_keyboard_opens_an_app(data) {
+        home.installedApps = installed(40)
+        const page = makePage(1280, true)
+        const marked = (name) => find(find(page, name), "appGridDelegate.focusRing").visible
+        find(page, "welcomePage.search").textInput.forceActiveFocus()
+        for (let i = 0; i < 3 + 5; ++i) keyClick(Qt.Key_Tab)   // Settings, the cards, the recents
+        verify(marked("welcomePage.recent.mail_ui"), "the last recent app")
+        compare(find(page, "welcomePage.recent.mail_ui").Accessible.name, "Mail", "said by a screen reader")
+
+        // Sorted by name, Wallet is the last.
+        const last = find(page, "welcomePage.app.wallet_ui")
+        verify(at(last, page).y > page.height, "the last app below the window")
+        for (let i = 0; i < 40; ++i) keyClick(Qt.Key_Tab)
+        verify(marked("welcomePage.app.wallet_ui") && !marked("welcomePage.recent.mail_ui"))
+        verify(at(last, page).y >= 0 && at(last, page).y + last.height <= page.height + 0.5, "in view")
+        keyClick(data.key)
+        compare(home.asked, ["reopenApp wallet_ui"])
+
+        // And back up, past the first one in the window.
+        for (let i = 0; i < 40 + 5; ++i) keyClick(Qt.Key_Backtab)
+        const packages = find(page, "welcomePage.managePackages")
+        verify(packages.activeFocus)
+        verify(at(packages, page).y >= 0, "in view")
+    }
+
+    function test_the_launcher_fits_data() {
+        const out = []
+        for (const w of [360, 390, 600, 700, 900, 1280])
+            for (const count of [0, 1, 40])
+                for (const catalogue of [true, false])
+                    out.push({ tag: w + ", " + count + " apps" + (catalogue ? "" : ", no catalogue"),
+                               width: w, count: count, catalogue: catalogue })
+        return out
+    }
+
+    function test_the_launcher_fits(data) {
+        home.installedApps = installed(data.count)
+        home.catalogAvailable = data.catalogue
+        const page = makePage(data.width, true)
+        const over = FitChecks.overflow(page)
+        compare(over.map(item => FitChecks.describe(item, page)).join("; "), "", "past the sides")
+        const settings = find(page, "welcomePage.settings")
+        verify(settings.width >= Theme.size.touchTarget && settings.height >= Theme.size.touchTarget)
+        if (data.count === 0) return
+        // The last app can be reached.
+        toTheEnd(page)
+        const last = find(page, "welcomePage.app." + home.installedApps[data.count - 1].name)
+        verify(at(last, page).y + last.height <= page.height + 0.5, "the last app in view")
+    }
+
+    // ── The welcome, until it is closed ──
+
+    readonly property var tiles: ["node", "chat", "files", "apps"]
+
+    function welcomePage(w) {
+        home.welcomeClosed = false
+        return makePage(w, true)
+    }
+
+    function welcomeButton(page, tile) {
+        return find(page, "welcomePage.welcome." + tile + ".button")
+    }
+
+    // The button says what a click does: an installed app opens, as from its
+    // tile; App Manager shows one that isn't, to install.
+    function test_the_welcome_opens_or_gets() {
+        home.installedApps = [{ name: "chat_ui", displayName: "Chat" }]
+        const page = welcomePage(1280)
+        verify(find(page, "welcomePage.welcome").visible)
+        compare(tiles.map(tile => welcomeButton(page, tile).text), ["Get", "Open", "Get", "Browse"])
+        for (const tile of tiles) mouseClick(welcomeButton(page, tile))
+        compare(home.asked, ["installApp blockchain_ui ", "reopenApp chat_ui", "installApp storage_ui ",
+                             "discoverApps"])
+        // Installed meanwhile.
+        home.installedApps = [{ name: "storage_ui" }]
+        compare(tiles.map(tile => welcomeButton(page, tile).text), ["Get", "Get", "Open", "Browse"])
+        verify(welcomeButton(page, "chat").Accessible.name.includes("Chat privately"), "said with what it is for")
+    }
+
+    // At the start Basecamp hasn't read what is installed: no Get for an app
+    // that may be. The page doesn't move when it has.
+    function test_the_welcome_waits_for_what_is_installed() {
+        home.installedApps = []
+        home.installedAppsKnown = false
+        const page = welcomePage(1280)
+        const chat = welcomeButton(page, "chat")
+        verify(!chat.enabled && chat.opacity === 0, "nothing said")
+        const place = at(chat, page), height = find(page, "welcomePage.welcome").height
+        mouseClick(chat)
+        compare(home.asked, [])
+        verify(welcomeButton(page, "apps").enabled, "needs no app")
+        // Already listed, it is installed.
+        home.installedApps = [{ name: "chat_ui" }]
+        verify(chat.enabled && chat.opacity === 1)
+        compare(chat.text, "Open")
+        home.installedApps = []
+        home.installedAppsKnown = true
+        verify(chat.enabled && chat.opacity === 1)
+        compare(chat.text, "Get")
+        waitForRendering(page)
+        compare(at(chat, page), place)
+        compare(find(page, "welcomePage.welcome").height, height)
+    }
+
+    // Nor is a screen reader told so.
+    function test_the_welcome_waits_with_a_screen_reader() {
+        home.installedApps = []
+        home.installedAppsKnown = false
+        const page = welcomePage(1280)
+        const gets = () => screenReader.names(page).filter(name => name.startsWith("Get:"))
+        verify(screenReader.names(page).includes("Browse: Browse apps"))
+        compare(gets(), [])
+        home.installedAppsKnown = true
+        compare(gets(), ["Get: Run a node", "Get: Chat privately", "Get: Keep files"])
+    }
+
+    // Nothing to get apps from: only what is installed.
+    function test_the_welcome_without_a_catalogue() {
+        home.catalogAvailable = false
+        home.installedApps = [{ name: "chat_ui" }]
+        const page = welcomePage(1280)
+        compare(tiles.filter(tile => find(page, "welcomePage.welcome." + tile).visible), ["chat"])
+        compare(welcomeButton(page, "chat").text, "Open")
+        home.installedApps = [{ name: "mail_ui" }]
+        verify(!find(page, "welcomePage.welcome").visible, "no heading over nothing")
+    }
+
+    function test_the_welcome_closes() {
+        const page = welcomePage(1280)
+        const welcome = find(page, "welcomePage.welcome")
+        const close = find(page, "welcomePage.welcome.close")
+        verify(close.Accessible.name.length > 0, "said by a screen reader")
+        mouseClick(close)
+        compare(home.asked, ["closeWelcome"])
+        verify(!welcome.visible)
+        // The apps take its place.
+        verify(find(page, "welcomePage.allApps").visible)
+        // Closed for every page, and for the next start's.
+        verify(!find(makePage(1280, true), "welcomePage.welcome").visible)
+    }
+
+    function test_the_welcome_is_not_everywhere() {
+        const page = welcomePage(1280)
+        search(page, "wal")
+        verify(!find(page, "welcomePage.welcome").visible, "not beside results")
+        page.clearSearch()
+        verify(find(page, "welcomePage.welcome").visible)
+        verify(!find(makePage(1280), "welcomePage.welcome").visible, "today's shell has none")
+    }
+
+    // Tab goes from the cards through the welcome to the apps; Enter closes it,
+    // and Tab goes on from there.
+    function test_the_keyboard_reaches_the_welcome() {
+        const page = welcomePage(1280)
+        find(page, "welcomePage.managePackages").forceActiveFocus(Qt.TabFocusReason)
+        const inTurn = ["close"].concat(tiles.map(tile => tile + ".button"))
+        for (const name of inTurn) {
+            keyClick(Qt.Key_Tab)
+            const item = find(page, "welcomePage.welcome." + name)
+            verify(item.activeFocus, name)
+            if (name === "close") verify(item.backgroundItem.visible, "the × shows it")
+            verify(at(item, page).y + item.height <= page.height + 0.5, name + " in view")
+        }
+        find(page, "welcomePage.welcome.close").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        verify(!find(page, "welcomePage.welcome").visible)
+        keyClick(Qt.Key_Tab)
+        verify(find(page, "welcomePage.recent.wallet_ui").activeFocus, "on to the recent apps")
+    }
+
+    function test_the_welcome_fits_data() {
+        const out = []
+        for (const w of [360, 390, 600, 700, 900, 1280])
+            for (const catalogue of [true, false])
+                out.push({ tag: w + (catalogue ? "" : ", no catalogue"), width: w, catalogue: catalogue })
+        return out
+    }
+
+    function test_the_welcome_fits(data) {
+        home.catalogAvailable = data.catalogue
+        home.installedApps = [{ name: "blockchain_ui" }, { name: "storage_ui" }]
+        const page = welcomePage(data.width)
+        const over = FitChecks.overflow(page)
+        compare(over.map(item => FitChecks.describe(item, page)).join("; "), "", "past the sides")
+        const shown = tiles.filter(tile => data.catalogue || tile === "node" || tile === "files")
+        const places = shown.map(tile => at(find(page, "welcomePage.welcome." + tile), page))
+        compare(places[0].y === places[1].y, data.width >= 700, "two in a row where they fit")
+        for (const tile of shown) {
+            const button = welcomeButton(page, tile)
+            verify(button.width >= Theme.size.touchTarget && button.height >= Theme.size.touchTarget, tile)
+        }
+        const close = find(page, "welcomePage.welcome.close")
+        verify(close.width >= Theme.size.touchTarget && close.height >= Theme.size.touchTarget, "×")
     }
 }

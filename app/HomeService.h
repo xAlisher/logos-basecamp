@@ -18,6 +18,7 @@ public:
     virtual QAbstractItemModel* catalog() const = 0;
     virtual bool catalogLoading() const = 0;
     virtual QVariantList installedApps() const = 0;
+    virtual bool installedAppsKnown() const = 0;
     virtual QVariantList recentApps() const = 0;
     virtual QVariantList recentlyClosedApps() const = 0;
     virtual void refreshCatalog() = 0;
@@ -27,10 +28,15 @@ public:
     // From the repository its tile came from, when there is one.
     virtual void showPackage(const QString& name, const QString& repositoryUrl) = 0;
     virtual void installPackage(const QString& name, const QString& repositoryUrl) = 0;
+    virtual void installApp(const QString& name, const QString& repositoryUrl) = 0;
     // App Manager, searching for `query` when there is one. Each answers
     // whether this Basecamp has the section (standalone mode may not).
     virtual bool showApps(const QString& query) = 0;
     virtual bool showPackages() = 0;
+    virtual bool showSettings() = 0;
+    // As this user dir has it: read once, at the start.
+    virtual bool welcomeClosed() const = 0;
+    virtual void keepWelcomeClosed() = 0;
 };
 
 // Home's part of Basecamp's API: what a shell's home screen needs (Legacy's
@@ -45,8 +51,10 @@ class HomeService : public QObject {
     Q_PROPERTY(QAbstractItemModel* catalog READ catalog CONSTANT)
     // The launcher's rows: name, displayName, iconPath, isLoaded, …
     Q_PROPERTY(QVariantList installedApps READ installedApps NOTIFY installedAppsChanged)
+    Q_PROPERTY(bool installedAppsKnown READ installedAppsKnown NOTIFY installedAppsChanged)
     Q_PROPERTY(QVariantList recentApps READ recentApps NOTIFY recentAppsChanged)
     Q_PROPERTY(QVariantList recentlyClosedApps READ recentlyClosedApps NOTIFY recentlyClosedAppsChanged)
+    Q_PROPERTY(bool welcomeClosed READ welcomeClosed NOTIFY welcomeClosedChanged)
 
 public:
     HomeService(bool catalogAvailable, std::unique_ptr<HomeHost> host, QObject* parent = nullptr);
@@ -56,8 +64,10 @@ public:
     bool catalogLoading() const;
     QAbstractItemModel* catalog() const;
     QVariantList installedApps() const;
+    bool installedAppsKnown() const;
     QVariantList recentApps() const;
     QVariantList recentlyClosedApps() const;
+    bool welcomeClosed() const { return m_welcomeClosed; }
 
     // A new model of the catalog's rows of `kind` ("app" or "package") that
     // match `query`, in AppsFilterProxy's order (running apps first, then
@@ -72,17 +82,22 @@ public:
     Q_INVOKABLE bool reopenApp(const QString& name);
     Q_INVOKABLE bool showPackage(const QString& name, const QString& repositoryUrl);
     Q_INVOKABLE bool installPackage(const QString& name, const QString& repositoryUrl);
+    Q_INVOKABLE bool installApp(const QString& name, const QString& repositoryUrl);
     Q_INVOKABLE bool discoverApps();
     Q_INVOKABLE bool managePackages();
     Q_INVOKABLE bool showAllResults(const QString& kind, const QString& query);
+    Q_INVOKABLE bool openSettings();
+    Q_INVOKABLE bool closeWelcome();
 
 signals:
     void catalogLoadingChanged();
     void installedAppsChanged();
     void recentAppsChanged();
     void recentlyClosedAppsChanged();
+    void welcomeClosedChanged();
 
 private:
     const bool m_catalogAvailable;
     const std::unique_ptr<HomeHost> m_host;
+    bool m_welcomeClosed;
 };

@@ -1,7 +1,7 @@
 // Basecampium (shells/basecampium/), loaded as Basecamp loads a shell and run
 // on shell-preview's fixture host: a tab bar with the New tab, marked, over
-// Home's Welcome page; Settings, when Basecamp shows it, with its own tab; a
-// click on the New tab brings the Welcome page back; and the core's
+// Home's Welcome page, which lists the apps and opens Settings, with its own
+// tab; a click on the New tab brings the Welcome page back; and the core's
 // shortcuts reach the page in front (Ctrl+K, search).
 
 #include "FixtureShellHost.h"
@@ -218,15 +218,34 @@ private slots:
         QTRY_COMPARE(activated.size(), 1);
     }
 
-    // Shown by Basecamp (a link, an intent) over the New tab, Settings takes
-    // its place; a click on the +, where it is drawn, brings the Welcome page
-    // back.
+    // With no sidebar, the New tab is the launcher: every installed app.
+    void theNewTabListsTheApps()
+    {
+        QQuickItem* apps = findIn(newTab(), QStringLiteral("welcomePage.allApps"));
+        QVERIFY(apps && apps->isVisible());
+        QVERIFY(findIn(newTab(), QStringLiteral("welcomePage.app.package_manager_ui")));
+    }
+
+    // Someone new is welcomed there, until they close it.
+    void theNewTabWelcomesUntilClosed()
+    {
+        QQuickItem* welcome = findIn(newTab(), QStringLiteral("welcomePage.welcome"));
+        QVERIFY(welcome && welcome->isVisible());
+        QQuickItem* close = findIn(newTab(), QStringLiteral("welcomePage.welcome.close"));
+        QVERIFY(close);
+        const QPointF middle(close->width() / 2, close->height() / 2);
+        QTest::mouseClick(newTab(), Qt::LeftButton, {}, close->mapToScene(middle).toPoint());
+        QTRY_VERIFY(!welcome->isVisible());
+    }
+
+    // Opened from the New tab, Settings takes its place; a click on the +,
+    // where it is drawn, brings the Welcome page back.
     void thePlusLeavesSettings()
     {
-        bool shown = false;
-        QVERIFY(QMetaObject::invokeMethod(frame(), "go", Q_RETURN_ARG(bool, shown),
-                                          Q_ARG(QString, QStringLiteral("settings"))));
-        QVERIFY(shown);
+        QQuickItem* settings = findIn(newTab(), QStringLiteral("welcomePage.settings"));
+        QVERIFY(settings && settings->isVisible());
+        const QPointF middle(settings->width() / 2, settings->height() / 2);
+        QTest::mouseClick(newTab(), Qt::LeftButton, {}, settings->mapToScene(middle).toPoint());
         QTRY_COMPARE(titles(), QStringList{"[Settings]"});
         QTRY_VERIFY(!newTab()->isVisible());
         QVERIFY(pages()->currentWidget() != newTab()->parentWidget());

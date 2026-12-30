@@ -632,8 +632,11 @@ test("recent apps: opened again it is recent; unloading what it runs on keeps it
     await waitLoaded("backend.settings.apps", "dep_user_app", true, "dep_user_app to load");
     await evalOn(app, welcome.id, `backend.unloadUiModule("dep_user_app")`);
     await waitLoaded("backend.settings.apps", "dep_user_app", false, "dep_user_app to close");
+    assertEq((await names("recentlyClosedApps"))[0], "dep_user_app", "the app closed last");
     await evalOn(app, welcome.id, `backend.loadUiModule("dep_user_app")`);
     await waitLoaded("backend.settings.apps", "dep_user_app", true, "dep_user_app to load again");
+    assertEq((await names("recentlyClosedApps")).includes("dep_user_app"), false,
+             "dep_user_app, open again, in recentlyClosedApps");
     await evalOn(app, welcome.id, `backend.loadUiModule(${JSON.stringify(FIXTURE_A.name)})`);
     await waitLoaded("backend.settings.apps", FIXTURE_A.name, true, "fixture A to load");
     await app.waitFor(async () => {

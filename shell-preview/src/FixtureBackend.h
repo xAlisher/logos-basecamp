@@ -113,8 +113,10 @@ class FixtureHome : public QObject {
     Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
     Q_PROPERTY(QAbstractItemModel* catalog READ catalog CONSTANT)
     Q_PROPERTY(QVariantList installedApps READ installedApps NOTIFY installedAppsChanged)
+    Q_PROPERTY(bool installedAppsKnown READ installedAppsKnown NOTIFY installedAppsChanged)
     Q_PROPERTY(QVariantList recentApps READ recentApps NOTIFY recentAppsChanged)
     Q_PROPERTY(QVariantList recentlyClosedApps READ recentlyClosedApps NOTIFY recentlyClosedAppsChanged)
+    Q_PROPERTY(bool welcomeClosed READ welcomeClosed NOTIFY welcomeClosedChanged)
 
 public:
     FixtureHome(const QJsonObject& fixture, QAbstractItemModel* catalog, FixtureFrame* frame,
@@ -126,6 +128,8 @@ public:
     QVariantList installedApps() const;
     QVariantList recentApps() const;
     QVariantList recentlyClosedApps() const;
+    bool installedAppsKnown() const { return true; }
+    bool welcomeClosed() const { return m_welcomeClosed; }
 
     Q_INVOKABLE QAbstractItemModel* search(const QString& query, const QString& kind) const;
     Q_INVOKABLE bool refreshCatalog();
@@ -133,15 +137,19 @@ public:
     Q_INVOKABLE bool reopenApp(const QString& name);
     Q_INVOKABLE bool showPackage(const QString& name, const QString& repositoryUrl);
     Q_INVOKABLE bool installPackage(const QString& name, const QString& repositoryUrl);
+    Q_INVOKABLE bool installApp(const QString& name, const QString& repositoryUrl);
     Q_INVOKABLE bool discoverApps();
     Q_INVOKABLE bool managePackages();
     Q_INVOKABLE bool showAllResults(const QString& kind, const QString& query);
+    Q_INVOKABLE bool openSettings();
+    Q_INVOKABLE bool closeWelcome();
 
 signals:
     void catalogLoadingChanged();
     void installedAppsChanged();
     void recentAppsChanged();
     void recentlyClosedAppsChanged();
+    void welcomeClosedChanged();
 
 private:
     static bool noEffect(const char* action, const QString& argument);
@@ -149,6 +157,7 @@ private:
     QJsonObject         m_fixture;
     QAbstractItemModel* m_catalog;
     FixtureFrame*       m_frame;
+    bool                m_welcomeClosed = false;
 };
 
 // The frame's part, in place of FrameService (`backend.frame`). No app opens

@@ -129,6 +129,7 @@ bool FixtureHome::openApp(const QString& name, const QString&) { return noEffect
 bool FixtureHome::reopenApp(const QString& name) { return noEffect("reopenApp", name); }
 bool FixtureHome::showPackage(const QString& name, const QString&) { return noEffect("showPackage", name); }
 bool FixtureHome::installPackage(const QString& name, const QString&) { return noEffect("installPackage", name); }
+bool FixtureHome::installApp(const QString& name, const QString&) { return noEffect("installApp", name); }
 
 // The sections stand in for App Manager and Package Manager, as in Basecamp.
 bool FixtureHome::discoverApps()
@@ -146,6 +147,20 @@ bool FixtureHome::showAllResults(const QString& kind, const QString&)
     if (kind == "app") return discoverApps();
     if (kind == "package") return managePackages();
     return false;
+}
+
+bool FixtureHome::openSettings()
+{
+    return m_frame->go(QStringLiteral("settings"));
+}
+
+// Until the preview is restarted: it keeps nothing.
+bool FixtureHome::closeWelcome()
+{
+    if (m_welcomeClosed) return true;
+    m_welcomeClosed = true;
+    emit welcomeClosedChanged();
+    return true;
 }
 
 bool FixtureHome::noEffect(const char* action, const QString& argument)

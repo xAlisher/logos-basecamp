@@ -373,6 +373,7 @@ set(PROJECT_SOURCES
     RecentAppsStore.cpp
     OpenAppsStore.cpp
     OnboardingState.cpp
+    WelcomeState.cpp
     UIPluginManager.cpp
     PackageCoordinator.cpp
     RepositorySource.cpp

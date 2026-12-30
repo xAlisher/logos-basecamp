@@ -1,5 +1,5 @@
 module basecamp_api_home {
-  version "1.0.0"
+  version "1.2.0"
   description "Home's part of Basecamp's API (basecamp.api.home.v1): what a shell's home screen needs, such as Legacy's Welcome tab or a New tab page, served inside Basecamp to the shell. Each method is a property or method of HomeService with the same name and parameters, each event a signal. Lists of rows are JSON arrays; an action answers whether Basecamp took it."
   depends []
 
@@ -8,12 +8,19 @@ module basecamp_api_home {
   ; The catalogue's first read hasn't finished.
   method catalogLoading() -> bool
   ; Every app and package Basecamp knows: those installed and the catalogue's.
-  ; Read-only: installing goes through installPackage or openApp.
+  ; Read-only: installing goes through installApp, installPackage or openApp.
   method catalog() -> tstr
   method installedApps() -> tstr
+  ; False until Basecamp has read what is installed: until then an app the list
+  ; lacks may be installed too.
+  method installedAppsKnown() -> bool
   ; Opened or installed, newest first, and still installed.
   method recentApps() -> tstr
+  ; Closed, newest first, still installed and not open again.
   method recentlyClosedApps() -> tstr
+  ; Whether the home screen's welcome was closed, once and for all, in this
+  ; user dir (closeWelcome).
+  method welcomeClosed() -> bool
   ; The apps ("app") or other packages ("package") that match `query`, in the
   ; order Basecamp ranks them. Each call is its own: two screens searching
   ; never share a query.
@@ -23,12 +30,16 @@ module basecamp_api_home {
   method refreshCatalog() -> bool
   ; Opens an installed app; App Manager shows one that isn't.
   method openApp(name: tstr, repositoryUrl: tstr) -> bool
+  ; Opens an installed app, as a launcher does: without reading the catalogue.
   method reopenApp(name: tstr) -> bool
   ; Package Manager shows the package, from `repositoryUrl` when given (two
   ; repositories can publish one name).
   method showPackage(name: tstr, repositoryUrl: tstr) -> bool
   ; Package Manager shows the package to install; Basecamp asks before anything installs.
   method installPackage(name: tstr, repositoryUrl: tstr) -> bool
+  ; App Manager shows the app to install, and asks the same way. At once, where
+  ; openApp reads the catalogue first. False without a catalogue.
+  method installApp(name: tstr, repositoryUrl: tstr) -> bool
   ; App Manager and Package Manager. False where this Basecamp hasn't the
   ; section (standalone mode).
   method discoverApps() -> bool
@@ -36,9 +47,13 @@ module basecamp_api_home {
   ; Where every result of a search shows: App Manager searching for `query`
   ; for "app", Package Manager for "package". False as above.
   method showAllResults(kind: tstr, query: tstr) -> bool
+  ; For a home screen in a shell with no launcher of its own.
+  method openSettings() -> bool
+  method closeWelcome() -> bool
 
   event catalogLoadingChanged()
   event installedAppsChanged()
   event recentAppsChanged()
   event recentlyClosedAppsChanged()
+  event welcomeClosedChanged()
 }

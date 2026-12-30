@@ -5,7 +5,10 @@
 #include <QQuickItem>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickWindow>
 #include <QTemporaryDir>
+#include <functional>
+
 #ifdef HAVE_LOGOS_DESIGN_SYSTEM
 #include <ThemeManager.h>
 #include <ThemeStore.h>
@@ -56,6 +59,24 @@ public:
             return false;
         a->doAction(action);
         return true;
+    }
+
+    // All names it is given for the item's window: what doesn't show too, which
+    // a reader may skip.
+    Q_INVOKABLE QStringList names(QQuickItem* item)
+    {
+        const Active active;
+        QStringList out;
+        std::function<void(QAccessibleInterface*)> read = [&](QAccessibleInterface* iface) {
+            if (!iface)
+                return;
+            if (const QString name = iface->text(QAccessible::Name); !name.isEmpty())
+                out << name;
+            for (int i = 0; i < iface->childCount(); ++i)
+                read(iface->child(i));
+        };
+        read(item && item->window() ? QAccessible::queryAccessibleInterface(item->window()) : nullptr);
+        return out;
     }
 
 private:

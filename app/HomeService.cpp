@@ -22,6 +22,7 @@ HomeService::HomeService(bool catalogAvailable, std::unique_ptr<HomeHost> host, 
     : QObject(parent)
     , m_catalogAvailable(catalogAvailable)
     , m_host(std::move(host))
+    , m_welcomeClosed(m_host->welcomeClosed())
 {
 }
 
@@ -30,8 +31,17 @@ HomeService::~HomeService() = default;
 bool HomeService::catalogLoading() const { return m_host->catalogLoading(); }
 QAbstractItemModel* HomeService::catalog() const { return m_host->catalog(); }
 QVariantList HomeService::installedApps() const { return m_host->installedApps(); }
+bool HomeService::installedAppsKnown() const { return m_host->installedAppsKnown(); }
 QVariantList HomeService::recentApps() const { return m_host->recentApps(); }
-QVariantList HomeService::recentlyClosedApps() const { return m_host->recentlyClosedApps(); }
+
+// Basecamp's list keeps an app that is open again; it isn't closed now.
+QVariantList HomeService::recentlyClosedApps() const
+{
+    QVariantList closed;
+    for (const QVariant& app : m_host->recentlyClosedApps())
+        if (!app.toMap().value(QStringLiteral("isLoaded")).toBool()) closed << app;
+    return closed;
+}
 
 QAbstractItemModel* HomeService::search(const QString& query, const QString& kind) const
 {
@@ -91,6 +101,13 @@ bool HomeService::installPackage(const QString& name, const QString& repositoryU
     return true;
 }
 
+bool HomeService::installApp(const QString& name, const QString& repositoryUrl)
+{
+    if (name.isEmpty() || !m_catalogAvailable) return false;
+    m_host->installApp(name, repositoryUrl);
+    return true;
+}
+
 bool HomeService::discoverApps()
 {
     return m_host->showApps({});
@@ -106,4 +123,18 @@ bool HomeService::showAllResults(const QString& kind, const QString& query)
     if (kind == QLatin1String("app")) return m_host->showApps(query.trimmed());
     if (kind == QLatin1String("package")) return m_host->showPackages();
     return false;
+}
+
+bool HomeService::openSettings()
+{
+    return m_host->showSettings();
+}
+
+bool HomeService::closeWelcome()
+{
+    if (m_welcomeClosed) return true;
+    m_welcomeClosed = true;
+    m_host->keepWelcomeClosed();
+    emit welcomeClosedChanged();
+    return true;
 }

@@ -627,9 +627,9 @@ private slots:
     }
 
     // -----------------------------------------------------------------
-    // A key is the pane's in front, at every press. Qt also matches the
-    // shortcuts of a hidden pane, and gives a key that several have to each
-    // in turn.
+    // Whose a key is: the pane in front, else the frame's, at every press.
+    // Qt also matches the shortcuts of a hidden pane, and gives a key that
+    // several have to each in turn.
     // -----------------------------------------------------------------
 
     void aPaneBehindHasNoKeys()
@@ -658,6 +658,43 @@ private slots:
         QCOMPARE(hits(behind, "Ctrl+K"), 0);
         QCOMPARE(hits(behind, "Ctrl+J"), 1);
         QCOMPARE(hits(neverShown, "Ctrl+K") + hits(neverShown, "Ctrl+J"), 0);
+    }
+
+    void aFramesKeyIsThePanesFirst()
+    {
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* with = makePaneWithKeys({"Ctrl+K"}, stack);
+        auto* without = makePaneWithKeys({"Ctrl+J"}, stack);
+        for (QWidget* pane : {with, without}) stack->addWidget(pane);
+        auto* frames = new QShortcut(QKeySequence("Ctrl+K"), stack);
+        frames->setAutoRepeat(false);
+        int runs = 0;
+        connect(frames, &QShortcut::activated, stack, [&runs] { ++runs; });
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        QCOMPARE(hits(with, "Ctrl+K"), 6);
+        QCOMPARE(runs, 0);
+
+        // Turned off, it is the frame's.
+        QObject* own = with->rootObject()->findChildren<QObject*>().value(0);
+        QVERIFY(own && own->setProperty("enabled", false));
+        press(&window, Qt::Key_K);
+        QCOMPARE(runs, 1);
+        QVERIFY(own->setProperty("enabled", true));
+
+        stack->setCurrentWidget(without);
+        pump();
+        for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
+        QCOMPARE(runs, 7);
+        // Held down, it runs once, if the frame says so.
+        for (int i = 0; i < 3; ++i) press(&window, Qt::Key_K, true);
+        QCOMPARE(runs, 7);
+        QCOMPARE(hits(with, "Ctrl+K"), 6);
     }
 };
 

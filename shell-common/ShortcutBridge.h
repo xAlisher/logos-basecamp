@@ -19,7 +19,8 @@ class QWidget;
 // QQuickWindow limitation. Plugin authors write ordinary QML — the bridge
 // does the rest automatically on pane switch.
 //
-// A view behind has no keys.
+// A key is the pane's in front if it has a shortcut for it, else the frame's
+// (a QShortcut under the host); a view behind has none.
 class ShortcutBridge : public QObject {
     Q_OBJECT
 public:
@@ -47,7 +48,7 @@ private:
     // the QML wasn't Ready yet (a statusChanged hook was installed).
     bool scanPane(QQuickWidget* pane);
     void mirrorOneShortcut(QObject* qmlShortcut);
-    // Runs the pane's shortcut for the key, if it has one.
+    // Runs the pane's shortcut for the key, else the frame's.
     void runShortcutFor(const QKeySequence& key);
 
     QWidget*                             m_host;
@@ -58,4 +59,5 @@ private:
     QHash<QObject*, QPointer<QQuickWidget>> m_qmlToPane;
     QMultiHash<QObject*, QPointer<QShortcut>> m_qmlToMirrors;
     QList<QMetaObject::Connection>       m_transientConns;
+    bool                                 m_keyRepeats = false;
 };

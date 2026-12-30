@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QMetaObject>
 #include <QQuickItem>
@@ -42,18 +43,29 @@ ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
 // and gives a key that several have to each in turn.
 bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() != QEvent::Shortcut || !isHidden(watched)) return QObject::eventFilter(watched, event);
-    runShortcutFor(static_cast<QShortcutEvent*>(event)->key());
+    if (event->type() == QEvent::ShortcutOverride)   // comes before each
+        m_keyRepeats = static_cast<QKeyEvent*>(event)->isAutoRepeat();
+    if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
+    const auto* shortcut = static_cast<QShortcutEvent*>(event);
+    const bool frames = shortcut->isAmbiguous() && qobject_cast<QShortcut*>(watched)
+        && !m_mirrorToQml.contains(watched) && m_host->isAncestorOf(qobject_cast<QWidget*>(watched->parent()));
+    if (!frames && !isHidden(watched)) return QObject::eventFilter(watched, event);
+    runShortcutFor(shortcut->key());
     return true;
 }
 
 void ShortcutBridge::runShortcutFor(const QKeySequence& key)
 {
+    QShortcut* frames = nullptr;
     for (QShortcut* own : m_host->findChildren<QShortcut*>()) {
-        if (own->key() != key || !own->isEnabled() || !m_mirrorToQml.contains(own)) continue;
-        emit own->activated();
-        return;
+        if (own->key() != key || !own->isEnabled()) continue;
+        if (m_mirrorToQml.contains(own)) {
+            emit own->activated();
+            return;
+        }
+        frames = own;
     }
+    if (frames && (frames->autoRepeat() || !m_keyRepeats)) emit frames->activated();
 }
 
 void ShortcutBridge::rebindDeferred()

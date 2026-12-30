@@ -183,6 +183,7 @@ bool FrameService::close(const QString& name)
 bool FrameService::reopen(const QString& name)
 {
     if (!isOpen(name)) return false;
+    if (!m_restarting.contains(name)) m_restarting << name;
     m_host->restart(name);
     return true;
 }
@@ -301,7 +302,17 @@ void FrameService::appGoing(const QString& name)
 void FrameService::appClosed(const QString& name)
 {
     appGoing(name);
-    if (m_front == name) setFront({});
+    const bool restarting = m_restarting.removeOne(name);
+    if (m_front != name) return;
+    if (!restarting) {
+        setFront({});
+        return;
+    }
+    // Reopened: on its way again at once, unless it only closed.
+    m_behind.clear();
+    QMetaObject::invokeMethod(this, [this, name] {
+        if (m_front == name && !isOpen(name) && !isLoading(name)) setFront({});
+    }, Qt::QueuedConnection);
 }
 
 void FrameService::appStopped(const QString& name)

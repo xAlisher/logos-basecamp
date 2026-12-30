@@ -38,7 +38,8 @@ module basecamp_api_frame {
   method open(name: tstr) -> bool
   ; An open app in the workspace. Basecamp asks first if other apps run on it.
   method close(name: tstr) -> bool
-  ; Closes an open app and starts it again (a stopped app's Reopen).
+  ; Closes an open app and starts it again (a stopped app's Reopen); one in
+  ; front stays in front, on its way.
   method reopen(name: tstr) -> bool
   ; The workspace app the person put in front, or "" for the frame's home;
   ; "" is refused while the app in front is still loading, as it comes to

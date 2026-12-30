@@ -151,7 +151,8 @@ public:
     // Its row goes, its view once this returns; the app in front stays, as a
     // new view of it may follow.
     void appGoing(const QString& name);
-    // appGoing, and it is no longer in front.
+    // appGoing, and it is no longer in front, unless it was asked to reopen
+    // and is on its way again.
     void appClosed(const QString& name);
     void appStopped(const QString& name);
     // Its load failed, was refused or was replaced (utils/AppNotComing.h). If
@@ -213,6 +214,8 @@ private:
     QString m_behind;
     // Asked to load, not asked of the host yet.
     QStringList m_asked;
+    // Asked to reopen, and not closed for it yet.
+    QStringList m_restarting;
     int m_section = ShellSection::Workspace;
 
     // The apps open at the last quit (OpenAppsStore), as this start found them.

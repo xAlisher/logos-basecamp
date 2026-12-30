@@ -463,6 +463,51 @@ private slots:
         QVERIFY(frame.service->isOpen("chat_ui"));
     }
 
+    // On its way back, it is still the one in front.
+    void anAppReopenedStaysInFront()
+    {
+        TestFrame frame;
+        QSignalSpy front(frame.service.get(), &FrameService::frontChanged);
+        const auto reopen = [&frame, &front] {
+            frame.service->appOpened("chat_ui");
+            frame.service->appOpened("notes_ui");
+            front.clear();
+            QVERIFY(frame.service->reopen("notes_ui"));
+            // As the host does it, a turn later.
+            frame.service->appClosed("notes_ui");
+            frame.host->loading = {"notes_ui"};
+        };
+        reopen();
+        QCoreApplication::processEvents();
+        QCOMPARE(frame.service->front(), QString("notes_ui"));
+        QVERIFY(front.isEmpty());
+        frame.host->loading.clear();
+        frame.service->appOpened("notes_ui");
+        QCOMPARE(frame.service->front(), QString("notes_ui"));
+
+        // One that doesn't come back leaves none in front, as a close does.
+        reopen();
+        QCoreApplication::processEvents();
+        frame.host->loading.clear();
+        frame.service->appFailed("notes_ui");
+        QCOMPARE(frame.service->front(), QString());
+        QCOMPARE(front.count(), 1);
+
+        // Nor one only closed: apps on it had to go first, and the person said
+        // yes to that.
+        reopen();
+        frame.host->loading.clear();
+        QCoreApplication::processEvents();
+        QCOMPARE(frame.service->front(), QString());
+
+        // Refused, then closed.
+        frame.service->appOpened("notes_ui");
+        QVERIFY(frame.service->reopen("notes_ui"));
+        frame.service->appClosed("notes_ui");
+        QCoreApplication::processEvents();
+        QCOMPARE(frame.service->front(), QString());
+    }
+
     void aStopChangesOneRowOnce()
     {
         TestFrame frame;

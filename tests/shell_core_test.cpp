@@ -5,8 +5,9 @@
 // real FrameService on a fake host): the views the host gives are kept by app
 // name, a stopped app gets its panel before the frame shows it, and what the
 // frame and the panels ask reaches Basecamp through FrameClient. No Legacy
-// code is built in. The shell's QML isn't in unit tests, so the core's views
-// load nothing here; tests/qml and the UI tests cover them.
+// code is built in. The shell's QML isn't in unit tests: the dialogs and the
+// first-run setup are stand-ins, the core's other views load nothing.
+// tests/qml and the UI tests cover the real ones.
 
 #include "FrameClient.h"
 #include "ShellCore.h"
@@ -14,10 +15,15 @@
 #include "fake_shell_host.h"
 
 #include <QAbstractItemModel>
+#include <QDir>
+#include <QMainWindow>
 #include <QPointer>
+#include <QPushButton>
+#include <QQuickItem>
 #include <QQuickWidget>
 #include <QShortcut>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 namespace {
@@ -82,7 +88,107 @@ void pump()
 class ShellCoreTest : public QObject {
     Q_OBJECT
 
+    QTemporaryDir m_qml;
+
 private slots:
+    void initTestCase()
+    {
+        const auto write = [this](const QString& file, const QByteArray& text) {
+            QFile qml(m_qml.filePath("Basecamp/Shell/" + file));
+            return qml.open(QIODevice::WriteOnly) && qml.write(text) == text.size();
+        };
+        QVERIFY(QDir(m_qml.path()).mkpath("Basecamp/Shell"));
+        QVERIFY(write("OverlayDialogs.qml", R"(
+            import QtQuick
+            import QtQuick.Controls.Basic
+            Item {
+                id: root
+                property bool anyDialogOpen: dialog.visible
+                property alias dialog: dialog
+                property string tooltipText
+                property rect toastRect
+                property rect contentArea
+                signal overlayActiveChanged(bool active)
+                onAnyDialogOpenChanged: overlayActiveChanged(anyDialogOpen)
+                Dialog { id: dialog; modal: true; closePolicy: Popup.CloseOnEscape; width: 90; height: 90 }
+            })"));
+        QVERIFY(write("OnboardingShell.qml", "import QtQuick\nItem { signal finished() }\n"));
+        qputenv("DEV_QML_PATH", m_qml.path().toUtf8());
+        qputenv("LOGOS_QML_HOT_RELOAD", "0");
+    }
+
+    // A dialog has the keyboard while it is up: what is typed doesn't reach
+    // the app behind it, and Escape closes it. Then the app has it again.
+    void aDialogHasTheKeyboard()
+    {
+        Shell shell;
+        shell.core.resize(400, 300);
+        auto* app = new QPushButton(shell.frame->area);
+        auto* other = new QPushButton(shell.frame->area);
+        app->show();
+        other->show();
+        shell.core.show();
+        QVERIFY(QTest::qWaitForWindowActive(&shell.core));
+        QSignalSpy pressed(app, &QPushButton::clicked);
+        QObject* overlay = nullptr;
+        for (auto* view : shell.core.findChildren<QQuickWidget*>())
+            if (view->rootObject() && view->rootObject()->property("dialog").isValid()) overlay = view->rootObject();
+        QVERIFY(overlay);
+        auto* dialog = overlay->property("dialog").value<QObject*>();
+
+        for (QPushButton* before : {app, other}) {
+            before->setFocus();
+            QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            QVERIFY(!before->hasFocus());
+            QTest::keyClick(shell.core.windowHandle(), Qt::Key_Space);
+            // A tooltip meanwhile changes nothing.
+            emit shell.frame->tooltipRequested("Chat", {});
+            emit shell.frame->tooltipRequested({}, {});
+            QCOMPARE(pressed.size(), 0);
+            QTest::keyClick(shell.core.windowHandle(), Qt::Key_Escape);
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+            QVERIFY(before->hasFocus());
+        }
+
+        // Without a dialog, a tooltip leaves the keyboard where it is.
+        emit shell.frame->tooltipRequested("Chat", {});
+        QVERIFY(other->hasFocus());
+
+        // Off the screen meanwhile, as a dock behind others: the view in front.
+        auto* view = new QQuickWidget(shell.frame->area);
+        view->show();
+        shell.frame->front = view;
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        other->move(-2000, 0);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(view->hasFocus());
+    }
+
+    // The first-run setup has it from the start.
+    void theFirstRunSetupHasTheKeyboard()
+    {
+        FakeShellHost host;
+        host.backend.setProperty("onboardingRequired", true);
+        FakeFrame* frame = nullptr;
+        QMainWindow window;
+        window.setCentralWidget(new ShellCore(&host, [&frame](const ShellFrameParts& parts) {
+            frame = new FakeFrame(parts);
+            return frame;
+        }));
+        auto* app = new QPushButton(frame->area);
+        auto* view = new QQuickWidget(frame->area);
+        frame->front = view;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto* setup = qobject_cast<QQuickWidget*>(window.focusWidget());
+        QVERIFY(setup && setup->rootObject());
+        QVERIFY(setup->rootObject()->metaObject()->indexOfSignal("finished()") >= 0);
+        QVERIFY(!app->hasFocus());
+        QVERIFY(QMetaObject::invokeMethod(setup->rootObject(), "finished"));
+        QCOMPARE(window.focusWidget(), view);
+    }
+
     void theFrameIsTheCoresAndHasItsParts()
     {
         Shell shell;

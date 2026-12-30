@@ -58,6 +58,7 @@ public:
 protected:
     // Keeps the overlay sized to the whole shell: it floats over the frame.
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
@@ -114,6 +115,10 @@ private:
     bool          m_offlineToastClosed = false;
 
     ShortcutBridge* m_shortcutBridge = nullptr;
+    // A dialog, or the first-run onboarding, while it covers the frame.
+    QQuickWidget* viewOverFrame() const;
+    void syncKeyboard();
+    QPointer<QWidget> m_keyboardBefore;
 
     // Installs and switches themes. Given only to the Settings view, where
     // Settings → Appearance lives: apps may read the theme, not change it.

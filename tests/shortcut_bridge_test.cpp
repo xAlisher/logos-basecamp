@@ -10,6 +10,7 @@
 #include <QJSValue>
 #include <QKeySequence>
 #include <QLineEdit>
+#include <QDockWidget>
 #include <QMainWindow>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -118,6 +119,32 @@ public:
     {
         connect(stack, &QStackedWidget::currentChanged, this, &ShortcutBridge::rebindDeferred);
     }
+};
+
+// Panes as Legacy has them: docks, behind one another as tabs. Qt doesn't hide
+// one that is behind, it puts it outside the window.
+struct Docks {
+    QMainWindow window;
+    QQuickWidget* front = nullptr;
+    ShortcutBridge bridge{&window, [this] { return front; }};
+
+    QDockWidget* add(QQuickWidget* pane)
+    {
+        auto* dock = new QDockWidget(&window);
+        dock->setWidget(pane);
+        window.addDockWidget(Qt::TopDockWidgetArea, dock);
+        return dock;
+    }
+
+    void raise(QQuickWidget* pane)
+    {
+        front = pane;
+        pane->parentWidget()->raise();
+        bridge.rebindDeferred();
+        QTest::qWait(200);
+    }
+
+    void press(int modifier) { QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::KeyboardModifier(modifier)); }
 };
 
 } // namespace
@@ -746,6 +773,66 @@ private slots:
         for (int i = 0; i < 6; ++i) QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::KeyboardModifier(modifier));
         QCOMPARE(hits(front), 6);
         QCOMPARE(hits(behind) + hits(sequence), 0);
+    }
+
+    void aPaneInADockBehindHasNoKeys_data() { addWaysToHaveAKey(); }
+    void aPaneInADockBehindHasNoKeys()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        Docks docks;
+        auto* pane = makeCountingPane(body, &docks.window);
+        auto* same = makeCountingPane(modifier == Qt::AltModifier ? QString() : body, &docks.window);
+        auto* other = makeCountingPane({}, &docks.window);
+        docks.window.tabifyDockWidget(docks.add(pane), docks.add(same));
+        docks.window.tabifyDockWidget(qobject_cast<QDockWidget*>(same->parentWidget()), docks.add(other));
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(pane);
+        QVERIFY(same->isVisible());
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(pane), 6);
+        QCOMPARE(hits(same), 0);
+        docks.raise(other);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(pane), 6);
+        QCOMPARE(hits(same), 0);
+    }
+
+    // Both on screen: a key that both have is that of the one in front, each
+    // time; one that only the other has still works.
+    void ofTwoPanesSideBySideTheOneInFrontHasTheKey_data() { addWaysToHaveAKey(); }
+    void ofTwoPanesSideBySideTheOneInFrontHasTheKey()
+    {
+        QFETCH(QString, body);
+        QFETCH(int, modifier);
+        Docks docks;
+        auto* left = makeCountingPane(body, &docks.window);
+        auto* right = makeCountingPane(body, &docks.window);
+        auto* none = makeCountingPane({}, &docks.window);
+        for (QQuickWidget* pane : {left, right, none}) docks.add(pane);
+        docks.window.resize(900, 300);
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(left);
+        if (modifier == Qt::AltModifier) {
+            // A letter that two buttons have goes to each in turn.
+            for (int i = 0; i < 6; ++i) docks.press(modifier);
+            QCOMPARE(hits(left), 3);
+            QCOMPARE(hits(right), 3);
+            return;
+        }
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(left), 6);
+        QCOMPARE(hits(right), 0);
+        docks.raise(right);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(left), 6);
+        QCOMPARE(hits(right), 6);
+        delete left->parentWidget();
+        docks.raise(none);
+        for (int i = 0; i < 6; ++i) docks.press(modifier);
+        QCOMPARE(hits(right), 12);
     }
 
     // A standard key is a number in QML, not that digit.

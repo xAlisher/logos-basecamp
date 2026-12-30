@@ -57,6 +57,8 @@ private:
     // Runs what a view on screen has for the key, the pane in front first;
     // false if none does.
     bool runShown(const QKeySequence& key);
+    // The QML view that has the shortcut; null for a QShortcut.
+    QQuickWidget* viewOf(const QObject* shortcut) const;
     // A pane's Shortcut or Action, giving the pane the keyboard.
     void run(QObject* qml, QQuickWidget* pane);
     // Of a pane or the frame, with something over them.

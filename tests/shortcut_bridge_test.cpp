@@ -791,6 +791,49 @@ private slots:
         }
     }
 
+    // One the frame reserves is never a pane's, whatever way it has it.
+    void aReservedKeyIsTheFramesAtEveryPress_data()
+    {
+        QTest::addColumn<QString>("body");
+        for (const auto& [way, body] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"no key", ""},
+                 {"a sequence", "Shortcut { sequence: \"Ctrl+W\"; onActivated: ++root.hits }"},
+                 {"a standard key", "Shortcut { sequences: [StandardKey.Close]; onActivated: ++root.hits }"},
+                 {"an action", "Action { shortcut: \"Ctrl+W\"; onTriggered: ++root.hits }"},
+                 {"a key press", "Item { focus: true; Keys.onPressed: event => { if (event.key === Qt.Key_W) ++root.hits } }"},
+                 {"a key press kept from shortcuts", "Item { focus: true; Keys.onShortcutOverride: event => event.accepted = true\n"
+                                                     "Keys.onPressed: event => { if (event.key === Qt.Key_W) ++root.hits } }"},
+                 {"the first of two", "Shortcut { sequence: \"Ctrl+W, Ctrl+S\"; onActivated: ++root.hits }"}})
+            QTest::newRow(way) << QString::fromLatin1(body);
+    }
+    void aReservedKeyIsTheFramesAtEveryPress()
+    {
+        QFETCH(QString, body);
+        QMainWindow window;
+        auto* stack = new QStackedWidget(&window);
+        window.setCentralWidget(stack);
+        auto* front = makeCountingPane(body, stack);
+        auto* behind = makeCountingPane(body, stack);
+        for (QWidget* page : {front, behind}) stack->addWidget(page);
+        auto* reserved = new QShortcut(QKeySequence("Ctrl+W"), stack);
+        reserved->setAutoRepeat(false);
+        ShortcutBridge::reserve(reserved);
+        int runs = 0;
+        connect(reserved, &QShortcut::activated, stack, [&runs] { ++runs; });
+        StackBridge bridge(stack, stack);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        front->setFocus();
+        pump();
+        for (int i = 1; i <= 6; ++i) {
+            QTest::keyClick(window.windowHandle(), Qt::Key_W, Qt::ControlModifier);
+            QCOMPARE(runs, i);
+        }
+        QCOMPARE(hits(front) + hits(behind), 0);
+        press(&window, Qt::Key_W, true);
+        QCOMPARE(runs, 6);
+    }
+
     void aFramesKeyIsThePanesFirst()
     {
         QMainWindow window;

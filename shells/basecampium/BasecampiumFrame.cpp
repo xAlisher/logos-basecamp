@@ -294,9 +294,11 @@ void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
 
 void BasecampiumFrame::addKeys()
 {
-    const auto add = [this](QKeyCombination key, auto act, bool repeats = false) {
+    enum Kind { Apps, Reserved };
+    const auto add = [this](QKeyCombination key, Kind kind, auto act, bool repeats = false) {
         auto* shortcut = new QShortcut(key, this);
         shortcut->setAutoRepeat(repeats);
+        if (kind == Reserved) reserve(shortcut);
         connect(shortcut, &QShortcut::activated, this, [this, act] {
             // A dialog over the frame has the keyboard, or a tab's menu.
             const QWidget* focus = window()->focusWidget();
@@ -306,17 +308,17 @@ void BasecampiumFrame::addKeys()
             if (QQuickWidget* view = viewInFront()) view->setFocus(Qt::ShortcutFocusReason);
         });
     };
-    add(Qt::CTRL | Qt::Key_T, [this] { showNewTab(); });
-    add(Qt::CTRL | Qt::Key_W, [this] { closeTab(m_tabs->current()); });
-    add(Qt::CTRL | Qt::SHIFT | Qt::Key_T, [this] { reopenTab(); });
-    add(kTabModifier | Qt::Key_Tab, [this] { stepTabs(1); }, true);
-    add(kTabModifier | Qt::ShiftModifier | Qt::Key_Tab, [this] { stepTabs(-1); }, true);
+    add(Qt::CTRL | Qt::Key_T, Reserved, [this] { showNewTab(); });
+    add(Qt::CTRL | Qt::Key_W, Reserved, [this] { closeTab(m_tabs->current()); });
+    add(Qt::CTRL | Qt::SHIFT | Qt::Key_T, Reserved, [this] { reopenTab(); });
+    add(kTabModifier | Qt::Key_Tab, Reserved, [this] { stepTabs(1); }, true);
+    add(kTabModifier | Qt::ShiftModifier | Qt::Key_Tab, Reserved, [this] { stepTabs(-1); }, true);
     for (int row = 0; row < 8; ++row)
-        add(Qt::CTRL | Qt::Key(Qt::Key_1 + row), [this, row] { showTabAt(row); });
-    add(Qt::CTRL | Qt::Key_9, [this] { showTabAt(m_tabs->rowCount() - 1); });
-    add(Qt::CTRL | Qt::Key_K, [this] { search(); });
-    add(Qt::CTRL | Qt::Key_Comma, [this] { api()->go(ShellSection::Settings); });
-    add(kFullScreenKey, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
+        add(Qt::CTRL | Qt::Key(Qt::Key_1 + row), Apps, [this, row] { showTabAt(row); });
+    add(Qt::CTRL | Qt::Key_9, Apps, [this] { showTabAt(m_tabs->rowCount() - 1); });
+    add(Qt::CTRL | Qt::Key_K, Apps, [this] { search(); });
+    add(Qt::CTRL | Qt::Key_Comma, Apps, [this] { api()->go(ShellSection::Settings); });
+    add(kFullScreenKey, Apps, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
 }
 
 void BasecampiumFrame::showTabAt(int row)

@@ -20,7 +20,8 @@ class QWidget;
 // does the rest automatically on pane switch.
 //
 // A key is the pane's in front if it has a Shortcut or an Action for it, else
-// the frame's (a QShortcut under the host); a view behind has none.
+// the frame's (a QShortcut under the host); a view behind has none. One the
+// frame reserves is always the frame's.
 class ShortcutBridge : public QObject {
     Q_OBJECT
 public:
@@ -28,6 +29,9 @@ public:
     using PaneProvider = std::function<QQuickWidget*()>;
 
     ShortcutBridge(QWidget* host, PaneProvider pane);
+
+    // For a frame's own shortcut: no pane can have its key.
+    static void reserve(QShortcut* frames);
 
     // Re-scan the pane in front. Call when it changes or new QML
     // materialises in it (plugin arrival, dock swap).

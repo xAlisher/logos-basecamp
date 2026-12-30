@@ -1,5 +1,6 @@
 #include "ShellFrame.h"
 
+#include "ShortcutBridge.h"
 #include "ViewPlacement.h"
 
 #include <ThemeManager.h>
@@ -17,6 +18,11 @@ ShellFrame::ShellFrame(const ShellFrameParts& parts)
 
 // Out of line, so the frame's vtable and meta-object have a home.
 ShellFrame::~ShellFrame() = default;
+
+void ShellFrame::reserve(QShortcut* key)
+{
+    ShortcutBridge::reserve(key);
+}
 
 QQuickWidget* ShellFrame::quickViewOf(QWidget* widget)
 {

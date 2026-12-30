@@ -19,6 +19,7 @@ namespace {
 // Substring match — QQuickShortcut lives in QtQuick and its moc'd class
 // name is stable across Qt 6.x variants.
 constexpr auto kShortcutClass = "QQuickShortcut";
+constexpr auto kReserved = "shortcutBridge.reserved";
 
 bool isQmlShortcut(const QObject* object)
 {
@@ -80,20 +81,33 @@ ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
     rebindDeferred();
 }
 
+void ShortcutBridge::reserve(QShortcut* frames)
+{
+    frames->setProperty(kReserved, true);
+}
+
 // Qt matches the shortcuts of every QML view in the window, hidden ones too,
 // and gives a key that several have to each in turn.
 bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::ShortcutOverride) {   // comes before each
-        m_keyRepeats = static_cast<QKeyEvent*>(event)->isAutoRepeat();
+        auto* press = static_cast<QKeyEvent*>(event);
+        m_keyRepeats = press->isAutoRepeat();
+        // Whoever has the focus could keep the key from every shortcut.
+        const int key = press->key() == Qt::Key_Backtab ? int(Qt::Key_Tab) : press->key();
+        const QShortcut* frames = framesShortcut(QKeyCombination(press->modifiers(), Qt::Key(key)));
+        if (!frames || !frames->property(kReserved).toBool()) return QObject::eventFilter(watched, event);
+        press->ignore();
+        return true;
     }
     if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
     const auto* shortcut = static_cast<QShortcutEvent*>(event);
     const bool behind = isHidden(watched);
     if (!behind && !shortcut->isAmbiguous()) return QObject::eventFilter(watched, event);
     QShortcut* frames = framesShortcut(shortcut->key());
-    if (behind || watched == frames) {
-        const bool ran = runShown(shortcut->key());
+    const bool reserved = frames && frames->property(kReserved).toBool();
+    if (behind || reserved || watched == frames) {
+        const bool ran = !reserved && runShown(shortcut->key());
         if (!ran && frames && (frames->autoRepeat() || !m_keyRepeats)) emit frames->activated();
         return true;
     }

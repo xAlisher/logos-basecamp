@@ -228,6 +228,46 @@ private slots:
         QVERIFY(legacy.service().isOnScreen("notes_ui"));
     }
 
+    // An app that comes later than the person's next click stays behind: in
+    // Settings, and at another tab. Of two clicked, the last is in front.
+    void anAppThatComesLateLeavesThePersonThere()
+    {
+        Legacy legacy;
+        legacy.frame->show();
+        legacy.open("chat_ui");
+        legacy.open("notes_ui");
+        const auto shown = [&] {
+            QTest::qWait(20);
+            const auto [bar, index] = tabOf(legacy.workspace(), "chat_ui");
+            return bar ? bar->tabText(bar->currentIndex()) : QString();
+        };
+        QCOMPARE(shown(), QString("notes_ui title"));
+        QVERIFY(legacy.service().open("calc_ui"));
+        QVERIFY(legacy.service().go("settings"));
+        legacy.open("calc_ui");
+        QTest::qWait(20);
+        QCOMPARE(legacy.stack()->currentWidget(), legacy.views.settings());
+        QVERIFY(legacy.service().go("workspace"));
+        QCOMPARE(shown(), QString("calc_ui title"));
+
+        QVERIFY(legacy.service().open("draw_ui"));
+        const auto [bar, chat] = tabOf(legacy.workspace(), "chat_ui");
+        QTest::mouseClick(bar, Qt::LeftButton, {}, bar->tabRect(chat).center());
+        QCOMPARE(shown(), QString("chat_ui title"));
+        legacy.open("draw_ui");
+        QCOMPARE(shown(), QString("chat_ui title"));
+        QCOMPARE(legacy.service().front(), QString("chat_ui"));
+        QVERIFY(tabOf(legacy.workspace(), "draw_ui").first);
+
+        QVERIFY(legacy.service().open("wallet_ui"));
+        QVERIFY(legacy.service().open("zeta_ui"));
+        legacy.open("wallet_ui");
+        QCOMPARE(shown(), QString("chat_ui title"));
+        legacy.open("zeta_ui");
+        QCOMPARE(shown(), QString("zeta_ui title"));
+        QCOMPARE(legacy.service().front(), QString("zeta_ui"));
+    }
+
     // Side by side several are on screen. The one with the keyboard is in
     // front, for its keys, and stays so while the sidebar has the keyboard.
     void ofTwoAppsSideBySideTheOneWithTheKeyboardIsInFront_data()

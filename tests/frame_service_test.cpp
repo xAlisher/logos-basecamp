@@ -185,6 +185,92 @@ private slots:
         QCOMPARE(fronts.size(), 1);
     }
 
+    // An app asked for shows once it is here, unless the person went elsewhere
+    // meanwhile; asked for again, it does.
+    void anAppShowsUnlessThePersonWentElsewhere_data()
+    {
+        QTest::addColumn<QStringList>("meanwhile");
+        QTest::addColumn<QString>("section");
+        QTest::addColumn<QString>("front");
+        const auto row = [](const char* name, const QStringList& meanwhile, const QString& section, const QString& front) {
+            QTest::newRow(name) << meanwhile << section << front;
+        };
+        row("nowhere", {}, "workspace", "chat_ui");
+        row("to a section", {"go settings"}, "settings", "chat_ui");
+        row("to a section and back", {"go settings", "go workspace"}, "workspace", "chat_ui");
+        row("back at another app", {"go settings", "front notes_ui", "go workspace"}, "workspace", "notes_ui");
+        row("asked again from a section", {"go settings", "open chat_ui"}, "workspace", "chat_ui");
+        row("to another app", {"front notes_ui", "go workspace"}, "workspace", "notes_ui");
+        row("opened one that is here", {"open notes_ui"}, "workspace", "notes_ui");
+        row("opened a section's app", {"open " + sectionApp(ShellSection::AppManager)}, "app_manager", "chat_ui");
+        row("opened another", {"open calc_ui"}, "workspace", "calc_ui");
+        // The frame's own word, as the app shown closes: nobody went anywhere.
+        row("the frame shows the next", {"front notes_ui"}, "workspace", "chat_ui");
+    }
+    void anAppShowsUnlessThePersonWentElsewhere()
+    {
+        QFETCH(QStringList, meanwhile);
+        QFETCH(QString, section);
+        QFETCH(QString, front);
+        TestFrame frame;
+        frame.service->appOpened("notes_ui");
+        QVERIFY(frame.service->open("chat_ui"));
+        for (const QString& step : std::as_const(meanwhile)) {
+            const QString what = step.section(' ', 1);
+            QVERIFY(step.startsWith("go") ? frame.service->go(what)
+                    : step.startsWith("open") ? frame.service->open(what) : frame.service->bringToFront(what));
+        }
+        QStringList sections;
+        connect(frame.service.get(), &FrameService::sectionChanged, this, [&] { sections << frame.service->section(); });
+        const bool moves = frame.service->section() != section;
+        QSignalSpy fronts(frame.service.get(), &FrameService::frontChanged);
+        frame.service->appOpened("chat_ui");
+        QCOMPARE(frame.service->section(), section);
+        QCOMPARE(sections.size(), moves ? 1 : 0);
+        QCOMPARE(frame.service->front(), front);
+        // Said again, for the frame to show its view.
+        QCOMPARE(fronts.size(), front == "chat_ui" ? 1 : 0);
+        QVERIFY(frame.service->isOpen("chat_ui"));
+        if (front == "calc_ui") {
+            frame.service->appOpened("calc_ui");
+            QCOMPARE(frame.service->front(), QString("calc_ui"));
+        }
+    }
+
+    // The home too, in a frame that has the app on its way to show.
+    void anAppLeavesTheHomeChosenMeanwhile()
+    {
+        QTemporaryDir dir;
+        SlowFrame frame;
+        frame.restore(dir.filePath("open-apps.ini"), {"a_ui"}, {});
+        frame.comes("a_ui");
+        QVERIFY(frame.service->open("new_ui"));
+        QVERIFY(frame.service->bringToFront({}));
+        QCOMPARE(frame.service->front(), QString());
+        QVERIFY(frame.service->go("workspace"));
+        QTRY_VERIFY(frame.host->calls.contains("load new_ui"));
+        frame.comes("new_ui");
+        QCOMPARE(frame.service->front(), QString());
+        QVERIFY(frame.service->isOpen("new_ui"));
+    }
+
+    // Started past the queue, as from Settings' module list, one that waits
+    // has had its turn: another would show it again later.
+    void aWaitingAppThatCameHasHadItsTurn()
+    {
+        SlowFrame frame;
+        QVERIFY(frame.service->open("chat_ui"));
+        QVERIFY(frame.service->open("notes_ui"));
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+        QSignalSpy loading(frame.service.get(), &FrameService::loadingAppsChanged);
+        frame.service->appOpened("notes_ui");
+        QCOMPARE(frame.service->loadingApps(), QStringList{"chat_ui"});
+        QCOMPARE(loading.size(), 1);
+        frame.comes("chat_ui");
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, QStringList{"load chat_ui"});
+    }
+
     // A section's app is shown as its section, started there the first time.
     void openingASectionsAppShowsItsSection()
     {
@@ -401,11 +487,11 @@ private slots:
         frame.service->appFailed(apps);
         QCOMPARE(frame.service->section(), QString("package_manager"));
 
+        QTRY_VERIFY(frame.host->calls.contains("load " + packages));
         frame.service->appOpened(packages);
         frame.service->appFailed(packages);
         QCOMPARE(frame.service->section(), QString("package_manager"));
 
-        QTRY_VERIFY(frame.host->calls.contains("load " + packages));
         frame.service->appClosed(packages);
         frame.host->loading << packages;
         frame.service->appFailed(packages);
@@ -708,6 +794,7 @@ private slots:
                                 launcherRow("calc_ui"), launcherRow("wallet_ui")};
         frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
         QVERIFY(frame.service->open("wallet_ui"));
+        QTRY_COMPARE(frame.host->calls.size(), 1);
         frame.service->appOpened("wallet_ui");
         QVERIFY(frame.service->restoreApps());
         frame.host->appsKnown();
@@ -1246,7 +1333,7 @@ private slots:
             if (onItsWay) frame.host->loading << "wallet_ui";
             else frame.service->appOpened("wallet_ui");
 
-            QCOMPARE(frame.service->bringToFront(""), !onItsWay);
+            QVERIFY(frame.service->bringToFront(""));
             frame.service->appOpened("chat_ui");
             frame.service->appOpened("notes_ui");
             if (onItsWay) {

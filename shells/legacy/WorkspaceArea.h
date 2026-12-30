@@ -37,7 +37,8 @@ public:
 
     void addPluginDock(QWidget* pluginWidget,
                        const QString& moduleName,
-                       const QString& displayLabel = {});
+                       const QString& displayLabel = {},
+                       bool raise = true);
     void removePluginDock(const QString& moduleName);
     void activatePluginDock(const QString& moduleName);
     void removePluginDock(QWidget* pluginWidget);
@@ -61,6 +62,8 @@ signals:
     // Emitted when the front-most dock changes (tab click, close, activate).
     // Empty string when no real dock is current (welcome page).
     void activeAppChanged(const QString& moduleName);
+    // The person clicked its tab; Qt raises docks itself too.
+    void tabPicked(const QString& moduleName);
     // Another dock's view has the keyboard, as side by side.
     void focusedViewChanged();
 

@@ -137,6 +137,10 @@ LegacyFrame::LegacyFrame(const ShellFrameParts& parts)
         api()->bringToFront(name);
         emit viewInFrontChanged();
     });
+    // One on its way comes behind the app picked.
+    connect(m_workspaceArea, &WorkspaceArea::tabPicked, this, [this](const QString& name) {
+        if (api()->bringToFront(name)) api()->go(ShellSection::Workspace);
+    });
     connect(m_workspaceArea, &WorkspaceArea::focusedViewChanged, this, &ShellFrame::viewInFrontChanged);
     connect(m_contentStack, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
 }
@@ -199,7 +203,8 @@ void LegacyFrame::placeApps(int first, int last)
             placeInPage(*page, view);
             continue;
         }
-        m_workspaceArea->addPluginDock(view, app.name, app.title);
+        // Basecamp says next whether another one shows.
+        m_workspaceArea->addPluginDock(view, app.name, app.title, app.name == api()->front());
         qDebug() << "LegacyFrame: Added plugin dock to WorkspaceArea:"
                  << app.title << "(module:" << app.name << ")";
     }

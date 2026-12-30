@@ -453,7 +453,8 @@ void WorkspaceArea::placeDockInGrid(QDockWidget* dock, int gridIndex)
 
 void WorkspaceArea::addPluginDock(QWidget* pluginWidget,
                                   const QString& moduleName,
-                                  const QString& displayLabel)
+                                  const QString& displayLabel,
+                                  bool raise)
 {
     if (!pluginWidget || moduleName.isEmpty()) return;
     if (m_docks.contains(moduleName)) {
@@ -486,15 +487,15 @@ void WorkspaceArea::addPluginDock(QWidget* pluginWidget,
         placeDockInGrid(dock, m_dockOrder.size());
     } else {
         tabifyDockWidget(m_firstDock, dock);
-        dock->raise();
+        if (raise) dock->raise();
     }
 
     m_docks[moduleName] = dock;
     m_dockOrder.append(moduleName);
 
-    QTimer::singleShot(0, this, [this, moduleName]() {
+    QTimer::singleShot(0, this, [this, moduleName, raise]() {
         styleAllTabBars();
-        activatePluginDock(moduleName);
+        if (raise) activatePluginDock(moduleName);
     });
     updateQmlPluginActiveStates();
     syncWelcomeVisibility();
@@ -706,6 +707,13 @@ void WorkspaceArea::customizeTabBarStyle(QTabBar* tabBar)
                 if (moduleName.isEmpty()) return;
                 emit pluginClosed(moduleName);
             });
+
+    // Once the click is done.
+    connect(tabBar, &QTabBar::tabBarClicked, this, [this, tabBar](int index) {
+        QTimer::singleShot(0, tabBar, [this, tabBar, index]() {
+            if (index >= 0 && index == tabBar->currentIndex()) emit tabPicked(moduleNameForTab(tabBar, index));
+        });
+    });
 
     // Track tab-current changes so we can update plugin isActiveTab and
     // tell Basecamp's frame which app is in front.

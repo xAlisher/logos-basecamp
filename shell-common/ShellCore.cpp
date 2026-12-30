@@ -325,15 +325,40 @@ void ShellCore::placeOverlayContent()
 void ShellCore::onOnboardingFinished()
 {
     if (!m_onboardingWidget) return;
-    m_onboardingWidget->hide();
-    m_onboardingWidget->deleteLater();
+    QQuickWidget* setup = m_onboardingWidget;
+    m_onboardingWidget = nullptr;
+    syncKeyboard();   // before it hides: Qt would pass the keyboard to a neighbour
+    setup->hide();
+    setup->deleteLater();
 }
 
 QQuickWidget* ShellCore::viewOverFrame() const
 {
     const QObject* overlay = m_overlayWidget ? m_overlayWidget->rootObject() : nullptr;
     if (overlay && overlay->property("anyDialogOpen").toBool()) return m_overlayWidget;
-    return m_onboardingWidget && !m_onboardingWidget->isHidden() ? m_onboardingWidget.data() : nullptr;
+    return m_onboardingWidget;
+}
+
+// What covers the frame has the keyboard; then whoever had it, if still shown.
+void ShellCore::syncKeyboard()
+{
+    QWidget* now = window()->focusWidget();
+    const bool above = now && now != m_frame && now->parentWidget() == this;
+    if (QQuickWidget* over = viewOverFrame()) {
+        if (!above) m_keyboardBefore = now;
+        if (now != over) over->setFocus(Qt::PopupFocusReason);
+    } else if (above) {
+        QWidget* next = m_keyboardBefore;
+        if (!next || next->visibleRegion().isEmpty()) next = m_frame->viewInFront();
+        if (next) next->setFocus(Qt::PopupFocusReason);
+        else now->clearFocus();
+    }
+}
+
+void ShellCore::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    syncKeyboard();   // the window is known now
 }
 
 void ShellCore::onOverlayActiveChanged(bool)
@@ -360,6 +385,7 @@ void ShellCore::syncOverlay()
     if (toastAlone) m_overlayWidget->setMask(QRegion(toast));
     else m_overlayWidget->clearMask();
     const bool show = dialogUp || tipUp || !toast.isEmpty();
+    syncKeyboard();   // before it hides, as above
     m_overlayWidget->setVisible(show);
     if (show) m_overlayWidget->raise();
 }

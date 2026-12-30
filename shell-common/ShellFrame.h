@@ -51,9 +51,10 @@ public:
 signals:
     // viewInFront() may be another view, or have new QML.
     void viewInFrontChanged();
-    // `at`: the tooltip's left edge, in the frame's coordinates. Empty text
-    // hides it. The core shows it, over everything.
-    void tooltipRequested(const QString& text, const QPointF& at);
+    // `at`, in the frame's coordinates: the middle of the tooltip's edge that
+    // faces what it is about, its left one; its top one with Qt::BottomEdge,
+    // below that. Empty text hides it. The core shows it, over everything.
+    void tooltipRequested(const QString& text, const QPointF& at, Qt::Edge side = Qt::RightEdge);
 
 protected:
     FrameClient* api() const { return m_api; }

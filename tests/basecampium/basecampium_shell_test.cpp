@@ -72,6 +72,15 @@ private:
     {
         return m_shell->findChild<QStackedWidget*>(QStringLiteral("basecampium.pages"));
     }
+    // The core's, for the frame's tooltips.
+    QObject* frameTip() const
+    {
+        for (QQuickWidget* view : m_shell->findChildren<QQuickWidget*>()) {
+            QObject* root = view->rootObject();
+            if (QObject* tip = root ? root->findChild<QObject*>(QStringLiteral("overlay.frameTip")) : nullptr) return tip;
+        }
+        return nullptr;
+    }
     int tabCount() const
     {
         return findIn(tabs(), QStringLiteral("basecampium.tabBar"))->property("count").toInt();
@@ -128,6 +137,46 @@ private slots:
         QQuickItem* greeting = findIn(newTab(), QStringLiteral("welcomePage.greeting"));
         QVERIFY(greeting && greeting->isVisible());
         QVERIFY(tabs()->geometry().bottom() < newTab()->mapTo(m_shell, QPoint(0, 0)).y() + 1);
+    }
+
+    // A frame's tooltip, over everything: beside what it is about, or below it
+    // and inside the window.
+    void aFramesTooltipShowsBesideOrBelow()
+    {
+        QObject* tip = frameTip();
+        QVERIFY(tip);
+        QWidget* frame = nullptr;
+        for (QWidget* widget : m_shell->findChildren<QWidget*>())
+            if (widget->inherits("ShellFrame")) frame = widget;
+        QVERIFY(frame);
+        const auto ask = [frame](const QString& text, const QPointF& at, Qt::Edge side) {
+            return QMetaObject::invokeMethod(frame, "tooltipRequested", Q_ARG(QString, text), Q_ARG(QPointF, at),
+                                             Q_ARG(Qt::Edge, side));
+        };
+        const auto shown = [tip] {
+            return QRectF(tip->property("x").toReal(), tip->property("y").toReal(),
+                          tip->property("width").toReal(), tip->property("height").toReal());
+        };
+        const QPointF origin = frame->mapTo(m_shell, QPointF());
+
+        // As a frame that names no side asks.
+        QVERIFY(QMetaObject::invokeMethod(frame, "tooltipRequested", Q_ARG(QString, QStringLiteral("Notes")),
+                                          Q_ARG(QPointF, QPointF(60, 100))));
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("Notes"));
+        QCOMPARE(shown().left(), origin.x() + 60);
+        QCOMPARE(shown().center().y(), origin.y() + 100);
+
+        QVERIFY(ask(QStringLiteral("Notes"), QPointF(300, 50), Qt::BottomEdge));
+        QCOMPARE(shown().center().x(), origin.x() + 300);
+        QCOMPARE(shown().top(), origin.y() + 50);
+        QVERIFY(ask(QStringLiteral("Notes"), QPointF(2, 50), Qt::BottomEdge));
+        QCOMPARE(shown().left(), 0.0);
+        QVERIFY(ask(QStringLiteral("Notes"), QPointF(frame->width() - 2, 50), Qt::BottomEdge));
+        QCOMPARE(shown().right(), qreal(m_shell->width()));
+
+        QVERIFY(ask(QString(), QPointF(), Qt::RightEdge));
+        QTRY_VERIFY(!tip->property("visible").toBool());
     }
 
     // The core binds the page in front's shortcuts: Ctrl+K reaches the

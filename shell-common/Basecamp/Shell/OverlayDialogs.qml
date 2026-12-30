@@ -45,11 +45,13 @@ Item {
     // The frame's content area, in the overlay's coordinates (ShellCore sets
     // it): where the toasts sit, clear of the frame's navigation.
     property rect contentArea: Qt.rect(0, 0, width, height)
-    // A frame's tooltip (ShellCore::onTooltipRequested): its left edge and
-    // vertical centre, in this view; no text, none.
+    // A frame's tooltip (ShellCore::onTooltipRequested), in this view: its left
+    // edge and vertical centre, or, below, its centre and top edge, as far as
+    // the window has room; no text, none.
     property string tooltipText: ""
     property real   tooltipX:    0
     property real   tooltipY:    0
+    property bool   tooltipBelow: false
 
     signal overlayActiveChanged(bool active)
 
@@ -198,13 +200,14 @@ Item {
 
     LogosToolTip {
         id: frameTip
+        objectName: "overlay.frameTip"
         parent: root
         text: root.tooltipText
         visible: text !== ""
         delay: 0
-        placement: LogosToolTip.Right
-        manualX: root.tooltipX
-        manualY: root.tooltipY - height / 2
+        placement: root.tooltipBelow ? LogosToolTip.Bottom : LogosToolTip.Right
+        manualX: root.tooltipBelow ? root.tooltipX - width / 2 : root.tooltipX
+        manualY: root.tooltipBelow ? root.tooltipY : root.tooltipY - height / 2
     }
 
 

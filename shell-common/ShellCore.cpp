@@ -357,7 +357,7 @@ void ShellCore::syncOverlay()
     if (show) m_overlayWidget->raise();
 }
 
-void ShellCore::onTooltipRequested(const QString& text, const QPointF& at)
+void ShellCore::onTooltipRequested(const QString& text, const QPointF& at, Qt::Edge side)
 {
     if (!m_overlayWidget) return;
     QObject* overlayRoot = m_overlayWidget->rootObject();
@@ -368,6 +368,7 @@ void ShellCore::onTooltipRequested(const QString& text, const QPointF& at)
         return;
     }
     const QPointF p = OverlayTooltip::map(m_frame, m_overlayWidget, at);
+    overlayRoot->setProperty("tooltipBelow", side == Qt::BottomEdge);
     overlayRoot->setProperty("tooltipText", text);
     overlayRoot->setProperty("tooltipX", p.x());
     overlayRoot->setProperty("tooltipY", p.y());

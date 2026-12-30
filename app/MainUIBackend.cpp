@@ -135,6 +135,7 @@ public:
         return true;
     }
     bool showPackages() override { return m_frame->goTo(ShellSection::PackageManager); }
+    bool showSettings() override { return m_frame->goTo(ShellSection::Settings); }
 
 private:
     MainUIBackend* const m_backend;

@@ -148,6 +148,11 @@ bool FixtureHome::showAllResults(const QString& kind, const QString&)
     return false;
 }
 
+bool FixtureHome::openSettings()
+{
+    return m_frame->go(QStringLiteral("settings"));
+}
+
 bool FixtureHome::noEffect(const char* action, const QString& argument)
 {
     qInfo() << "FixtureHome:" << action << argument << "— fixture build, no effect";

@@ -39,6 +39,7 @@ TestCase {
             { name: "wallet_ui", displayName: "Wallet" }, { name: "chat_ui", displayName: "Chat" },
             { name: "storage_ui", displayName: "Storage" }, { name: "notes_ui", displayName: "Notes" },
             { name: "mail_ui", displayName: "Mail" }]
+        property var installedApps: []
         property bool catalogAvailable: true
         property bool catalogLoading: false
         property var asked: []
@@ -55,6 +56,7 @@ TestCase {
         function discoverApps() { return ask("discoverApps") }
         function managePackages() { return ask("managePackages") }
         function showAllResults(kind, query) { return ask("showAllResults " + kind + " " + query) }
+        function openSettings() { return ask("openSettings") }
     }
 
     Component { id: pageComp; WelcomePage { home: testCase.home } }
@@ -74,6 +76,7 @@ TestCase {
         failOnWarning(/ReferenceError|TypeError/)
         home.asked = []
         home.catalogAvailable = true
+        home.installedApps = installed(3)
         apps.uninstallAll()
     }
 
@@ -82,9 +85,19 @@ TestCase {
         Theme.hasKeyboard = true
     }
 
-    function makePage(w) {
+    // The first is Recently Closed's Wallet; the others' names are too long.
+    function installed(count) {
+        const rows = []
+        for (let i = 0; i < count; ++i)
+            rows.push(i === 0 ? { name: "wallet_ui", displayName: "Wallet" }
+                              : { name: "app_" + i, displayName: "An app with quite a long name, number " + i })
+        return rows
+    }
+
+    function makePage(w, launcher) {
         Theme.viewWidth = w
-        const page = createTemporaryObject(pageComp, testCase, { width: w, height: testCase.height })
+        const page = createTemporaryObject(pageComp, testCase,
+                                           { width: w, height: testCase.height, launcher: launcher === true })
         verify(page)
         waitForRendering(page)
         return page
@@ -308,5 +321,121 @@ TestCase {
         home.catalogAvailable = false
         const page = makePage(1280)
         verify(!find(page, "welcomePage.scroller").visible)
+        verify(find(page, "welcomePage.noApps").visible)
+    }
+
+    // ── In a shell with no launcher of its own ──
+
+    function toTheEnd(page) {
+        const flick = find(page, "welcomePage.scroller").contentItem
+        flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+        waitForRendering(page)
+    }
+
+    // A shell with a sidebar has both there: its page is as it was.
+    function test_a_shell_with_a_launcher_keeps_its_page() {
+        const page = makePage(1280)
+        verify(!find(page, "welcomePage.allApps").visible, "no All Apps")
+        verify(!find(page, "welcomePage.settings").visible, "no Settings")
+        const search = find(page, "welcomePage.search")
+        compare(search.width, find(page, "welcomePage.actions").width, "the search over the whole column")
+    }
+
+    function test_the_launcher_opens_every_app_and_settings() {
+        const page = makePage(1280, true)
+        const all = find(page, "welcomePage.allApps")
+        verify(all.visible)
+        const recents = find(page, "welcomePage.recentlyClosed")
+        verify(at(all, page).y >= at(recents, page).y + recents.height, "below Recently Closed")
+        compare(find(page, "welcomePage.settings").Accessible.name, "Settings", "only an icon to see")
+        mouseClick(find(page, "welcomePage.settings"))
+        // As the sidebar opens it: without the catalogue, which openApp reads.
+        toTheEnd(page)
+        mouseClick(find(page, "welcomePage.app.wallet_ui"))
+        compare(home.asked, ["openSettings", "reopenApp wallet_ui"])
+
+        // It follows what is installed, and says nothing of apps with none.
+        home.installedApps = []
+        verify(!all.visible)
+        home.installedApps = installed(2)
+        verify(all.visible)
+        find(page, "welcomePage.app.app_1")
+    }
+
+    function test_a_finger_opens_an_app_and_settings() {
+        const page = makePage(390, true)
+        for (const name of ["welcomePage.settings", "welcomePage.app.wallet_ui"]) {
+            const item = find(page, name)
+            if (name !== "welcomePage.settings") toTheEnd(page)
+            const finger = touchEvent(item)
+            finger.press(0, item).commit()
+            finger.release(0, item).commit()
+        }
+        tryCompare(home, "asked", ["openSettings", "reopenApp wallet_ui"])
+    }
+
+    // One finds an app by the name its tile shows; the service has them by
+    // module name.
+    function test_the_launcher_sorts_by_the_name_shown() {
+        home.installedApps = [{ name: "a_ui", displayName: "Radio" }, { name: "b_ui", displayName: "chat" },
+                              { name: "mail_ui", displayName: "" }, { name: "z_ui", displayName: "Books" }]
+        const all = find(makePage(1280, true), "welcomePage.allApps")
+        const order = ["z_ui", "b_ui", "mail_ui", "a_ui"].map(name => find(all, "welcomePage.app." + name).x)
+        compare(order, order.slice().sort((a, b) => a - b))
+    }
+
+    function test_a_search_takes_the_launchers_place() {
+        const page = makePage(1280, true)
+        search(page, "wal")
+        verify(!find(page, "welcomePage.allApps").visible)
+        verify(!find(page, "welcomePage.settings").visible)
+        page.clearSearch()
+        verify(find(page, "welcomePage.allApps").visible)
+        verify(find(page, "welcomePage.settings").visible)
+    }
+
+    // No sidebar to open an app from, so the page still offers its apps.
+    function test_the_launcher_without_a_catalogue() {
+        home.catalogAvailable = false
+        const page = makePage(1280, true)
+        verify(find(page, "welcomePage.app.wallet_ui").visible)
+        verify(!find(page, "welcomePage.search").visible, "nothing to search")
+        verify(!find(page, "welcomePage.actions").visible, "nothing to discover")
+        verify(!find(page, "welcomePage.noApps").visible, "no word of a sidebar")
+        // Nor to type into: what one types would hide the apps and Settings.
+        keyClick(Qt.Key_W)
+        keyClick(Qt.Key_K, Qt.ControlModifier)
+        keyClick(Qt.Key_W)
+        verify(find(page, "welcomePage.app.wallet_ui").visible && find(page, "welcomePage.settings").visible)
+        const settings = find(page, "welcomePage.settings")
+        const allApps = find(page, "welcomePage.allApps")
+        compare(at(settings, page).x + settings.width, at(allApps, page).x + allApps.width, "at the column's end")
+        mouseClick(settings)
+        compare(home.asked, ["openSettings"])
+    }
+
+    function test_the_launcher_fits_data() {
+        const out = []
+        for (const w of [360, 390, 600, 700, 900, 1280])
+            for (const count of [0, 1, 40])
+                for (const catalogue of [true, false])
+                    out.push({ tag: w + ", " + count + " apps" + (catalogue ? "" : ", no catalogue"),
+                               width: w, count: count, catalogue: catalogue })
+        return out
+    }
+
+    function test_the_launcher_fits(data) {
+        home.installedApps = installed(data.count)
+        home.catalogAvailable = data.catalogue
+        const page = makePage(data.width, true)
+        const over = FitChecks.overflow(page)
+        compare(over.map(item => FitChecks.describe(item, page)).join("; "), "", "past the sides")
+        const settings = find(page, "welcomePage.settings")
+        verify(settings.width >= Theme.size.touchTarget && settings.height >= Theme.size.touchTarget)
+        if (data.count === 0) return
+        // The last app can be reached.
+        toTheEnd(page)
+        const last = find(page, "welcomePage.app." + home.installedApps[data.count - 1].name)
+        verify(at(last, page).y + last.height <= page.height + 0.5, "the last app in view")
     }
 }

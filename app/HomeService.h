@@ -31,6 +31,7 @@ public:
     // whether this Basecamp has the section (standalone mode may not).
     virtual bool showApps(const QString& query) = 0;
     virtual bool showPackages() = 0;
+    virtual bool showSettings() = 0;
 };
 
 // Home's part of Basecamp's API: what a shell's home screen needs (Legacy's
@@ -75,6 +76,7 @@ public:
     Q_INVOKABLE bool discoverApps();
     Q_INVOKABLE bool managePackages();
     Q_INVOKABLE bool showAllResults(const QString& kind, const QString& query);
+    Q_INVOKABLE bool openSettings();
 
 signals:
     void catalogLoadingChanged();

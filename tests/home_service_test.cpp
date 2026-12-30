@@ -53,6 +53,7 @@ public:
         calls << QStringLiteral("showPackages");
         return true;
     }
+    bool showSettings() override { calls << QStringLiteral("showSettings"); return true; }
 };
 
 QStandardItem* row(const QString& name, const QString& type, const QString& displayName = {},
@@ -148,11 +149,12 @@ private slots:
         QVERIFY(m_home->managePackages());
         QVERIFY(m_home->showAllResults("app", " wal "));
         QVERIFY(m_home->showAllResults("package", "wal"));
+        QVERIFY(m_home->openSettings());
         QCOMPARE(m_host->calls,
                  (QStringList{"refreshCatalog", "openApp wallet_ui https://repo/", "reopenApp notes_ui",
                               "showPackage waku_module https://b/",
                               "installPackage wallet_module https://a/", "showApps ",
-                              "showPackages", "showApps wal", "showPackages"}));
+                              "showPackages", "showApps wal", "showPackages", "showSettings"}));
     }
 
     void refusesWhatItCannotDo()

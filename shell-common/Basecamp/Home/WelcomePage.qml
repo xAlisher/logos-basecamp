@@ -16,6 +16,10 @@ Item {
 
     required property var home
 
+    // Set by a shell with no launcher of its own (Legacy's is its sidebar):
+    // the page then has what a launcher has, every installed app and Settings.
+    property bool launcher: false
+
     // The theme's picture, set by the shell (ShellPicture); "" for none.
     property url picture: ""
 
@@ -30,7 +34,7 @@ Item {
         objectName: "welcomePage.searchShortcut"
         sequence: "Ctrl+K"
         context: Qt.WindowShortcut
-        enabled: root.visible
+        enabled: root.visible && root.catalogAvailable
         onActivated: searchField.forceActiveFocus()
     }
 
@@ -38,6 +42,12 @@ Item {
         id: d
         readonly property int maxRecent: 5
         readonly property var recentApps: (root.home.recentlyClosedApps || []).slice(0, maxRecent)
+        // By the name each shows; the service has them by module name.
+        readonly property var allApps: !root.launcher ? []
+            : (root.home.installedApps || []).slice().sort((a, b) =>
+                // Small letters: with no language set, capitals would go first.
+                shownName(a).toLowerCase().localeCompare(shownName(b).toLowerCase()))
+        function shownName(app) { return app.displayName || app.name }
 
         readonly property int columnWidth: 992
         readonly property bool phone: Theme.windowClass(root.width) === "phone"
@@ -91,8 +101,8 @@ Item {
 
     implicitWidth: 1000
 
-    // Without the catalogue there is nothing to search or discover; this tab
-    // then only shows when every app tab is closed.
+    // Without the catalogue there is nothing to search or discover; beside a
+    // launcher, this tab then only shows when every app tab is closed.
     readonly property bool catalogAvailable: root.home.catalogAvailable !== false
 
     // The page: the theme's background, gradient and picture.
@@ -105,8 +115,9 @@ Item {
     }
 
     EmptyView {
+        objectName: "welcomePage.noApps"
         anchors.fill: parent
-        visible: !root.catalogAvailable
+        visible: !root.catalogAvailable && !root.launcher
         title: qsTr("No app open")
         subtitle: qsTr("Open one from the sidebar.")
     }
@@ -116,7 +127,7 @@ Item {
         objectName: "welcomePage.scroller"
 
         anchors.fill: parent
-        visible: root.catalogAvailable
+        visible: root.catalogAvailable || root.launcher
         contentHeight: column.implicitHeight + d.topMargin + Theme.spacing.xxlarge
 
         Item {
@@ -178,13 +189,16 @@ Item {
 
                     RowLayout {
                         objectName: "welcomePage.searchRow"
-                        Layout.fillWidth: true
+                        // Settings alone, without the search, goes to the end.
+                        Layout.fillWidth: root.catalogAvailable
+                        Layout.alignment: Qt.AlignRight
                         spacing: Theme.spacing.xlarge
 
                         LogosSearchBar {
                             id: searchField
 
                             objectName: "welcomePage.search"
+                            visible: root.catalogAvailable
                             focus: true
                             Layout.fillWidth: true
                             Layout.preferredHeight: d.searchFieldHeight
@@ -210,6 +224,23 @@ Item {
                             filterValue: "package"
                             Accessible.name: qsTr("Filter to packages")
                         }
+
+                        LogosIconButton {
+                            id: settingsButton
+                            objectName: "welcomePage.settings"
+                            visible: root.launcher && !d.searching
+                            size: d.filterButtonSize
+                            iconSize: d.filterIconSize
+                            iconSource: LogosIcons.settings
+                            Accessible.name: qsTr("Settings")
+                            onClicked: root.home.openSettings()
+
+                            LogosToolTip {
+                                text: qsTr("Settings")
+                                placement: LogosToolTip.Bottom
+                                visible: settingsButton.hovered
+                            }
+                        }
                     }
                 }
 
@@ -217,7 +248,7 @@ Item {
                 LogosCardGrid {
                     objectName: "welcomePage.actions"
                     Layout.fillWidth: true
-                    visible: !d.searching
+                    visible: !d.searching && root.catalogAvailable
                     minimumCellWidth: 300
                     spacing: d.cardGap
 
@@ -254,7 +285,21 @@ Item {
                     }
                 }
 
-                // Results occupy the same slot as Recently Closed — only one is ever
+                ColumnLayout {
+                    objectName: "welcomePage.allApps"
+                    Layout.fillWidth: true
+                    spacing: d.sectionGap
+                    visible: !d.searching && d.allApps.length > 0
+
+                    SectionTitle { text: qsTr("All Apps") }
+
+                    AppTiles {
+                        tileName: "welcomePage.app."
+                        apps: d.allApps
+                    }
+                }
+
+                // Results occupy the same slot as the apps above — only one is ever
                 // visible. With no filter both groups show; a chip narrows to one.
                 ColumnLayout {
                     objectName: "welcomePage.searchResults"
@@ -346,7 +391,7 @@ Item {
 
                 appData: ({
                     name: appTile.modelData.name,
-                    displayName: appTile.modelData.displayName || appTile.modelData.name,
+                    displayName: d.shownName(appTile.modelData),
                     iconUrl: appTile.modelData.iconPath || "",
                     supportsFullBleedIcon: appTile.modelData.supportsFullBleedIcon === true,
                     isInstalled: true,
@@ -355,6 +400,8 @@ Item {
                     installType: ""
                 })
 
+                // Not openApp: it reads the catalogue first, and an installed
+                // app opens without it.
                 onAppClicked: (name) => root.home.reopenApp(name)
             }
         }

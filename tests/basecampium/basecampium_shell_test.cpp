@@ -1,7 +1,7 @@
 // Basecampium (shells/basecampium/), loaded as Basecamp loads a shell and run
 // on shell-preview's fixture host: a tab bar with the New tab, marked, over
-// Home's Welcome page; Settings, when Basecamp shows it, with its own tab; a
-// click on the New tab brings the Welcome page back; and the core's
+// Home's Welcome page, which lists the apps and opens Settings, with its own
+// tab; a click on the New tab brings the Welcome page back; and the core's
 // shortcuts reach the page in front (Ctrl+K, search).
 
 #include "FixtureShellHost.h"
@@ -146,14 +146,22 @@ private slots:
         QTRY_COMPARE(activated.size(), 1);
     }
 
-    // Shown by Basecamp (a link, an intent), Settings has its own tab; a
-    // click on the New tab, where it is drawn, brings the Welcome page back.
-    void theNewTabLeavesSettings()
+    // With no sidebar, the New tab is the launcher: every installed app.
+    void theNewTabListsTheApps()
     {
-        bool shown = false;
-        QVERIFY(QMetaObject::invokeMethod(frame(), "go", Q_RETURN_ARG(bool, shown),
-                                          Q_ARG(QString, QStringLiteral("settings"))));
-        QVERIFY(shown);
+        QQuickItem* apps = findIn(newTab(), QStringLiteral("welcomePage.allApps"));
+        QVERIFY(apps && apps->isVisible());
+        QVERIFY(findIn(newTab(), QStringLiteral("welcomePage.app.package_manager_ui")));
+    }
+
+    // Opened from the New tab, Settings has its own tab; a click on the New
+    // tab, where it is drawn, brings the Welcome page back.
+    void theNewTabOpensSettingsAndComesBack()
+    {
+        QQuickItem* settings = findIn(newTab(), QStringLiteral("welcomePage.settings"));
+        QVERIFY(settings && settings->isVisible());
+        const QPointF middle(settings->width() / 2, settings->height() / 2);
+        QTest::mouseClick(newTab(), Qt::LeftButton, {}, settings->mapToScene(middle).toPoint());
         QTRY_COMPARE(tabCount(), 2);
         QCOMPARE(marked(), 1);
         QTRY_VERIFY(!newTab()->isVisible());

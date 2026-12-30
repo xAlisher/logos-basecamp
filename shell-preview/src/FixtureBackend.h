@@ -136,6 +136,7 @@ public:
     Q_INVOKABLE bool discoverApps();
     Q_INVOKABLE bool managePackages();
     Q_INVOKABLE bool showAllResults(const QString& kind, const QString& query);
+    Q_INVOKABLE bool openSettings();
 
 signals:
     void catalogLoadingChanged();

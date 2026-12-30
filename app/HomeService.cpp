@@ -115,3 +115,8 @@ bool HomeService::showAllResults(const QString& kind, const QString& query)
     if (kind == QLatin1String("package")) return m_host->showPackages();
     return false;
 }
+
+bool HomeService::openSettings()
+{
+    return m_host->showSettings();
+}

@@ -150,6 +150,7 @@ void ShellCore::setupOverlays()
     m_offlineToast->setAttribute(Qt::WA_AlwaysStackOnTop);
     m_offlineToast->setAttribute(Qt::WA_TranslucentBackground);
     m_offlineToast->setClearColor(Qt::transparent);
+    m_offlineToast->setFocusPolicy(Qt::NoFocus);
     m_offlineToast->setVisible(false);
     ShellDevQml::load(m_offlineToast,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/OfflineToast.qml")),
@@ -187,6 +188,7 @@ void ShellCore::setupOverlays()
     // normal UI; flipped off in onOverlayActiveChanged while a dialog
     // is visible so the dialog itself can receive clicks.
     m_overlayWidget->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_overlayWidget->setFocusPolicy(Qt::NoFocus);   // a dialog is given it (syncKeyboard)
     m_overlayWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
     ShellDevQml::load(m_overlayWidget,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/OverlayDialogs.qml")),

@@ -40,7 +40,7 @@ pkgs.stdenv.mkDerivation {
   checkPhase = ''
     runHook preCheck
     export QT_QPA_PLATFORM=offscreen
-    # shortcut_bridge_test's panes use QtQuick.Controls.
+    # shortcut_bridge_test's panes and shell_core_test's dialog use QtQuick.Controls.
     export QML2_IMPORT_PATH="${pkgs.qt6.qtdeclarative}/${pkgs.qt6.qtbase.qtQmlPrefix}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
     ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
       export QT_PLUGIN_PATH="${pkgs.qt6.qtbase}/${pkgs.qt6.qtbase.qtPluginPrefix}"

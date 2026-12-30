@@ -10,6 +10,7 @@
 #include "ViewPlacement.h"
 #include <ThemeManager.h>
 
+#include <QApplication>
 #include <QAbstractItemModel>
 #include <QQuickWidget>
 #include <QQmlContext>
@@ -150,6 +151,7 @@ void ShellCore::setupOverlays()
     m_offlineToast->setAttribute(Qt::WA_AlwaysStackOnTop);
     m_offlineToast->setAttribute(Qt::WA_TranslucentBackground);
     m_offlineToast->setClearColor(Qt::transparent);
+    m_offlineToast->setFocusPolicy(Qt::NoFocus);
     m_offlineToast->setVisible(false);
     ShellDevQml::load(m_offlineToast,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/OfflineToast.qml")),
@@ -171,6 +173,12 @@ void ShellCore::setupOverlays()
     }
     // It follows the frame's content, which the layouts size after the window.
     if (QWidget* area = m_frame->contentArea()) area->installEventFilter(this);
+    // Nothing behind takes the keyboard from what covers it, as a Tab past the
+    // setup's last button would.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        QQuickWidget* over = viewOverFrame();
+        if (over && now && m_frame && m_frame->isAncestorOf(now)) over->setFocus(Qt::TabFocusReason);
+    });
     updateOfflineToast();
 
     // === OVERLAY DIALOGS (QML) ===
@@ -187,6 +195,7 @@ void ShellCore::setupOverlays()
     // normal UI; flipped off in onOverlayActiveChanged while a dialog
     // is visible so the dialog itself can receive clicks.
     m_overlayWidget->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_overlayWidget->setFocusPolicy(Qt::NoFocus);   // a dialog is given it (syncKeyboard)
     m_overlayWidget->rootContext()->setContextProperty("backend", m_host->backendObject());
     ShellDevQml::load(m_overlayWidget,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Shell/Basecamp/Shell/OverlayDialogs.qml")),

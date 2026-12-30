@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QQuickWindow>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -110,9 +111,15 @@ private slots:
                 property rect contentArea
                 signal overlayActiveChanged(bool active)
                 onAnyDialogOpenChanged: overlayActiveChanged(anyDialogOpen)
-                Dialog { id: dialog; modal: true; closePolicy: Popup.CloseOnEscape; width: 90; height: 90 }
+                Dialog { id: dialog; modal: true; closePolicy: Popup.CloseOnEscape; width: 90; height: 90; Button { text: "Close"; onClicked: dialog.close() } }
             })"));
-        QVERIFY(write("OnboardingShell.qml", "import QtQuick\nItem { signal finished() }\n"));
+        QVERIFY(write("OnboardingShell.qml", R"(
+            import QtQuick
+            import QtQuick.Controls.Basic
+            Item {
+                signal finished()
+                Row { Button { objectName: "first" } Button { objectName: "last" } }
+            })"));
         qputenv("DEV_QML_PATH", m_qml.path().toUtf8());
         qputenv("LOGOS_QML_HOT_RELOAD", "0");
     }
@@ -151,6 +158,13 @@ private slots:
             QVERIFY(before->hasFocus());
         }
 
+        // Its buttons are a Tab away.
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTest::keyClick(shell.core.windowHandle(), Qt::Key_Tab);
+        QTest::keyClick(shell.core.windowHandle(), Qt::Key_Space);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
         // Without a dialog, a tooltip leaves the keyboard where it is.
         emit shell.frame->tooltipRequested("Chat", {});
         QVERIFY(other->hasFocus());
@@ -163,6 +177,35 @@ private slots:
         other->move(-2000, 0);
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(view->hasFocus());
+    }
+
+    // A toast lets the keyboard be where it is: a click on it, as on its link
+    // or its close button, takes no more than the click.
+    void aClickOnAToastLeavesTheKeyboard()
+    {
+        Shell shell;
+        shell.core.resize(400, 300);
+        auto* app = new QPushButton(shell.frame->area);
+        app->show();
+        shell.core.show();
+        QVERIFY(QTest::qWaitForWindowActive(&shell.core));
+        QQuickWidget* overlay = nullptr;
+        for (auto* view : shell.core.findChildren<QQuickWidget*>())
+            if (view->rootObject() && view->rootObject()->property("dialog").isValid()) overlay = view;
+        QVERIFY(overlay);
+        app->setFocus();
+        QVERIFY(overlay->rootObject()->setProperty("toastRect", QRectF(100, 100, 80, 40)));
+        QTRY_VERIFY(overlay->isVisible());
+        QTest::mouseClick(overlay, Qt::LeftButton, {}, {120, 120});
+        QVERIFY(app->hasFocus());
+        QCOMPARE(shell.core.childAt(120, 120), overlay);
+
+        auto* offline = shell.core.findChild<QQuickWidget*>("offlineToast");
+        QVERIFY(offline);
+        offline->setGeometry(100, 200, 80, 40);
+        offline->show();
+        QTest::mouseClick(offline, Qt::LeftButton, {}, {20, 20});
+        QVERIFY(app->hasFocus());
     }
 
     // The first-run setup has it from the start.
@@ -185,6 +228,15 @@ private slots:
         QVERIFY(setup && setup->rootObject());
         QVERIFY(setup->rootObject()->metaObject()->indexOfSignal("finished()") >= 0);
         QVERIFY(!app->hasFocus());
+        // Tab stays in it: past the last button is the first again.
+        QStringList reached;
+        for (int i = 0; i < 3; ++i) {
+            QTest::keyClick(window.windowHandle(), Qt::Key_Tab);
+            QCOMPARE(window.focusWidget(), setup);
+            const QQuickItem* item = setup->quickWindow()->activeFocusItem();
+            reached << (item ? item->objectName() : QString());
+        }
+        QCOMPARE(reached, (QStringList{"first", "last", "first"}));
         QVERIFY(QMetaObject::invokeMethod(setup->rootObject(), "finished"));
         QCOMPARE(window.focusWidget(), view);
     }

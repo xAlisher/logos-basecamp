@@ -60,11 +60,12 @@ QQuickItem* findIn(QQuickWidget* view, const QString& objectName)
 
 // An app with a text field, the focus in it, and shortcuts of its own that
 // write in it.
-QQuickWidget* appWithKeys(const QStringList& keys = {})
+QQuickWidget* appWithKeys(const QStringList& keys = {},
+                          const QString& kind = "Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n")
 {
-    QString qml = QStringLiteral("import QtQuick\nItem { TextInput { id: field; objectName: \"field\"; focus: true }\n");
-    for (const QString& key : keys)
-        qml += QStringLiteral("Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n").arg(key);
+    QString qml = QStringLiteral("import QtQuick\nimport QtQuick.Controls.Basic\n"
+                                 "Item { TextInput { id: field; objectName: \"field\"; focus: true }\n");
+    for (const QString& key : keys) qml += kind.arg(key);
     auto* view = new QQuickWidget;
     view->setSource(QUrl(QStringLiteral("data:text/plain,") + (qml + QLatin1Char('}')).toUtf8().toPercentEncoding()));
     return view;
@@ -1202,33 +1203,72 @@ private slots:
         QVERIFY(!fullScreen());
     }
 
-    // While it is in front, and at every press.
+    // While it is in front, and at every press; but not those for the tabs.
     void anAppKeepsItsOwnKeys()
     {
         Shell shell;
         QVERIFY(shell.bindKeys());
-        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+T", "Ctrl+W"}));
+        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+2", "Ctrl+,"}));
         QWidget* notes = shell.open("notes_ui", appWithKeys());
         shell.press(Qt::Key_1);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
-        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_T);
-        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_W);
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_2);
+        for (int i = 0; i < 3; ++i) shell.press(Qt::Key_Comma);
         shell.press(Qt::Key_K);
-        QCOMPARE(written(chat), QStringLiteral("Ctrl+T Ctrl+T Ctrl+T Ctrl+W Ctrl+W Ctrl+W Ctrl+K "));
-        QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes"}));
-        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList());
+        QCOMPARE(written(chat), QStringLiteral("Ctrl+2 Ctrl+2 Ctrl+2 Ctrl+, Ctrl+, Ctrl+, Ctrl+K "));
+        QCOMPARE(shell.marked(), QStringLiteral("Chat"));
 
         // Behind, it has none.
-        shell.press(Qt::Key_2);
+        shell.press(Qt::Key_9);
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));
-        shell.press(Qt::Key_T);
+        shell.press(Qt::Key_K);
         QCOMPARE(shell.marked(), QStringLiteral("New tab"));
-        shell.press(Qt::Key_1);
-        shell.press(Qt::Key_2);
-        shell.press(Qt::Key_W);
-        QCOMPARE(shell.basecamp.host->calls.filter("unload"), QStringList{"unload notes_ui"});
         QCOMPARE(written(chat).count("Ctrl"), 7);
         QCOMPARE(written(notes), QString());
+    }
+
+    void noAppHasTheTabsKeys_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("shortcuts") << "Shortcut { sequence: \"%1\"; onActivated: field.text += \"%1 \" }\n";
+        QTest::newRow("actions") << "Action { shortcut: \"%1\"; onTriggered: field.text += \"%1 \" }\n";
+    }
+    void noAppHasTheTabsKeys()
+    {
+        QFETCH(QString, kind);
+#ifdef Q_OS_MACOS
+        const QString tabKey = QStringLiteral("Meta+Tab");
+        constexpr auto tabModifier = Qt::MetaModifier;
+#else
+        const QString tabKey = QStringLiteral("Ctrl+Tab");
+        constexpr auto tabModifier = Qt::ControlModifier;
+#endif
+        Shell shell;
+        shell.basecamp.host->launcher << QVariantMap{{"name", "notes_ui"}};
+        QVERIFY(shell.bindKeys());
+        const QStringList keys{"Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", tabKey};
+        QWidget* chat = shell.open("chat_ui", appWithKeys(keys, kind));
+        for (int time = 0; time < 3; ++time) {
+            shell.open("notes_ui", appWithKeys());
+            shell.close("notes_ui");
+            QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+            shell.basecamp.host->calls.clear();
+            shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            QCoreApplication::processEvents();
+            QCOMPARE(shell.basecamp.host->calls, QStringList{"load notes_ui"});
+            shell.press(Qt::Key_T);
+            QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            shell.press(Qt::Key_Tab, tabModifier);
+            QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+            shell.press(Qt::Key_Tab, tabModifier);
+            QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            shell.press(Qt::Key_W);
+            QCOMPARE(shell.tabs(), QStringList{"Chat"});
+            shell.basecamp.host->calls.clear();
+            shell.press(Qt::Key_W);
+            QCOMPARE(shell.basecamp.host->calls, QStringList{"unload chat_ui"});
+        }
+        QCOMPARE(written(chat), QString());
     }
 
     // A dialog over the frame, or a tab's menu, has the keyboard.

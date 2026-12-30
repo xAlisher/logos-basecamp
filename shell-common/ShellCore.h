@@ -114,6 +114,8 @@ private:
     bool          m_offlineToastClosed = false;
 
     ShortcutBridge* m_shortcutBridge = nullptr;
+    // A dialog, or the first-run onboarding, while it covers the frame.
+    QQuickWidget* viewOverFrame() const;
 
     // Installs and switches themes. Given only to the Settings view, where
     // Settings → Appearance lives: apps may read the theme, not change it.

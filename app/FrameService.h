@@ -215,7 +215,7 @@ private:
     void announceFront(const QString& name);
     void reopenLastQuit();
     // Came, didn't, or was closed before.
-    void reopenEnded(const QString& name);
+    void comingEnded(const QString& name);
     // All are back: a start that lasts from here is a good one.
     void settleReopening();
     void keepOpenAppsNow();
@@ -253,6 +253,8 @@ private:
     bool m_lastStartUnfinished = false;
     bool m_restoreAsked = false;
     bool m_quitting = false;
+    // Opened, and not here yet.
+    QStringList m_opening;
     // Coming back, kept in their places meanwhile; loaded once the installed
     // apps are known (m_reopenStarted).
     QStringList m_reopening;

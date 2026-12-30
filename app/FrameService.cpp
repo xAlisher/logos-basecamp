@@ -184,6 +184,11 @@ bool FrameService::open(const QString& name)
     }
     // On its way: in front once it arrives.
     m_opened = name;
+    // Among those coming before it is in front, for a frame to show it.
+    if (!m_opening.contains(name) && !m_reopening.contains(name)) {
+        m_opening << name;
+        emit comingAppsChanged();
+    }
     waitFor(name);
     load(name);
     return true;
@@ -200,7 +205,7 @@ bool FrameService::close(const QString& name)
     if (!isOnItsWay(name)) return false;
     if (!m_asked.removeOne(name)) m_unwanted << name;
     emit loadingAppsChanged();
-    reopenEnded(name);
+    comingEnded(name);
     if (m_front == name) setFront({});
     return true;
 }
@@ -331,7 +336,7 @@ void FrameService::appOpened(const QString& name)
         if (!back || name == m_opened) goTo(ShellSection::Workspace);
         announceFront(name);
     }
-    reopenEnded(name);
+    comingEnded(name);
 }
 
 void FrameService::appGoing(const QString& name)
@@ -381,7 +386,7 @@ void FrameService::appFailed(const QString& name)
         setFront(isOpen(m_behind) || m_reopening.contains(m_behind) ? m_behind : QString());
     }
     // Before the reopen starts, one replaced at start is still to reopen.
-    if (m_reopenStarted) reopenEnded(name);
+    if (m_reopenStarted || !m_reopening.contains(name)) comingEnded(name);
 }
 
 void FrameService::present(const QString& name)
@@ -521,12 +526,12 @@ void FrameService::reopenLastQuit()
 
 QVariantList FrameService::comingApps() const
 {
+    QStringList names = m_lastQuit.order;
+    names.removeIf([this](const QString& name) { return !m_reopening.contains(name); });
     QVariantList rows;
-    for (const QString& name : m_lastQuit.order) {
-        if (!m_reopening.contains(name)) continue;
+    for (const QString& name : names + m_opening)
         rows << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("title"), titleOf(name)},
                             {QStringLiteral("iconPath"), iconPathOf(name)}};
-    }
     return rows;
 }
 
@@ -543,8 +548,9 @@ QString FrameService::iconPathOf(const QString& name) const
     return icon.isEmpty() && !m_reopenStarted ? m_lastQuit.icons.value(name) : icon;
 }
 
-void FrameService::reopenEnded(const QString& name)
+void FrameService::comingEnded(const QString& name)
 {
+    if (m_opening.removeOne(name)) emit comingAppsChanged();
     if (!m_reopening.removeOne(name)) return;
     emit comingAppsChanged();
     keepOpenAppsNow();

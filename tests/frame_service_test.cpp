@@ -862,6 +862,47 @@ private slots:
         QTRY_COMPARE(frame.host->calls.last(), QString("load d_ui"));
     }
 
+    // One opened is among those coming, before it is said to be in front, until
+    // it opens, doesn't come or is closed; a section's app never is.
+    void anOpenedAppIsComing()
+    {
+        SlowFrame frame;
+        frame.host->titles.insert("chat_ui", "Chat");
+        frame.host->icons.insert("chat_ui", "file:///chat.png");
+        QStringList atFront;
+        connect(frame.service.get(), &FrameService::frontChanged, this,
+                [&] { atFront = names(frame.service->comingApps()); });
+        QSignalSpy coming(frame.service.get(), &FrameService::comingAppsChanged);
+        QVERIFY(frame.service->open("chat_ui"));
+        QCOMPARE(frame.service->comingApps(), (QVariantList{QVariantMap{
+            {"name", "chat_ui"}, {"title", "Chat"}, {"iconPath", "file:///chat.png"}}}));
+        QCOMPARE(atFront, QStringList{"chat_ui"});
+        QCOMPARE(coming.size(), 1);
+        QVERIFY(frame.service->open("chat_ui"));
+        QCOMPARE(coming.size(), 1);
+        QVERIFY(frame.service->open("notes_ui"));
+        QVERIFY(frame.service->open("calc_ui"));
+        QVERIFY(frame.service->go("package_manager"));
+        QCOMPARE(names(frame.service->comingApps()), (QStringList{"chat_ui", "notes_ui", "calc_ui"}));
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+
+        frame.comes("chat_ui");
+        QCOMPARE(names(frame.service->comingApps()), (QStringList{"notes_ui", "calc_ui"}));
+        QTRY_COMPARE(frame.host->calls.last(), QString("load notes_ui"));
+        frame.fails("notes_ui");
+        QCOMPARE(names(frame.service->comingApps()), QStringList{"calc_ui"});
+        QVERIFY(frame.service->close("calc_ui"));
+        QCOMPARE(frame.service->comingApps(), QVariantList());
+        QCOMPARE(coming.size(), 6);
+
+        // One coming back that is opened is still that one.
+        QTemporaryDir dir;
+        SlowFrame back;
+        back.restore(dir.filePath("open-apps.ini"), {"a_ui", "b_ui"}, {});
+        QVERIFY(back.service->open("b_ui"));
+        QCOMPARE(names(back.service->comingApps()), (QStringList{"a_ui", "b_ui"}));
+    }
+
     // Before the installed apps are known, their titles and icons are the last
     // quit's; then the host's.
     void theirTitlesAreKnownAtOnce()

@@ -62,7 +62,8 @@ test shell's `TestShellView`, `TestShellFrame` and `Basecamp.TestShell`.
    - Settings, `views().settings()`, and the section shown, `api()->section()`
      (`sectionChanged`);
    - the app in front, `api()->front()` (`frontChanged`); one on its way has
-     no view yet, so what shows stays until it comes or fails;
+     no view yet: show that it loads (`api()->comingApps()` has its title and
+     icon), or leave what shows until it comes or fails;
    - a stopped app's panel, `views().stoppedPanel(name)`, in its view's place
      (the row's `dataChanged`).
 

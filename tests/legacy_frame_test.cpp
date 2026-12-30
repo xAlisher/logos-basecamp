@@ -7,12 +7,15 @@
 
 #include "FrameClient.h"
 #include "LegacyFrame.h"
+#include "ShortcutBridge.h"
 #include "ShellViews.h"
 #include "WorkspaceArea.h"
 #include "fake_frame_host.h"
 
 #include <QDockWidget>
 #include <QPointer>
+#include <QQuickItem>
+#include <QQuickWidget>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -42,9 +45,8 @@ struct Legacy {
 
     // As the host has it: the view, then its row. The frame owns the view
     // once placed. Its section is Basecamp's to say.
-    QWidget* open(const QString& name, const QString& title = {})
+    QWidget* open(const QString& name, const QString& title = {}, QWidget* view = new QWidget)
     {
-        auto* view = new QWidget;
         views.setView(name, view);
         basecamp.host->titles.insert(name, title.isEmpty() ? name + " title" : title);
         service().appOpened(name);
@@ -224,6 +226,65 @@ private slots:
         legacy.service().appFailed("wallet_ui");
         QCOMPARE(legacy.service().front(), QString("notes_ui"));
         QVERIFY(legacy.service().isOnScreen("notes_ui"));
+    }
+
+    // Side by side several are on screen. The one with the keyboard is in
+    // front, for its keys, and stays so while the sidebar has the keyboard.
+    void ofTwoAppsSideBySideTheOneWithTheKeyboardIsInFront_data()
+    {
+        QTest::addColumn<QByteArray>("key");
+        QTest::newRow("an action") << QByteArray("Action { shortcut: \"Ctrl+S\"; onTriggered: ++root.hits }");
+        QTest::newRow("a shortcut") << QByteArray("Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits }");
+    }
+    void ofTwoAppsSideBySideTheOneWithTheKeyboardIsInFront()
+    {
+        QFETCH(QByteArray, key);
+        Legacy legacy;
+        legacy.frame->resize(1200, 700);
+        legacy.frame->show();
+        QVERIFY(QTest::qWaitForWindowActive(legacy.frame.get()));
+        const auto open = [&](const QString& name) {
+            auto* view = new QQuickWidget;
+            view->setSource(QUrl(QString::fromLatin1("data:text/plain," + QByteArray(
+                "import QtQuick\nimport QtQuick.Controls.Basic\nItem { id: root; property int hits: 0\n" + key + "\n}").toPercentEncoding())));
+            legacy.open(name, {}, view);
+            return view;
+        };
+        const auto hits = [](QQuickWidget* view) { return view->rootObject() ? view->rootObject()->property("hits").toInt() : -1; };
+        QQuickWidget* chat = open("chat_ui");
+        QQuickWidget* zeta = open("zeta_ui");
+        QTest::keyClick(legacy.workspace(), Qt::Key_L, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(legacy.workspace()->layoutMode(), QString("sideBySide"));
+        QTest::qWait(300);
+        ShortcutBridge bridge(legacy.frame.get(), [&legacy] { return legacy.frame->viewInFront(); });
+        connect(legacy.frame.get(), &ShellFrame::viewInFrontChanged, &bridge, &ShortcutBridge::rebindDeferred);
+        QSignalSpy changed(legacy.frame.get(), &ShellFrame::viewInFrontChanged);
+        auto* sidebar = new QWidget(legacy.frame.get());
+        sidebar->setFocusPolicy(Qt::StrongFocus);
+        sidebar->show();
+
+        for (QQuickWidget* view : {zeta, chat, zeta}) {
+            changed.clear();
+            view->setFocus();
+            QCOMPARE(legacy.frame->viewInFront(), view);
+            QCOMPARE(changed.size(), 1);
+            QTest::qWait(50);
+            const int before = hits(view);
+            const int others = hits(view == zeta ? chat : zeta);
+            for (int i = 0; i < 4; ++i) QTest::keyClick(legacy.frame->windowHandle(), Qt::Key_S, Qt::ControlModifier);
+            QCOMPARE(hits(view), before + 4);
+            QCOMPARE(hits(view == zeta ? chat : zeta), others);
+            QVERIFY(view->hasFocus());
+            sidebar->setFocus();
+            QCOMPARE(legacy.frame->viewInFront(), view);
+            view->setFocus();
+            QCOMPARE(changed.size(), 1);
+        }
+
+        // Closed, the other one is.
+        legacy.service().appClosed("zeta_ui");
+        legacy.views.remove("zeta_ui");
+        QCOMPARE(legacy.frame->viewInFront(), chat);
     }
 
     void theFramesRequestsGoToBasecamp()

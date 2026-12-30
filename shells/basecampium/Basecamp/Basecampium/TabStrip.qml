@@ -22,6 +22,8 @@ LogosSurface {
     // What a tab's title cut off, or the +, says: below a place in this view,
     // or hidden, without text. This view is too low for it.
     signal tooltipRequested(string text, real x, real y)
+    // At a place in this view.
+    signal menuRequested(string key, real x, real y)
 
     slot: "background"
     color: Theme.palette.background
@@ -63,6 +65,8 @@ LogosSurface {
             model: root.tabs
 
             LogosBrowserTab {
+                id: tab
+
                 required property string key
                 required property string title
                 required property string iconPath
@@ -80,6 +84,21 @@ LogosSurface {
                 closable: !isNewTab || openTabs.count > 1
                 onClicked: root.tabClicked(key)
                 onCloseRequested: root.closeRequested(key)
+                // A finger's right click.
+                onPressAndHold: openMenu(pressX, pressY)
+
+                function openMenu(x: real, y: real) {
+                    const at = mapToItem(root, x, y)
+                    root.menuRequested(key, at.x, at.y)
+                }
+
+                // Not a TapHandler, to which a finger's tap is a click of any
+                // button.
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    onClicked: mouse => tab.openMenu(mouse.x, mouse.y)
+                }
             }
         }
     }

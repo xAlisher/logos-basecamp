@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 // The tabs of Basecampium's bar, in the order they opened: a tab for each app
 // open in the workspace, by its name, and one for each section shown, the
@@ -40,6 +41,10 @@ public:
     // The tab to show once this one goes: the next, else the one before, else
     // the New tab.
     QString beside(const QString& key) const;
+    // None for a tab that has gone, as a menu's may meanwhile.
+    QStringList others(const QString& key) const;
+    // Those to its right.
+    QStringList after(const QString& key) const;
 
     // Last, but before the New tab.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});

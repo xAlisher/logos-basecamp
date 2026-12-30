@@ -62,6 +62,20 @@ QString BasecampiumTabs::beside(const QString& key) const
     return row > 0 ? m_tabs.at(row - 1).key : newTab();
 }
 
+QStringList BasecampiumTabs::others(const QString& key) const
+{
+    QStringList keys;
+    if (!contains(key)) return keys;
+    for (const Tab& tab : m_tabs)
+        if (tab.key != key) keys << tab.key;
+    return keys;
+}
+
+QStringList BasecampiumTabs::after(const QString& key) const
+{
+    return others(key).mid(rowOf(key));
+}
+
 void BasecampiumTabs::add(const QString& key, const QString& title, const QString& iconPath)
 {
     if (contains(key)) return;

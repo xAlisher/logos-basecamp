@@ -43,6 +43,7 @@ qt_add_qml_module(basecampium_qml
     IMPORT_PATH ${CMAKE_CURRENT_BINARY_DIR}/shell-common
     QML_FILES
         Basecamp/Basecampium/TabStrip.qml
+        Basecamp/Basecampium/TabMenu.qml
         Basecamp/Basecampium/NewTab.qml
 )
 

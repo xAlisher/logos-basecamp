@@ -45,6 +45,8 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
         connect(strip, SIGNAL(newTabRequested()), this, SLOT(showNewTab()));
         connect(strip, SIGNAL(tooltipRequested(QString,double,double)),
                 this, SLOT(showTabTip(QString,qreal,qreal)));
+        connect(strip, SIGNAL(menuRequested(QString,double,double)),
+                this, SLOT(openTabMenu(QString,qreal,qreal)));
     });
 
     m_pages = new QStackedWidget(this);
@@ -84,7 +86,8 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
     connect(m_workspace, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
 }
 
-QQuickWidget* BasecampiumFrame::makeView(const QString& objectName, const QString& file, const Wire& wire)
+QQuickWidget* BasecampiumFrame::makeView(const QString& objectName, const QString& file, const Wire& wire,
+                                         Backdrop backdrop)
 {
     auto* view = new QQuickWidget(this);
     view->setObjectName(objectName);
@@ -92,8 +95,14 @@ QQuickWidget* BasecampiumFrame::makeView(const QString& objectName, const QStrin
     view->rootContext()->setContextProperty(QStringLiteral("frame"), api()->service());
     // For Home's service (`backend.home`) and the UI suites.
     view->rootContext()->setContextProperty("backend", backend());
-    ThemeColours::clearToBackground(view);
-    if (ShellPicture* picture = ShellPicture::current()) picture->show(view);
+    if (backdrop == Backdrop::None) {
+        view->setAttribute(Qt::WA_AlwaysStackOnTop);
+        view->setAttribute(Qt::WA_TranslucentBackground);
+        view->setClearColor(Qt::transparent);
+    } else {
+        ThemeColours::clearToBackground(view);
+        if (ShellPicture* picture = ShellPicture::current()) picture->show(view);
+    }
     ShellDevQml::load(view,
         QUrl(QStringLiteral("qrc:/qt/qml/Basecamp/Basecampium/Basecamp/Basecampium/") + file),
         [this, view, wire](QObject* root) {
@@ -253,6 +262,67 @@ void BasecampiumFrame::closeTab(const QString& key)
     if (next == key) return;
     if (key == m_tabs->current()) showTab(next);
     m_tabs->remove(key);
+}
+
+void BasecampiumFrame::closeOtherTabs(const QString& key)
+{
+    closeTabs(m_tabs->others(key), key);
+}
+
+void BasecampiumFrame::closeTabsAfter(const QString& key)
+{
+    closeTabs(m_tabs->after(key), key);
+}
+
+// The one kept shows first, or the neighbours of those that go show in turn.
+void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
+{
+    if (keys.contains(m_tabs->current())) showTab(kept);
+    for (const QString& key : keys) closeTab(key);
+}
+
+void BasecampiumFrame::makeTabMenu()
+{
+    m_menu = makeView(QStringLiteral("basecampium.tabMenuView"), QStringLiteral("TabMenu.qml"),
+                      [this](QQuickWidget* view, QQuickItem* menu) {
+        // Reloaded while open too: the new one isn't.
+        view->hide();
+        connect(menu, SIGNAL(closeRequested(QString)), this, SLOT(closeTab(QString)));
+        connect(menu, SIGNAL(closeOthersRequested(QString)), this, SLOT(closeOtherTabs(QString)));
+        connect(menu, SIGNAL(closeAfterRequested(QString)), this, SLOT(closeTabsAfter(QString)));
+        connect(menu, SIGNAL(dismissed()), this, SLOT(hideTabMenu()));
+    }, Backdrop::None);
+}
+
+// `x`, `y`: in the tab bar's view.
+void BasecampiumFrame::openTabMenu(const QString& key, qreal x, qreal y)
+{
+    if (!m_menu) makeTabMenu();
+    QObject* menu = m_menu->rootObject();
+    if (!menu || !m_tabs->contains(key)) return;
+    menu->setProperty("key", key);
+    menu->setProperty("closable", m_tabs->beside(key) != key);
+    menu->setProperty("hasOthers", m_tabs->rowCount() > 1);
+    menu->setProperty("hasTabsAfter", !m_tabs->after(key).isEmpty());
+    m_menu->setGeometry(rect());
+    m_menu->show();
+    m_menu->raise();
+    m_menu->setFocus(Qt::PopupFocusReason);
+    const QPointF at = m_strip->mapTo(this, QPointF(x, y));
+    QMetaObject::invokeMethod(menu, "open", Q_ARG(QVariant, at.x()), Q_ARG(QVariant, at.y()));
+}
+
+void BasecampiumFrame::hideTabMenu()
+{
+    // The press that opened it had put the focus there.
+    if (m_menu->hasFocus()) m_strip->setFocus(Qt::PopupFocusReason);
+    m_menu->hide();
+}
+
+void BasecampiumFrame::resizeEvent(QResizeEvent* event)
+{
+    ShellFrame::resizeEvent(event);
+    if (m_menu) m_menu->setGeometry(rect());
 }
 
 // Whatever Basecamp answers: an app on its way keeps the front, and shows

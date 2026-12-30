@@ -31,18 +31,31 @@ public:
     QQuickWidget* viewInFront() const override;
     QWidget* contentArea() const override;
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private slots:
     // What the tab bar asks for, by the tab's key (BasecampiumTabs).
     void showTab(const QString& key);
     void closeTab(const QString& key);
+    void closeOtherTabs(const QString& key);
+    void closeTabsAfter(const QString& key);
+    void openTabMenu(const QString& key, qreal x, qreal y);
+    void hideTabMenu();
     void showNewTab();
     void showTabTip(const QString& text, qreal x, qreal y);
 
 private:
+    // What a view shows where its QML draws nothing: the theme's background,
+    // or what lies under it.
+    enum class Backdrop { Theme, None };
     // A view of this shell's QML, bound to Basecamp's services. `wire` gets
     // its root item, again after each hot reload.
     using Wire = std::function<void(QQuickWidget* view, QQuickItem* root)>;
-    QQuickWidget* makeView(const QString& objectName, const QString& file, const Wire& wire = {});
+    QQuickWidget* makeView(const QString& objectName, const QString& file, const Wire& wire = {},
+                           Backdrop backdrop = Backdrop::Theme);
+    void makeTabMenu();
+    void closeTabs(const QStringList& keys, const QString& kept);
     // "Loading…", on one of the stacks.
     QWidget* makeWaiting(const QString& objectName, QStackedWidget* pages);
 
@@ -61,6 +74,7 @@ private:
 
     BasecampiumTabs* m_tabs = nullptr;
     QQuickWidget* m_strip = nullptr;
+    QQuickWidget* m_menu = nullptr;          // a tab's menu, once one was asked for
     QStackedWidget* m_pages = nullptr;       // the workspace, Settings, then sections
     QStackedWidget* m_workspace = nullptr;   // the New tab, then the apps
     QQuickWidget* m_newTab = nullptr;

@@ -194,6 +194,50 @@ struct Shell {
         basecamp.host->loading.removeOne(name);
         return open(name);
     }
+    // The menu open for a tab, or null.
+    QQuickWidget* menuView() const
+    {
+        auto* view = frame->findChild<QQuickWidget*>("basecampium.tabMenuView");
+        return view && view->isVisible() ? view : nullptr;
+    }
+    QObject* menu() const
+    {
+        return menuView() ? menuView()->rootObject()->findChild<QObject*>("basecampium.tabMenu.menu") : nullptr;
+    }
+    // "close", "closeOthers" or "closeAfter".
+    QQuickItem* menuItem(const char* name) const
+    {
+        QObject* open = menu();
+        for (int i = 0; open && i < open->property("count").toInt(); ++i) {
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(open, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+            if (item && item->objectName() == QLatin1String("basecampium.tabMenu.") + QLatin1String(name)) return item;
+        }
+        return nullptr;
+    }
+    bool choose(const char* name) const
+    {
+        QQuickItem* item = menuItem(name);
+        if (!item || !item->isEnabled()) return false;
+        menuView()->grabFramebuffer();
+        QTest::mouseClick(menuView(), Qt::LeftButton, {},
+                          item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        return QTest::qWaitFor([this] { return !menuView(); });
+    }
+    // The items that apply, as "close closeOthers closeAfter".
+    QString offered() const
+    {
+        QStringList names;
+        for (const char* name : {"close", "closeOthers", "closeAfter"})
+            if (QQuickItem* item = menuItem(name); item && item->isEnabled()) names << QLatin1String(name);
+        return names.join(' ');
+    }
+    bool openMenu(const QString& tabName) const
+    {
+        return click(tab(tabName), Qt::RightButton) && QTest::qWaitFor([this] {
+            return menu() && menu()->property("opened").toBool();
+        });
+    }
     // What shows, each time it changes.
     QList<QWidget*> shown;
     bool watching = false;
@@ -509,8 +553,176 @@ private slots:
         QCOMPARE(shell.workspace()->indexOf(panel), -1);
     }
 
-    // A finger's tap shows a tab, and does no more.
-    void aFingerTapsATab()
+    // A right click opens a tab's menu where it was, with what applies to it;
+    // the tab isn't chosen. Escape closes it, and the keys go back to the tab
+    // bar, which has them since the click.
+    void aTabHasAMenu()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        shell.open("notes_ui");
+        shell.frame->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(shell.frame.get()));
+        QVERIFY(shell.openMenu("basecampium.tab.chat_ui"));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.offered(), QString("close closeOthers closeAfter"));
+        QCOMPARE(shell.menuView()->geometry(), shell.frame->rect());
+        // Not the size of the tab bar's own view.
+        QQuickItem* tab = shell.tab("basecampium.tab.chat_ui");
+        const QPointF click = shell.tabsView()->mapTo(shell.frame.get(),
+            tab->mapToScene(QPointF(tab->width() / 2, tab->height() / 2)));
+        QVERIFY(qAbs(shell.menu()->property("x").toReal() - click.x()) <= 1);
+        QVERIFY(qAbs(shell.menu()->property("y").toReal() - click.y()) <= 1);
+        QVERIFY(shell.menu()->property("height").toReal() > shell.tabsView()->height());
+
+        QTest::keyClick(shell.menuView(), Qt::Key_Escape);
+        QTRY_VERIFY(!shell.menuView());
+        QCOMPARE(QApplication::focusWidget(), shell.tabsView());
+        // As after any click: without the keyboard's focus ring.
+        QVERIFY(!shell.tab("basecampium.tab.notes_ui")->property("visualFocus").toBool());
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+
+        // The last tab has none after it; the New tab alone has nothing.
+        QVERIFY(shell.openMenu("basecampium.tab.notes_ui"));
+        QCOMPARE(shell.offered(), QString("close closeOthers"));
+        QTest::keyClick(shell.menuView(), Qt::Key_Escape);
+        QTRY_VERIFY(!shell.menuView());
+        Shell empty;
+        QVERIFY(empty.openMenu("basecampium.newTab"));
+        QCOMPARE(empty.offered(), QString());
+    }
+
+    // Close asks Basecamp, as × does.
+    void theMenuClosesItsTab()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QWidget* notes = shell.open("notes_ui");
+        QVERIFY(shell.openMenu("basecampium.tab.chat_ui"));
+        QVERIFY(shell.choose("close"));
+        QCOMPARE(shell.basecamp.host->calls, QStringList{"unload chat_ui"});
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.workspace()->currentWidget(), notes);
+    }
+
+    // The others, sections and the New tab among them; the one kept shows at
+    // once, and none of the others on the way.
+    void theMenuClosesTheOtherTabs()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QWidget* notes = shell.open("notes_ui");
+        shell.open("calc_ui");
+        QVERIFY(shell.service().go("settings"));
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings", "New tab"}));
+        shell.basecamp.host->calls.clear();
+        shell.watch();
+
+        QVERIFY(shell.openMenu("basecampium.tab.notes_ui"));
+        QVERIFY(shell.choose("closeOthers"));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.basecamp.host->calls, (QStringList{"unload chat_ui", "unload calc_ui"}));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.shown, QList<QWidget*>{notes});
+    }
+
+    // Those to the right, and what showed stays if it isn't one of them.
+    void theMenuClosesTheTabsToTheRight()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        shell.open("notes_ui");
+        shell.open("calc_ui");
+        QVERIFY(shell.service().bringToFront("chat_ui"));
+        shell.watch();
+        QVERIFY(shell.openMenu("basecampium.tab.notes_ui"));
+        QVERIFY(shell.choose("closeAfter"));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+        QCOMPARE(shell.shown, QList<QWidget*>());
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+    }
+
+    // The tabs may change while the menu is open: one whose tab went closes
+    // nothing else, and the New tab stays if it is the last by then.
+    void aMenuOutlivesItsTabs()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        shell.open("notes_ui");
+        QVERIFY(shell.openMenu("basecampium.tab.chat_ui"));
+        QVERIFY(shell.close("chat_ui"));
+        shell.open("calc_ui");
+        QVERIFY(shell.choose("closeOthers"));
+        QCOMPARE(shell.basecamp.host->calls, QStringList());
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
+
+        QVERIFY(shell.click(shell.plus()));
+        QVERIFY(shell.openMenu("basecampium.newTab"));
+        QVERIFY(shell.close("notes_ui"));
+        QVERIFY(shell.close("calc_ui"));
+        QVERIFY(shell.choose("close"));
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("New tab"));
+    }
+
+    // A title cut off and the + have a tooltip, which the core shows below
+    // them: the bar's view is too low for it. A press puts it away.
+    void aCutOffTitleHasATooltip()
+    {
+        Shell shell;
+        QSignalSpy tips(shell.frame.get(), &ShellFrame::tooltipRequested);
+        const auto over = [&shell](QQuickItem* item) {
+            QTest::mouseMove(shell.tabsView(), item->mapToScene(QPointF(item->width() / 4, item->height() / 2)).toPoint());
+        };
+        const auto below = [&shell](QQuickItem* item) {
+            const QPointF at = shell.tabsView()->mapTo(shell.frame.get(),
+                                                       item->mapToScene(QPointF(item->width() / 2, 0)));
+            return QPointF(at.x(), shell.tabsView()->geometry().bottom() + 1);
+        };
+        shell.basecamp.host->titles.insert("long_ui", "Decentralised Community Calendar and Meeting Planner");
+        shell.open("notes_ui");
+        shell.open("long_ui");
+        QQuickItem* tab = shell.tab("basecampium.tab.long_ui");
+        QTRY_VERIFY(tab->width() > 200);
+
+        over(shell.tab("basecampium.tab.notes_ui"));
+        QCOMPARE(tips.size(), 0);
+        over(tab);
+        QTRY_COMPARE(tips.size(), 1);
+        QCOMPARE(tips.at(0).at(0).toString(), QString("Decentralised Community Calendar and Meeting Planner"));
+        QCOMPARE(tips.at(0).at(1).toPointF().x(), below(tab).x());
+        QVERIFY(tips.at(0).at(1).toPointF().y() >= below(tab).y());
+        QCOMPARE(tips.at(0).at(2).value<Qt::Edge>(), Qt::BottomEdge);
+        QTest::mouseClick(shell.tabsView(), Qt::LeftButton, {},
+                          tab->mapToScene(QPointF(tab->width() / 4, tab->height() / 2)).toPoint());
+        QTRY_COMPARE(tips.size(), 2);
+        QCOMPARE(tips.at(1).at(0).toString(), QString());
+
+        over(shell.plus());
+        QTRY_COMPARE(tips.size(), 3);
+        QCOMPARE(tips.at(2).at(0).toString(), QString("New tab"));
+        QCOMPARE(tips.at(2).at(1).toPointF().x(), below(shell.plus()).x());
+        over(shell.tab("basecampium.tab.notes_ui"));
+        QTRY_COMPARE(tips.size(), 4);
+        QCOMPARE(tips.at(3).at(0).toString(), QString());
+
+        // The tab's menu instead of it.
+        over(tab);
+        QTRY_COMPARE(tips.size(), 5);
+        QCOMPARE(tips.at(4).at(0).toString(), QString("Decentralised Community Calendar and Meeting Planner"));
+        QVERIFY(shell.openMenu("basecampium.tab.long_ui"));
+        QCOMPARE(tips.last().at(0).toString(), QString());
+    }
+
+    // A finger's tap shows a tab, and does no more. Held, it opens the tab's
+    // menu, a sheet at a phone's width, and doesn't choose the tab.
+    void aFingerTapsOrHoldsATab()
     {
         static QPointingDevice* finger = QTest::createTouchDevice();
         Shell shell;
@@ -524,8 +736,20 @@ private slots:
         QTest::touchEvent(shell.tabsView(), finger).press(0, at);
         QTest::touchEvent(shell.tabsView(), finger).release(0, at);
         QTRY_COMPARE(shell.marked(), QString("Chat"));
+        QVERIFY(!shell.menu());
         QCOMPARE(shell.basecamp.host->calls, QStringList());
+        QVERIFY(shell.service().bringToFront("notes_ui"));
+
+        QTest::touchEvent(shell.tabsView(), finger).press(0, at);
+        QTRY_VERIFY(shell.menu() && shell.menu()->property("opened").toBool());
+        QTest::touchEvent(shell.tabsView(), finger).release(0, at);
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QTRY_VERIFY(shell.menu() && shell.menu()->property("sheet").toBool());
+        QCOMPARE(shell.menu()->property("width").toInt(), 390);
         QCOMPARE(tips.size(), 0);
+        QVERIFY(shell.choose("close"));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
     }
 
     // A new view of an open app takes the old one's place, and shows no other

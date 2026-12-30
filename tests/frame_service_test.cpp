@@ -268,6 +268,31 @@ private slots:
         QTRY_COMPARE(t.host->calls, QStringList{"load chat"});
     }
 
+    // Closed, and opened again before all of it has gone: one row, in front.
+    void anAppOpenedAgainWhileItGoesShowsOnce()
+    {
+        SlowFrame frame;
+        QVERIFY(frame.service->open("chat_ui"));
+        QTRY_COMPARE(frame.host->loading, QStringList{"chat_ui"});
+        frame.comes("chat_ui");
+        frame.host->calls.clear();
+        frame.host->takingDown = true;
+        frame.service->appClosed("chat_ui");
+        QVERIFY(frame.service->open("chat_ui"));
+        QVERIFY(frame.service->open("chat_ui"));
+        QTest::qWait(20);
+        QCOMPARE(frame.host->calls, QStringList());
+        QCOMPARE(frame.service->front(), QString("chat_ui"));
+        QCOMPARE(frame.service->comingApps().size(), 1);
+        frame.host->takingDown = false;
+        emit frame.service->loadingAppsChanged();
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+        frame.comes("chat_ui");
+        QCOMPARE(frame.service->apps()->rowCount(), 1);
+        QCOMPARE(frame.service->comingApps().size(), 0);
+        QCOMPARE(frame.service->front(), QString("chat_ui"));
+    }
+
     // Started past the queue, as from Settings' module list, one that waits
     // has had its turn: another would show it again later.
     void aWaitingAppThatCameHasHadItsTurn()

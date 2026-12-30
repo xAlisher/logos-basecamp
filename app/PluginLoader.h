@@ -62,6 +62,8 @@ public:
     // LogosIntentRouter, because attaching is basecamp's concern — the runtime's
     // router treats bridge POINTERS as identity and has no registration method.
     void setIntentAdapter(IntentBridgeAdapter* adapter) { m_intentAdapter = adapter; }
+    // A closed app's view: no request reaches it any more, nor leaves it.
+    void leaveIntents(LogosQmlBridge* bridge);
     // intents_module: an app's backend may be called by it, and the app's view is
     // watched for the clicks that let a request interrupt.
     void setIntentsModuleHost(IntentsModuleHost* host) { m_intentsHost = host; }

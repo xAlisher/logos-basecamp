@@ -13,6 +13,7 @@
 #include <QMainWindow>
 #include <QPluginLoader>
 #include <QQmlContext>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QShortcut>
@@ -72,6 +73,7 @@ private:
     {
         return m_shell->findChild<QStackedWidget*>(QStringLiteral("basecampium.pages"));
     }
+    QQuickItem* bar() const { return findIn(tabs(), QStringLiteral("basecampium.tabBar")); }
     // The core's, for the frame's tooltips.
     QObject* frameTip() const
     {
@@ -81,13 +83,19 @@ private:
         }
         return nullptr;
     }
-    int tabCount() const
+    // Each tab's title, the marked one's in brackets.
+    QStringList titles() const
     {
-        return findIn(tabs(), QStringLiteral("basecampium.tabBar"))->property("count").toInt();
-    }
-    int marked() const
-    {
-        return findIn(tabs(), QStringLiteral("basecampium.tabBar"))->property("currentIndex").toInt();
+        QStringList out;
+        const QQmlListReference inBar(bar(), "tabs");
+        for (int i = 0; i < inBar.count(); ++i) {
+            QObject* tab = inBar.at(i);
+            // The Repeater is among them.
+            if (!tab->property("closable").isValid()) continue;
+            const QString text = tab->property("text").toString();
+            out << (tab->property("current").toBool() ? QLatin1Char('[') + text + QLatin1Char(']') : text);
+        }
+        return out;
     }
 
 private slots:
@@ -127,11 +135,7 @@ private slots:
         QVERIFY(tabs() && newTab());
         QVERIFY2(tabs()->errors().isEmpty(), qPrintable(tabs()->errors().value(0).toString()));
         QVERIFY2(newTab()->errors().isEmpty(), qPrintable(newTab()->errors().value(0).toString()));
-        QCOMPARE(tabCount(), 1);
-        QCOMPARE(marked(), 0);
-        QQuickItem* tab = findIn(tabs(), QStringLiteral("basecampium.newTab"));
-        QVERIFY(tab);
-        QCOMPARE(tab->property("text").toString(), QStringLiteral("New tab"));
+        QCOMPARE(titles(), QStringList{"[New tab]"});
         // Home's page, on the fixture's home service, under the bar.
         QVERIFY(newTab()->isVisible());
         QQuickItem* greeting = findIn(newTab(), QStringLiteral("welcomePage.greeting"));
@@ -179,6 +183,25 @@ private slots:
         QTRY_VERIFY(!tip->property("visible").toBool());
     }
 
+    // The bar is as low as its tabs, so the core draws their tooltips over the
+    // page below: here the +'s.
+    void aTooltipShowsBelowTheBar()
+    {
+        QObject* tip = frameTip();
+        QVERIFY(tip);
+        auto* plus = bar()->property("newTabItem").value<QQuickItem*>();
+        QVERIFY(plus);
+        const QPoint at = plus->mapToScene(QPointF(plus->width() / 2, plus->height() / 2)).toPoint();
+        QTest::mouseMove(tabs(), at);
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QCOMPARE(tip->property("text").toString(), QStringLiteral("New tab"));
+        QCOMPARE(tip->property("x").toReal() + tip->property("width").toReal() / 2,
+                 tabs()->mapTo(m_shell, plus->mapToScene(QPointF(plus->width() / 2, 0))).x());
+        QVERIFY(tip->property("y").toReal() > tabs()->mapTo(m_shell, QPoint(0, tabs()->height())).y());
+        QTest::mouseMove(tabs(), at - QPoint(plus->width() * 2, 0));
+        QTRY_VERIFY(!tip->property("visible").toBool());
+    }
+
     // The core binds the page in front's shortcuts: Ctrl+K reaches the
     // Welcome page's search.
     void theNewTabsShortcutsWork()
@@ -195,33 +218,30 @@ private slots:
         QTRY_COMPARE(activated.size(), 1);
     }
 
-    // Shown by Basecamp (a link, an intent), Settings has its own tab; a
-    // click on the New tab, where it is drawn, brings the Welcome page back.
-    void theNewTabLeavesSettings()
+    // Shown by Basecamp (a link, an intent) over the New tab, Settings takes
+    // its place; a click on the +, where it is drawn, brings the Welcome page
+    // back.
+    void thePlusLeavesSettings()
     {
         bool shown = false;
         QVERIFY(QMetaObject::invokeMethod(frame(), "go", Q_RETURN_ARG(bool, shown),
                                           Q_ARG(QString, QStringLiteral("settings"))));
         QVERIFY(shown);
-        QTRY_COMPARE(tabCount(), 2);
-        QCOMPARE(marked(), 1);
+        QTRY_COMPARE(titles(), QStringList{"[Settings]"});
         QTRY_VERIFY(!newTab()->isVisible());
         QVERIFY(pages()->currentWidget() != newTab()->parentWidget());
 
-        auto* tab = findIn(tabs(), QStringLiteral("basecampium.newTab"));
-        QVERIFY(tab);
-        // Drawn once, so the tabs are laid out again: the new one is on the
-        // first until then.
+        auto* plus = bar()->property("newTabItem").value<QQuickItem*>();
+        QVERIFY(plus);
         tabs()->grabFramebuffer();
-        const QPoint centre = tab->mapToScene(QPointF(tab->width() / 2, tab->height() / 2)).toPoint();
+        const QPoint centre = plus->mapToScene(QPointF(plus->width() / 2, plus->height() / 2)).toPoint();
         QVERIFY(tabs()->rect().contains(centre));
         // Nothing covers it.
         QCOMPARE(m_window->childAt(tabs()->mapTo(m_window.get(), centre)), tabs());
         QTest::mouseClick(tabs(), Qt::LeftButton, {}, centre);
         QTRY_COMPARE(frame()->property("section").toString(), QStringLiteral("workspace"));
         QTRY_VERIFY(newTab()->isVisible());
-        QCOMPARE(tabCount(), 1);
-        QCOMPARE(marked(), 0);
+        QCOMPARE(titles(), (QStringList{"Settings", "[New tab]"}));
     }
 };
 

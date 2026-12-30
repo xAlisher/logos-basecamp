@@ -27,6 +27,8 @@ add_library(basecampium SHARED
     BasecampiumShellView.cpp
     BasecampiumFrame.h
     BasecampiumFrame.cpp
+    BasecampiumTabs.h
+    BasecampiumTabs.cpp
 )
 
 # QML_FILES resolve against CMAKE_CURRENT_SOURCE_DIR, so Basecamp/ must stay

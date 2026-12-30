@@ -2,26 +2,30 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Logos.Controls
+import Logos.Icons
 import Logos.Theme
+import Basecamp.Icons
 
-// Basecampium's tab bar: the New tab (Basecamp's home), a tab for each open
-// app, and one for a section without an app open while it shows: Settings, or
-// one whose app is on its way. The tab of what shows is marked; a click or an
-// arrow key asks Basecamp to show another. It reads and asks Basecamp's frame
-// service (`frame`) and nothing else.
+// Basecampium's tab bar: a tab for each app open and each section shown, and
+// the + for the New tab, Basecamp's home. It draws the frame's tabs
+// (BasecampiumTabs), words those of Basecamp's own sections, and says what the
+// person asks for; the frame decides.
 LogosSurface {
     id: root
     objectName: "basecampium.tabStrip"
 
-    // The key of the tab of what shows, set by the frame: "" for the New tab,
-    // an app's name, or "section:<name>".
-    property string shown: ""
-    // The New tab was clicked: the frame shows it.
-    signal newTabClicked()
+    // Set by the frame.
+    property var tabs: null
+    signal tabClicked(string key)
+    signal closeRequested(string key)
+    signal newTabRequested()
+    // What a tab's title cut off, or the +, says: below a place in this view,
+    // or hidden, without text. This view is too low for it.
+    signal tooltipRequested(string text, real x, real y)
 
     slot: "background"
     color: Theme.palette.background
-    implicitHeight: d.systemTitleBarPadding + bar.implicitHeight
+    implicitHeight: bar.implicitHeight
     // `picture`, the theme's, is set by the shell (ShellPicture).
 
     QtObject {
@@ -31,88 +35,51 @@ LogosSurface {
         // them above the tabs, as Legacy's sidebar leaves.
         readonly property int systemTitleBarPadding: Qt.platform.os === "osx" ? 30 : 0
 
-        readonly property int shownIndex: {
-            const tabs = bar.contentChildren
-            for (let i = 0; i < tabs.length; ++i) {
-                if (tabs[i].key === root.shown)
-                    return i
-            }
-            return -1
-        }
-
-        readonly property var sectionNames: ({
-            settings: qsTr("Settings"),
-            app_manager: qsTr("App Manager"),
-            package_manager: qsTr("Package Manager")
+        // As Legacy's sidebar has them; a glyph takes the tab's text colour.
+        readonly property var sections: ({
+            workspace: { title: qsTr("New tab"), icon: BasecampIcons.tents, glyph: false },
+            app_manager: { title: qsTr("Applications"), icon: LogosIcons.dashboard, glyph: true },
+            package_manager: { title: qsTr("Package Manager"), icon: LogosIcons.modules, glyph: true },
+            settings: { title: qsTr("Settings"), icon: LogosIcons.settings, glyph: true }
         })
-
-        function show(name, section) {
-            if (section === "workspace") {
-                // The app first, or the one behind Settings shows a moment.
-                frame.bringToFront(name)
-                frame.go("workspace")
-            } else {
-                frame.go(section)
-            }
-        }
     }
 
-    LogosTabBar {
+    LogosBrowserTabBar {
         id: bar
         objectName: "basecampium.tabBar"
-        // As wide as its tabs, from the left; past the strip it scrolls.
-        x: Theme.spacing.small
-        width: Math.min(contentWidth + leftPadding + rightPadding, root.width - 2 * Theme.spacing.small)
-        anchors.bottom: parent.bottom
-        currentIndex: d.shownIndex
-
-        // Left and Right click the tab beside. Qt's view would only move the
-        // mark, with Alt or Ctrl held too.
-        Binding {
-            target: bar.contentItem
-            property: "keyNavigationEnabled"
-            value: false
-        }
-        Keys.onPressed: event => {
-            const step = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
-            // On macOS the arrows are keypad keys.
-            if (step === 0 || (event.modifiers & ~Qt.KeypadModifier))
-                return
-            const tab = bar.itemAt(bar.currentIndex + step)
-            if (tab)
-                tab.clicked()
-            event.accepted = true
-        }
-
-        LogosTabButton {
-            readonly property string key: ""
-            objectName: "basecampium.newTab"
-            text: qsTr("New tab")
-            onClicked: root.newTabClicked()
+        anchors.fill: parent
+        topPadding: Theme.controls.browserTabBar.paddingTop + d.systemTitleBarPadding
+        Accessible.name: qsTr("Open apps")
+        onNewTabRequested: root.newTabRequested()
+        showToolTips: false
+        onToolTipRequested: (text, item) => {
+            const at = item ? item.mapToItem(root, item.width / 2, item.height + Theme.spacing.small)
+                            : Qt.point(0, 0)
+            root.tooltipRequested(text, at.x, at.y)
         }
 
         Repeater {
-            model: frame.apps
+            id: openTabs
+            model: root.tabs
 
-            LogosTabButton {
-                required property string name
+            LogosBrowserTab {
+                required property string key
                 required property string title
+                required property string iconPath
                 required property string section
-                readonly property string key: name
-                objectName: "basecampium.tab." + name
-                text: title
-                onClicked: d.show(name, section)
-            }
-        }
+                required current
+                readonly property bool isNewTab: section === "workspace"
+                readonly property var own: d.sections[section]
 
-        Repeater {
-            model: root.shown.startsWith("section:") ? [root.shown.slice(8)] : []
-
-            LogosTabButton {
-                required property string modelData
-                readonly property string key: "section:" + modelData
-                objectName: "basecampium.tab." + modelData
-                text: d.sectionNames[modelData] ?? modelData
+                objectName: isNewTab ? "basecampium.newTab" : "basecampium.tab." + (section || key)
+                text: own ? own.title : title
+                iconSource: own ? own.icon : iconPath
+                iconColor: !own || !own.glyph ? "transparent"
+                         : current ? Theme.controls.browserTab.textCurrent : Theme.controls.browserTab.text
+                // The last tab stays: a window has one.
+                closable: !isNewTab || openTabs.count > 1
+                onClicked: root.tabClicked(key)
+                onCloseRequested: root.closeRequested(key)
             }
         }
     }

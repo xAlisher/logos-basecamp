@@ -6,6 +6,7 @@
 
 #include <functional>
 
+class BasecampiumTabs;
 class QQuickItem;
 class QStackedWidget;
 
@@ -14,8 +15,12 @@ class QStackedWidget;
 // tab (Home's Welcome page) when none is; Settings is Settings; a section's
 // app is its section's page, "Loading…" until it arrives. A stopped app's
 // panel takes its view's place. Basecamp's frame service says what is open,
-// in front and shown; this places the views and tells the tab bar which one
-// shows.
+// in front and shown; this places the views and keeps the tabs.
+//
+// What shows always has a tab, marked. + shows the New tab, one at most, last;
+// what opens over it takes its place. An app's tab goes once the app has, so
+// one Basecamp doesn't close keeps it. A section's app is Basecamp's own: its
+// tab goes and the app stays loaded. As a tab goes, the one beside it shows.
 class BasecampiumFrame : public ShellFrame
 {
     Q_OBJECT
@@ -27,31 +32,40 @@ public:
     QWidget* contentArea() const override;
 
 private slots:
-    // A click on the New tab.
+    // What the tab bar asks for, by the tab's key (BasecampiumTabs).
+    void showTab(const QString& key);
+    void closeTab(const QString& key);
     void showNewTab();
+    void showTabTip(const QString& text, qreal x, qreal y);
 
 private:
     // A view of this shell's QML, bound to Basecamp's services. `wire` gets
     // its root item, again after each hot reload.
     using Wire = std::function<void(QQuickWidget* view, QQuickItem* root)>;
     QQuickWidget* makeView(const QString& objectName, const QString& file, const Wire& wire = {});
+    // "Loading…", on one of the stacks.
+    QWidget* makeWaiting(const QString& objectName, QStackedWidget* pages);
 
     void placeApps(int first, int last);
     void takeOutApps(int first, int last);
+    void dropTab(const QString& name);
     void showStopped(int first, int last);
     void showFront();
     void showSection();
-    // Marks the tab of what shows, by its key (TabStrip.qml).
+    // Marks the tab of what shows, which gets one if it has none.
     void markShown();
     // The workspace's stack for a workspace app, the pages for a section's.
     QStackedWidget* stackFor(int section) const;
     // The view, or its stopped panel in its place.
     QWidget* shownFor(const QString& name) const;
 
-    QQuickWidget* m_tabs = nullptr;
+    BasecampiumTabs* m_tabs = nullptr;
+    QQuickWidget* m_strip = nullptr;
     QStackedWidget* m_pages = nullptr;       // the workspace, Settings, then sections
     QStackedWidget* m_workspace = nullptr;   // the New tab, then the apps
     QQuickWidget* m_newTab = nullptr;
-    QWidget* m_waiting = nullptr;            // "Loading…": a section whose app hasn't come
+    QWidget* m_waiting = nullptr;            // "Loading…": a section whose app hasn't come,
+    QWidget* m_waitingApp = nullptr;         // or the app in front, on its way again
     QHash<int, QString> m_sectionApps;       // section → its open app
+    QString m_back;                          // the app in front whose row went; its tab hasn't
 };

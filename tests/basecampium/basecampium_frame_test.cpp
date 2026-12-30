@@ -1,10 +1,11 @@
 // Basecampium's frame on its own, bound to Basecamp's frame service (a real
 // FrameService on a fake host, tests/fake_frame_host.h), with no core, as
-// legacy_frame_test drives Legacy's: the tab bar has the New tab, a tab for
-// each open app and Settings while it shows, the tab of what shows marked; a
-// click on a tab asks Basecamp to show it; and each app's view, its stopped
-// panel and Settings show where Basecamp says. Its QML contexts carry
-// shell-preview's fixture backend, for the New tab's `backend.home`.
+// legacy_frame_test drives Legacy's: a tab for each open app and for the New
+// tab, Settings and the other sections from when they first show, the tab of
+// what shows marked; a click on a tab asks Basecamp to show it, its × to close
+// it; and each app's view, its stopped panel and Settings show where Basecamp
+// says. Its QML contexts carry shell-preview's fixture backend, for the New
+// tab's `backend.home`.
 
 #include "BasecampiumFrame.h"
 #include "FixtureBackend.h"
@@ -13,15 +14,19 @@
 #include "fake_frame_host.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPointer>
+#include <QQmlListReference>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QSignalSpy>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+#include <utility>
 
 namespace {
 
@@ -107,35 +112,48 @@ struct Shell {
     QQuickWidget* newTab() const { return frame->findChild<QQuickWidget*>("basecampium.newTabView"); }
     QQuickItem* bar() const { return findIn(tabsView(), "basecampium.tabBar"); }
     QQuickItem* tab(const QString& name) const { return findIn(tabsView(), name); }
+    QQuickItem* closeOf(const QString& tabName) const { return part(tab(tabName), "closeItem"); }
+    QQuickItem* plus() const { return part(bar(), "newTabItem"); }
+    static QQuickItem* part(QQuickItem* item, const char* name)
+    {
+        return item ? item->property(name).value<QQuickItem*>() : nullptr;
+    }
+    QList<QQuickItem*> tabItems() const
+    {
+        QList<QQuickItem*> items;
+        const QQmlListReference inBar(bar(), "tabs");
+        // The Repeater is among them.
+        for (int i = 0; i < inBar.count(); ++i)
+            if (inBar.at(i)->property("closable").isValid()) items << qobject_cast<QQuickItem*>(inBar.at(i));
+        return items;
+    }
 
     // The tabs' labels, in order, and the marked one's.
     QStringList tabs() const
     {
         QStringList labels;
-        const int count = bar()->property("count").toInt();
-        for (int i = 0; i < count; ++i) {
-            QQuickItem* tab = nullptr;
-            QMetaObject::invokeMethod(bar(), "itemAt", Q_RETURN_ARG(QQuickItem*, tab), Q_ARG(int, i));
-            labels << (tab ? tab->property("text").toString() : QString());
-        }
+        for (QQuickItem* tab : tabItems()) labels << tab->property("text").toString();
         return labels;
     }
+    // Every marked one's: one, or something is wrong.
     QString marked() const
     {
-        auto* current = bar()->property("currentItem").value<QQuickItem*>();
-        return current ? current->property("text").toString() : QString();
+        QStringList labels;
+        for (QQuickItem* tab : tabItems())
+            if (tab->property("current").toBool()) labels << tab->property("text").toString();
+        return labels.join('|');
     }
 
     // Where it is drawn, once a frame is: a person clicks what they see,
     // after the tabs are laid out again. QQuickWidget renders offscreen, so
     // the click goes to the widget. False if it isn't there to click.
-    bool click(QQuickItem* item) const
+    bool click(QQuickItem* item, Qt::MouseButton button = Qt::LeftButton) const
     {
         tabsView()->grabFramebuffer();
         if (!item || !item->isVisible() || item->width() <= 0) return false;
         const QPoint centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
         if (!tabsView()->rect().contains(centre)) return false;
-        QTest::mouseClick(tabsView(), Qt::LeftButton, {}, centre);
+        QTest::mouseClick(tabsView(), button, {}, centre);
         return true;
     }
 
@@ -154,6 +172,43 @@ struct Shell {
         views.remove(name);
         if (view) view->deleteLater();
         return view;
+    }
+    // Basecamp's part of a close asked for: what it was asked to unload goes.
+    void unloadAsked()
+    {
+        for (const QString& call : std::exchange(basecamp.host->calls, {}))
+            if (call.startsWith("unload ")) close(call.mid(7));
+    }
+    // And of a reopen: the app goes, is on its way, and `arrives`.
+    void restartAsked()
+    {
+        for (const QString& call : std::exchange(basecamp.host->calls, {})) {
+            if (!call.startsWith("restart ")) continue;
+            close(call.mid(8));
+            basecamp.host->loading << call.mid(8);
+        }
+        QCoreApplication::processEvents();
+    }
+    QWidget* arrives(const QString& name)
+    {
+        basecamp.host->loading.removeOne(name);
+        return open(name);
+    }
+    // What shows, each time it changes.
+    QList<QWidget*> shown;
+    bool watching = false;
+    void watch()
+    {
+        shown.clear();
+        if (std::exchange(watching, true)) return;
+        const auto note = [this] {
+            QWidget* page = pages()->currentWidget();
+            shown << (page == workspace() ? workspace()->currentWidget() : page);
+        };
+        QObject::connect(pages(), &QStackedWidget::currentChanged, pages(), note);
+        QObject::connect(workspace(), &QStackedWidget::currentChanged, workspace(), [this, note] {
+            if (pages()->currentWidget() == workspace()) note();
+        });
     }
 };
 
@@ -182,25 +237,314 @@ private slots:
         QCOMPARE(shell.tabsView()->height(), qCeil(shell.tabsView()->rootObject()->property("implicitHeight").toReal()));
     }
 
-    // Each open app has a tab, by its title; the one in front is marked and
-    // shows; a closed one's tab and view go, and the New tab shows.
+    // Each open app has a tab with its icon and title, in the order they
+    // opened; the one in front is marked and shows. One without an icon, or
+    // with one that can't be read, has its title alone.
     void eachOpenAppHasATab()
     {
+        QTemporaryDir dir;
+        QImage icon(16, 16, QImage::Format_RGB32);
+        icon.fill(Qt::red);
+        QVERIFY(icon.save(dir.filePath("icon.png")));
+        const QString url = QUrl::fromLocalFile(dir.filePath("icon.png")).toString() + "?v=1";
         Shell shell;
+        shell.basecamp.host->icons.insert("chat_ui", url);
+        shell.basecamp.host->icons.insert("calc_ui", "file:///not/there.png?v=1");
         QWidget* chat = shell.open("chat_ui");
         QWidget* notes = shell.open("notes_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
         QCOMPARE(shell.marked(), QString("Notes"));
         QCOMPARE(shell.workspace()->currentWidget(), notes);
         QVERIFY(shell.service().bringToFront("chat_ui"));
         QCOMPARE(shell.marked(), QString("Chat"));
         QCOMPARE(shell.workspace()->currentWidget(), chat);
 
-        QVERIFY(shell.close("chat_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Notes"}));
-        QCOMPARE(shell.workspace()->indexOf(chat), -1);
-        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+        QQuickItem* tab = shell.tab("basecampium.tab.chat_ui");
+        QCOMPARE(tab->property("iconSource").toUrl(), QUrl(url));
+        QVERIFY(Shell::part(tab, "iconItem")->isVisible());
+        shell.open("calc_ui");
+        for (const char* name : {"basecampium.tab.notes_ui", "basecampium.tab.calc_ui"}) {
+            tab = shell.tab(name);
+            QTRY_VERIFY(!Shell::part(tab, "iconItem")->isVisible());
+            QVERIFY(Shell::part(tab, "labelItem")->isVisible());
+        }
+    }
+
+    // + shows the Welcome page as a tab, last; again, the same tab. What
+    // opens over it takes its place, an app that is open already too; a tab
+    // picked beside it leaves it there.
+    void thePlusShowsTheNewTab()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab"}));
         QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.service().front(), QString());
+        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        // Last all the time.
+        shell.open("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
+
+        QVERIFY(shell.service().open("notes_ui"));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.open("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
+
+        QVERIFY(shell.click(shell.plus()));
+        QVERIFY(shell.service().open("chat_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+    }
+
+    // As Legacy's sidebar has them, and said by a screen reader.
+    void aSectionsTabHasItsNameAndIcon()
+    {
+        Shell shell;
+        const auto said = [](QQuickItem* item) {
+            return QQmlProperty::read(item, "Accessible.name", qmlContext(item)).toString();
+        };
+        QCOMPARE(said(shell.bar()), QString("Open apps"));
+        QCOMPARE(said(shell.plus()), QString("New tab"));
+        const struct { const char* section; const char* name; const char* icon; } sections[] = {
+            {"workspace", "New tab", "tent"},
+            {"app_manager", "Applications", "dashboard"},
+            {"package_manager", "Package Manager", "module"},
+            {"settings", "Settings", "settings"},
+        };
+        for (const auto& expected : sections) {
+            QVERIFY(shell.service().go(expected.section));
+            QQuickItem* tab = shell.tabItems().last();
+            QCOMPARE(shell.marked(), QString(expected.name));
+            QCOMPARE(said(tab), QString(expected.name));
+            const QString file = QFileInfo(tab->property("iconSource").toUrl().path()).baseName();
+            QVERIFY2(file.contains(QLatin1String(expected.icon)), qPrintable(file));
+        }
+        QCOMPARE(said(shell.closeOf("basecampium.tab.settings")), QString("Close Settings"));
+        shell.open("chat_ui");
+        QCOMPARE(said(shell.tab("basecampium.tab.chat_ui")), QString("Chat"));
+    }
+
+    // An app that doesn't come leaves the New tab it was opened from.
+    void theNewTabStaysIfTheAppDoesntCome()
+    {
+        Shell shell;
+        QVERIFY(shell.service().open("notes_ui"));
+        shell.service().appFailed("notes_ui");
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("New tab"));
+    }
+
+    // × and a middle click ask Basecamp; the tab goes once the app has, and
+    // the next one shows, else the one before. Until then, or if the person
+    // says no, all stays as it is.
+    void closingATabClosesItsApp()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        QWidget* notes = shell.open("notes_ui");
+        shell.open("calc_ui");
+        QVERIFY(shell.service().bringToFront("notes_ui"));
+
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.basecamp.host->calls, QStringList{"unload notes_ui"});
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.workspace()->currentWidget(), notes);
+
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
+        QCOMPARE(shell.workspace()->indexOf(notes), -1);
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.service().front(), QString("calc_ui"));
+
+        QVERIFY(shell.click(shell.tab("basecampium.tab.calc_ui"), Qt::MiddleButton));
+        QCOMPARE(shell.basecamp.host->calls, QStringList{"unload calc_ui"});
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.service().front(), QString("chat_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+    }
+
+    // One behind the tab that shows goes alone.
+    void closingAnotherTabKeepsWhatShows()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QWidget* notes = shell.open("notes_ui");
+        shell.watch();
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.chat_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.shown, QList<QWidget*>());
+        QCOMPARE(shell.workspace()->currentWidget(), notes);
+
+        QVERIFY(shell.service().go("settings"));
+        shell.watch();
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Settings"});
+        QCOMPARE(shell.marked(), QString("Settings"));
+        QCOMPARE(shell.shown, QList<QWidget*>());
+    }
+
+    // The window is never without a tab: the last one closed leaves the New
+    // tab, which has no × while it is the only one.
+    void theLastTabLeavesTheNewTab()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.chat_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("New tab"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+        QVERIFY(!shell.closeOf("basecampium.newTab")->isVisible());
+        QVERIFY(shell.click(shell.tab("basecampium.newTab"), Qt::MiddleButton));
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+
+        QVERIFY(shell.service().go("settings"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.settings")));
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.service().section(), QString("workspace"));
+    }
+
+    // The New tab closes as any other.
+    void theNewTabCloses()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        QVERIFY(shell.click(shell.plus()));
+        QVERIFY(shell.click(shell.closeOf("basecampium.newTab")));
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+        QCOMPARE(shell.basecamp.host->calls, QStringList());
+    }
+
+    // Settings and a section's app close as tabs do, the neighbour showing.
+    // They are Basecamp's own: the app stays loaded, there when the section
+    // shows again.
+    void aSectionsTabCloses()
+    {
+        Shell shell;
+        const QString packages = sectionApp(ShellSection::PackageManager);
+        QWidget* chat = shell.open("chat_ui");
+        QVERIFY(shell.service().go("package_manager"));
+        QWidget* view = shell.open(packages);
+        QVERIFY(shell.service().go("settings"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Package Manager", "Settings"}));
+        shell.basecamp.host->calls.clear();
+
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.settings")));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Package Manager"}));
+        QCOMPARE(shell.marked(), QString("Package Manager"));
+        QCOMPARE(shell.pages()->currentWidget(), view);
+        QVERIFY(shell.click(shell.tab("basecampium.tab.package_manager"), Qt::MiddleButton));
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+        QCOMPARE(shell.basecamp.host->calls, QStringList());
+        QVERIFY(shell.service().isOpen(packages));
+
+        QVERIFY(shell.service().go("package_manager"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Package Manager"}));
+        QCOMPARE(shell.pages()->currentWidget(), view);
+    }
+
+    // One closed before its app came doesn't come back with the app.
+    void aSectionClosedWhileItsAppComesStaysClosed()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        QVERIFY(shell.service().go("app_manager"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.app_manager")));
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        shell.open(sectionApp(ShellSection::AppManager));
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+    }
+
+    // With another app on its way: the one in front closes and its neighbour
+    // shows, until the other comes to the front.
+    void closingWhatShowsWhileAnAppComes()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        shell.open("notes_ui");
+        QVERIFY(shell.service().open("calc_ui"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+        QWidget* calc = shell.open("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
+        QCOMPARE(shell.workspace()->currentWidget(), calc);
+    }
+
+    // A stopped app closes as any other.
+    void aStoppedAppCloses()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        shell.open("notes_ui");
+        QPointer<QWidget> panel = new QWidget;
+        shell.views.setStoppedPanel("notes_ui", panel);
+        shell.service().appStopped("notes_ui");
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
+        QCOMPARE(shell.workspace()->indexOf(panel), -1);
+    }
+
+    // A finger's tap shows a tab, and does no more.
+    void aFingerTapsATab()
+    {
+        static QPointingDevice* finger = QTest::createTouchDevice();
+        Shell shell;
+        shell.frame->resize(390, 800);
+        shell.open("chat_ui");
+        shell.open("notes_ui");
+        shell.tabsView()->grabFramebuffer();
+        QSignalSpy tips(shell.frame.get(), &ShellFrame::tooltipRequested);
+        QQuickItem* tab = shell.tab("basecampium.tab.chat_ui");
+        const QPoint at = tab->mapToScene(QPointF(tab->width() / 4, tab->height() / 2)).toPoint();
+        QTest::touchEvent(shell.tabsView(), finger).press(0, at);
+        QTest::touchEvent(shell.tabsView(), finger).release(0, at);
+        QTRY_COMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.basecamp.host->calls, QStringList());
+        QCOMPARE(tips.size(), 0);
+    }
+
+    // A new view of an open app takes the old one's place, and shows no other
+    // app meanwhile.
+    void aNewViewOfAnOpenAppKeepsItInFront()
+    {
+        Shell shell;
+        QWidget* chat = shell.open("chat_ui");
+        shell.open("notes_ui");
+        QWidget* calc = shell.open("calc_ui");
+        QVERIFY(shell.service().bringToFront("notes_ui"));
+        shell.watch();
+        // As the host has it: the old row, then the views, then the new row.
+        shell.service().appGoing("notes_ui");
+        QWidget* again = shell.open("notes_ui");
+        QVERIFY(!shell.shown.contains(chat) && !shell.shown.contains(calc));
+        QCOMPARE(shell.workspace()->currentWidget(), again);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
     }
 
     // A click on a tab asks Basecamp; what Basecamp shows is marked.
@@ -214,69 +558,102 @@ private slots:
         QCOMPARE(shell.workspace()->currentWidget(), chat);
         QCOMPARE(shell.marked(), QString("Chat"));
 
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.service().front(), QString());
         QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
         QCOMPARE(shell.marked(), QString("New tab"));
         QCOMPARE(shell.frame->viewInFront(), shell.newTab());
     }
 
-    // The arrow keys move between the tabs: the one they mark shows.
-    void theArrowsShowTheTabTheyMark()
+    // From the keyboard: Enter shows the focused tab, Delete closes it.
+    void theKeyboardShowsAndClosesATab()
     {
         Shell shell;
         QWidget* chat = shell.open("chat_ui");
         shell.open("notes_ui");
         shell.frame->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(shell.frame.get()));
-        QQuickItem* notes = shell.tab("basecampium.tab.notes_ui");
-        QVERIFY(notes);
         shell.tabsView()->setFocus();
-        notes->forceActiveFocus(Qt::TabFocusReason);
+        shell.tab("basecampium.tab.notes_ui")->forceActiveFocus(Qt::TabFocusReason);
         QTest::keyClick(shell.tabsView(), Qt::Key_Left);
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QTest::keyClick(shell.tabsView(), Qt::Key_Return);
         QCOMPARE(shell.marked(), QString("Chat"));
-        QCOMPARE(shell.service().front(), QString("chat_ui"));
         QCOMPARE(shell.workspace()->currentWidget(), chat);
-        QTest::keyClick(shell.tabsView(), Qt::Key_Left);
-        QCOMPARE(shell.marked(), QString("New tab"));
-        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
-        // Basecamp's own changes are followed still.
-        QVERIFY(shell.service().bringToFront("notes_ui"));
+        QTest::keyClick(shell.tabsView(), Qt::Key_Delete);
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
         QCOMPARE(shell.marked(), QString("Notes"));
     }
 
-    // On the press, as the mark moves: a held key goes on from tab to tab,
-    // and focus may leave before the release. With Alt, Ctrl or Shift they
-    // are someone else's.
-    void onlyPlainArrowsMoveBetweenTabsAndOnThePress()
+    // A held Delete closes one app; one Basecamp doesn't close keeps the focus.
+    void deleteClosesOneAtATime()
     {
         Shell shell;
-        QWidget* chat = shell.open("chat_ui");
-        QWidget* notes = shell.open("notes_ui");
+        shell.open("chat_ui");
+        shell.open("notes_ui");
+        shell.open("calc_ui");
         shell.frame->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(shell.frame.get()));
-        QQuickItem* tab = shell.tab("basecampium.tab.notes_ui");
-        QVERIFY(tab);
         shell.tabsView()->setFocus();
-        tab->forceActiveFocus(Qt::TabFocusReason);
-        for (const auto modifier : {Qt::AltModifier, Qt::ControlModifier, Qt::ShiftModifier}) {
-            QTest::keyClick(shell.tabsView(), Qt::Key_Left, modifier);
-            QCOMPARE(shell.marked(), QString("Notes"));
-            QCOMPARE(shell.workspace()->currentWidget(), notes);
-        }
-        // macOS counts the arrows as keypad keys.
-        QTest::keyPress(shell.tabsView(), Qt::Key_Left, Qt::KeypadModifier);
-        QCOMPARE(shell.marked(), QString("Chat"));
-        QCOMPARE(shell.workspace()->currentWidget(), chat);
-        QTest::keyPress(shell.tabsView(), Qt::Key_Left);
-        QCOMPARE(shell.marked(), QString("New tab"));
-        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
-        // The first tab: nothing before it.
-        QTest::keyPress(shell.tabsView(), Qt::Key_Left);
-        QCOMPARE(shell.marked(), QString("New tab"));
-        QTest::keyPress(shell.tabsView(), Qt::Key_Right);
-        QCOMPARE(shell.marked(), QString("Chat"));
-        QCOMPARE(shell.workspace()->currentWidget(), chat);
+        const auto press = [&shell](bool held) {
+            QKeyEvent event(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier, QString(), held);
+            QCoreApplication::sendEvent(shell.tabsView(), &event);
+        };
+        QQuickItem* chat = shell.tab("basecampium.tab.chat_ui");
+        chat->forceActiveFocus(Qt::TabFocusReason);
+        press(false);
+        QCOMPARE(shell.basecamp.host->calls, QStringList{"unload chat_ui"});
+        // The person said no; another tab goes meanwhile.
+        shell.basecamp.host->calls.clear();
+        QVERIFY(shell.close("calc_ui"));
+        QTRY_COMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+        QVERIFY(chat->hasActiveFocus());
+
+        press(false);
+        shell.unloadAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QTRY_VERIFY(shell.tab("basecampium.tab.notes_ui")->hasActiveFocus());
+        press(true);
+        QCOMPARE(shell.basecamp.host->calls, QStringList());
+    }
+
+    // An app that opens or closes leaves the other tabs as they were: the one
+    // with the focus, and the place the person scrolled to.
+    void theOtherTabsStayAsAnAppComesOrGoes()
+    {
+        Shell shell;
+        shell.frame->resize(700, 800);
+        for (int i = 0; i < 15; ++i) shell.open(QStringLiteral("app%1_ui").arg(i));
+        shell.frame->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(shell.frame.get()));
+        shell.tabsView()->setFocus();
+        QQuickItem* view = Shell::part(shell.bar(), "viewItem");
+        const auto at = [view] { return view->property("contentX").toReal(); };
+        const auto end = [view] { return view->property("contentWidth").toReal() - view->width(); };
+        QTRY_VERIFY(at() > 0 && at() == end());
+        QQuickItem* focused = shell.tab("basecampium.tab.app9_ui");
+        focused->forceActiveFocus(Qt::TabFocusReason);
+        const QPointF over(300, 20);
+        QWheelEvent wheel(over, shell.tabsView()->mapToGlobal(over), {}, QPoint(0, 120), Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(shell.tabsView(), &wheel);
+        const qreal scrolled = at();
+        QVERIFY(scrolled > 0 && scrolled < end());
+        const QList<QQuickItem*> tabs = shell.tabItems();
+
+        QVERIFY(shell.close("app12_ui"));
+        QTest::qWait(300);
+        QCOMPARE(at(), scrolled);
+        QVERIFY(focused->hasActiveFocus());
+
+        // A new one is in front, so the bar scrolls to it.
+        shell.open("notes_ui");
+        QTRY_VERIFY(at() > scrolled && at() == end());
+        QVERIFY(focused->hasActiveFocus());
+        QList<QQuickItem*> now = shell.tabItems();
+        now.removeLast();
+        QCOMPARE(now, tabs.first(12) + tabs.sliced(13));
     }
 
     // From Settings, the New tab brings the workspace back with the home.
@@ -285,16 +662,16 @@ private slots:
         Shell shell;
         shell.open("chat_ui");
         QVERIFY(shell.service().go("settings"));
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Settings"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings"}));
         QCOMPARE(shell.marked(), QString("Settings"));
         QCOMPARE(shell.pages()->currentWidget(), shell.settings);
 
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.service().section(), QString("workspace"));
         QCOMPARE(shell.service().front(), QString());
         QCOMPARE(shell.pages()->currentWidget(), shell.workspace());
         QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "New tab"}));
         QCOMPARE(shell.marked(), QString("New tab"));
     }
 
@@ -305,14 +682,8 @@ private slots:
         Shell shell;
         QWidget* chat = shell.open("chat_ui");
         QWidget* notes = shell.open("notes_ui");
-        QList<QWidget*> shown;
-        QObject::connect(shell.pages(), &QStackedWidget::currentChanged, shell.pages(), [&shown, &shell] {
-            QWidget* page = shell.pages()->currentWidget();
-            shown << (page == shell.workspace() ? shell.workspace()->currentWidget() : page);
-        });
-        QObject::connect(shell.workspace(), &QStackedWidget::currentChanged, shell.workspace(), [&shown, &shell] {
-            if (shell.pages()->currentWidget() == shell.workspace()) shown << shell.workspace()->currentWidget();
-        });
+        shell.watch();
+        QList<QWidget*>& shown = shell.shown;
 
         QVERIFY(shell.service().go("settings"));
         QCOMPARE(shown, QList<QWidget*>{shell.settings});
@@ -332,7 +703,7 @@ private slots:
         QVERIFY(shell.service().bringToFront("notes_ui"));
         QVERIFY(shell.service().go("settings"));
         shown.clear();
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QVERIFY(!shown.contains(notes));
         QCOMPARE(shown, QList<QWidget*>{shell.newTab()});
     }
@@ -343,19 +714,21 @@ private slots:
     {
         Shell shell;
         const QString apps = sectionApp(ShellSection::AppManager);
-        shell.basecamp.host->titles.insert(apps, "Applications");
+        // The tab has the section's name and icon, as Legacy's sidebar.
+        shell.basecamp.host->titles.insert(apps, "App Manager");
         QVERIFY(shell.service().go("app_manager"));
         QCOMPARE(shell.pages()->currentWidget(), shell.page("basecampium.waiting"));
 
         QWidget* view = shell.open(apps);
         QCOMPARE(shell.pages()->currentWidget(), view);
         QCOMPARE(shell.workspace()->indexOf(view), -1);
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Applications"}));
+        QCOMPARE(shell.tabs(), QStringList{"Applications"});
         QCOMPARE(shell.marked(), QString("Applications"));
+        QVERIFY(!shell.tab("basecampium.tab.app_manager")->property("iconSource").toUrl().isEmpty());
 
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.pages()->currentWidget(), shell.workspace());
-        QVERIFY(shell.click(shell.tab("basecampium.tab." + apps)));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.app_manager")));
         QCOMPARE(shell.service().section(), QString("app_manager"));
         QCOMPARE(shell.pages()->currentWidget(), view);
 
@@ -365,7 +738,7 @@ private slots:
     }
 
     // An app on its way has no view yet: what shows stays until it comes,
-    // or doesn't; the New tab if what showed goes meanwhile.
+    // or doesn't; its neighbour if what showed goes meanwhile.
     void whatShowsStaysWhileTheFrontComes()
     {
         Shell shell;
@@ -385,7 +758,7 @@ private slots:
 
         QVERIFY(shell.service().open("calc_ui"));
         QVERIFY(shell.close("notes_ui"));
-        QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
+        QCOMPARE(shell.workspace()->currentWidget(), chat);
         QWidget* calc = shell.open("calc_ui");
         QCOMPARE(shell.workspace()->currentWidget(), calc);
     }
@@ -415,7 +788,7 @@ private slots:
         Shell shell;
         shell.open("chat_ui");
         QVERIFY(shell.service().open("notes_ui"));
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
         QCOMPARE(shell.marked(), QString("New tab"));
         QCOMPARE(shell.frame->viewInFront(), shell.newTab());
@@ -433,7 +806,7 @@ private slots:
         // From Settings, and an app that doesn't come.
         QVERIFY(shell.service().open("calc_ui"));
         QVERIFY(shell.service().go("settings"));
-        QVERIFY(shell.click(shell.tab("basecampium.newTab")));
+        QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.service().section(), QString("workspace"));
         QCOMPARE(shell.workspace()->currentWidget(), shell.newTab());
         QCOMPARE(shell.marked(), QString("New tab"));
@@ -448,21 +821,19 @@ private slots:
         Shell shell;
         shell.open("chat_ui");
         QVERIFY(shell.service().go("app_manager"));
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "App Manager"}));
-        QCOMPARE(shell.marked(), QString("App Manager"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Applications"}));
+        QCOMPARE(shell.marked(), QString("Applications"));
         auto* waiting = shell.frame->findChild<QLabel*>("basecampium.waiting");
         QVERIFY(waiting);
         QCOMPARE(shell.pages()->currentWidget(), waiting);
         QVERIFY(!waiting->text().isEmpty());
         QVERIFY(shell.service().go("package_manager"));
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Package Manager"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Applications", "Package Manager"}));
         QCOMPARE(shell.marked(), QString("Package Manager"));
 
-        const QString packages = sectionApp(ShellSection::PackageManager);
-        shell.basecamp.host->titles.insert(packages, "Packages");
-        shell.open(packages);
-        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Packages"}));
-        QCOMPARE(shell.marked(), QString("Packages"));
+        shell.open(sectionApp(ShellSection::PackageManager));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Applications", "Package Manager"}));
+        QCOMPARE(shell.marked(), QString("Package Manager"));
     }
 
     // The core binds the shortcuts of the view in front again each time it
@@ -568,7 +939,8 @@ private slots:
         QCOMPARE(shell.pages()->currentWidget(), view);
         QCOMPARE(shell.workspace()->currentWidget(), panel);
         QCOMPARE(shell.workspace()->indexOf(chat), -1);
-        QCOMPARE(shell.tabs().size(), 3);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Applications"}));
+        QCOMPARE(shell.marked(), QString("Applications"));
     }
 
     // A stopped app's panel takes its view's place, shown if it was; the
@@ -589,16 +961,89 @@ private slots:
         QCOMPARE(shell.marked(), QString("Chat"));
         QCOMPARE(shell.workspace()->indexOf(chat), -1);
 
-        // Reopened: the old row goes with its panel, then the new view comes.
-        shown.clear();
-        shell.service().appGoing("chat_ui");
-        QCOMPARE(shown, QList<QWidget*>{shell.newTab()});
+    }
+
+    // Its tab stays where it is, over "Loading…", and no other app shows.
+    void aStoppedAppReopensInItsTab()
+    {
+        Shell shell;
+        const QStringList tabs{"Notes", "Chat", "calc_ui"};
+        shell.open("notes_ui");
+        shell.open("chat_ui");
+        shell.open("calc_ui");
+        QVERIFY(shell.service().bringToFront("chat_ui"));
+        QPointer<QWidget> panel = new QWidget;
+        shell.views.setStoppedPanel("chat_ui", panel);
+        shell.service().appStopped("chat_ui");
+
+        const auto reopen = [&shell] {
+            QVERIFY(shell.service().reopen("chat_ui"));
+            shell.watch();
+            shell.restartAsked();
+        };
+        reopen();
+        QWidget* waiting = shell.page("basecampium.waitingApp");
+        QVERIFY(waiting && waiting->isVisible());
+        QCOMPARE(shell.shown, QList<QWidget*>{waiting});
         QCOMPARE(shell.workspace()->indexOf(panel), -1);
-        shell.views.setStoppedPanel("chat_ui", nullptr);
-        delete panel;
-        delete chat;
-        QWidget* again = shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Chat"));
+        // Away and back.
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QVERIFY(waiting->isVisible());
+        QWidget* again = shell.arrives("chat_ui");
         QCOMPARE(shell.workspace()->currentWidget(), again);
+        QCOMPARE(shell.tabs(), tabs + QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("Chat"));
+        // An app like the others again: its tab stays as another comes to the front.
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.tabs(), tabs + QStringList{"New tab"});
+        shell.watch();
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QCOMPARE(shell.shown, QList<QWidget*>{again});
+
+        // It doesn't come back: its tab goes, and the next one shows.
+        reopen();
+        shell.basecamp.host->loading.clear();
+        shell.service().appFailed("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "New tab"}));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.views.view("calc_ui"));
+    }
+
+    // Another app opened while the only one reopens: nothing of the first is
+    // left, and the New tab shows until one of them is here.
+    void anAppOpensWhileTheOnlyOneReopens()
+    {
+        Shell shell;
+        shell.open("chat_ui");
+        QVERIFY(shell.service().reopen("chat_ui"));
+        shell.restartAsked();
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        shell.basecamp.host->loading << "notes_ui";
+        QVERIFY(shell.service().open("notes_ui"));
+        QCOMPARE(shell.tabs(), QStringList{"New tab"});
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.arrives("notes_ui");
+        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat"}));
+
+        // From Settings, which stays in front until the app is here.
+        QVERIFY(shell.service().reopen("chat_ui"));
+        shell.restartAsked();
+        QVERIFY(shell.service().go("settings"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat", "Settings"}));
+        shell.basecamp.host->loading << "calc_ui";
+        QVERIFY(shell.service().open("calc_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings"}));
+        QCOMPARE(shell.marked(), QString("Settings"));
+        QVERIFY(shell.service().go("workspace"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings", "New tab"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
     }
 };
 

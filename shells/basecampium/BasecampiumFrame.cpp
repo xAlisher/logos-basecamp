@@ -1,5 +1,6 @@
 #include "BasecampiumFrame.h"
 
+#include "BasecampiumTabs.h"
 #include "FrameClient.h"
 #include "ShellDevQml.h"
 #include "ShellPicture.h"
@@ -17,6 +18,8 @@
 #include <QVBoxLayout>
 #include <QtMath>
 
+#include <utility>
+
 namespace {
 constexpr int kWorkspacePage = 0;
 constexpr int kSettingsPage = 1;
@@ -29,15 +32,19 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+    m_tabs = new BasecampiumTabs(this);
     // As tall as its tabs at the density in use.
-    m_tabs = makeView(QStringLiteral("basecampium.tabsView"), QStringLiteral("TabStrip.qml"),
-                      [this](QQuickWidget* view, QQuickItem* strip) {
+    m_strip = makeView(QStringLiteral("basecampium.tabsView"), QStringLiteral("TabStrip.qml"),
+                       [this](QQuickWidget* view, QQuickItem* strip) {
         const auto fit = [view, strip]() { view->setFixedHeight(qCeil(strip->implicitHeight())); };
         fit();
         connect(strip, &QQuickItem::implicitHeightChanged, view, fit);
-        connect(strip, SIGNAL(newTabClicked()), this, SLOT(showNewTab()));
-        // Reloaded: the new strip has no mark yet.
-        if (m_tabs) markShown();
+        strip->setProperty("tabs", QVariant::fromValue(m_tabs));
+        connect(strip, SIGNAL(tabClicked(QString)), this, SLOT(showTab(QString)));
+        connect(strip, SIGNAL(closeRequested(QString)), this, SLOT(closeTab(QString)));
+        connect(strip, SIGNAL(newTabRequested()), this, SLOT(showNewTab()));
+        connect(strip, SIGNAL(tooltipRequested(QString,double,double)),
+                this, SLOT(showTabTip(QString,qreal,qreal)));
     });
 
     m_pages = new QStackedWidget(this);
@@ -46,21 +53,13 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
     m_workspace->setObjectName(QStringLiteral("basecampium.workspace"));
     m_newTab = makeView(QStringLiteral("basecampium.newTabView"), QStringLiteral("NewTab.qml"));
     m_workspace->addWidget(m_newTab);
+    m_waitingApp = makeWaiting(QStringLiteral("basecampium.waitingApp"), m_workspace);
     m_pages->insertWidget(kWorkspacePage, m_workspace);
     QWidget* settings = views().settings();
     m_pages->insertWidget(kSettingsPage, settings ? settings : new QWidget(m_pages));
-    auto* waiting = new QLabel(tr("Loading…"), m_pages);
-    waiting->setObjectName(QStringLiteral("basecampium.waiting"));
-    waiting->setAlignment(Qt::AlignCenter);
-    ThemeColours::bind(waiting, [waiting] {
-        waiting->setStyleSheet(QStringLiteral("color: %1; font-size: %2px;")
-            .arg(ThemeColours::css("textSecondary"))
-            .arg(ThemeColours::metric("typography.primaryText")));
-    });
-    m_waiting = waiting;
-    m_pages->addWidget(m_waiting);
+    m_waiting = makeWaiting(QStringLiteral("basecampium.waiting"), m_pages);
 
-    layout->addWidget(m_tabs);
+    layout->addWidget(m_strip);
     layout->addWidget(m_pages, 1);
 
     // What Basecamp's frame holds now, then each change.
@@ -107,6 +106,20 @@ QQuickWidget* BasecampiumFrame::makeView(const QString& objectName, const QStrin
     return view;
 }
 
+QWidget* BasecampiumFrame::makeWaiting(const QString& objectName, QStackedWidget* pages)
+{
+    auto* waiting = new QLabel(tr("Loading…"), pages);
+    waiting->setObjectName(objectName);
+    waiting->setAlignment(Qt::AlignCenter);
+    ThemeColours::bind(waiting, [waiting] {
+        waiting->setStyleSheet(QStringLiteral("color: %1; font-size: %2px;")
+            .arg(ThemeColours::css("textSecondary"))
+            .arg(ThemeColours::metric("typography.primaryText")));
+    });
+    pages->addWidget(waiting);
+    return waiting;
+}
+
 QQuickWidget* BasecampiumFrame::viewInFront() const
 {
     QWidget* page = m_pages->currentWidget();
@@ -130,7 +143,8 @@ QWidget* BasecampiumFrame::shownFor(const QString& name) const
     return views().view(name);
 }
 
-// Each app's view goes on its stack; the host gave it to the core.
+// Each app's view goes on its stack; the host gave it to the core. A section's
+// app has its section's tab.
 void BasecampiumFrame::placeApps(int first, int last)
 {
     for (int row = first; row <= last; ++row) {
@@ -139,9 +153,13 @@ void BasecampiumFrame::placeApps(int first, int last)
         if (!view) continue;
         stackFor(app.section)->addWidget(view);
         follow(view);
-        if (app.section != ShellSection::Workspace) m_sectionApps.insert(app.section, app.name);
+        if (app.section == ShellSection::Workspace) {
+            m_tabs->add(app.name, app.title, app.iconPath);
+        } else {
+            m_sectionApps.insert(app.section, app.name);
+            showSection();
+        }
     }
-    showSection();
 }
 
 // Out of its stack, its stopped panel too, before the host deletes them.
@@ -149,20 +167,22 @@ void BasecampiumFrame::takeOutApps(int first, int last)
 {
     for (int row = first; row <= last; ++row) {
         const FrameClient::App app = api()->at(row);
+        // One still in front may be on its way again, reopened or its view
+        // replaced: its tab goes once Basecamp takes it from the front.
+        if (api()->front() == app.name) m_back = app.name;
+        else dropTab(app.name);
         QStackedWidget* stack = stackFor(app.section);
         for (QWidget* widget : {views().view(app.name), views().stoppedPanel(app.name)}) {
             if (!widget) continue;
-            // What showed goes: the New tab, or the section's waiting page,
-            // until the app is here. First, or the stack shows the next
-            // widget, another app maybe.
+            // What showed goes: "Loading…" until the next is here, or the New
+            // tab. First, or the stack shows the next widget, another app maybe.
             if (stack->currentWidget() == widget)
-                stack->setCurrentWidget(stack == m_workspace ? static_cast<QWidget*>(m_newTab) : m_waiting);
+                stack->setCurrentWidget(stack == m_pages ? m_waiting
+                                        : m_back == app.name ? m_waitingApp : m_newTab);
             stack->removeWidget(widget);
         }
         if (m_sectionApps.value(app.section) == app.name) m_sectionApps.remove(app.section);
     }
-    showSection();
-    showFront();
 }
 
 // A stopped app's panel, in its view's place.
@@ -181,13 +201,58 @@ void BasecampiumFrame::showStopped(int first, int last)
     }
 }
 
+// The one beside it shows, if it did.
+void BasecampiumFrame::dropTab(const QString& name)
+{
+    const QString next = m_tabs->current() == name ? m_tabs->beside(name) : QString();
+    m_tabs->remove(name);
+    if (!next.isEmpty()) showTab(next);
+}
+
 void BasecampiumFrame::showFront()
 {
     const QString front = api()->front();
+    if (!m_back.isEmpty() && m_back != front) {
+        if (m_workspace->currentWidget() == m_waitingApp) m_workspace->setCurrentWidget(m_newTab);
+        dropTab(std::exchange(m_back, {}));
+        // Shown already, by the tab beside it.
+        if (api()->front() != front) return;
+    }
+    if (api()->rowOf(m_back) >= 0) m_back.clear();
     QWidget* shown = front.isEmpty() ? m_newTab : shownFor(front);
     // One on its way has no view yet: what shows stays until it comes.
     if (shown && m_workspace->indexOf(shown) >= 0) m_workspace->setCurrentWidget(shown);
     markShown();
+}
+
+void BasecampiumFrame::showTab(const QString& key)
+{
+    if (key == BasecampiumTabs::newTab()) return showNewTab();
+    // Marked before Basecamp is asked: it was picked beside the New tab, which
+    // stays then.
+    m_tabs->mark(key);
+    if (const int section = BasecampiumTabs::sectionOf(key); section >= 0) {
+        api()->go(section);
+    } else {
+        // The app first, or the one behind Settings shows a moment.
+        if (key == m_back) m_workspace->setCurrentWidget(m_waitingApp);
+        api()->bringToFront(key);
+        api()->go(ShellSection::Workspace);
+    }
+    markShown();
+}
+
+void BasecampiumFrame::closeTab(const QString& key)
+{
+    if (BasecampiumTabs::sectionOf(key) < 0) {
+        api()->close(key);
+        return;
+    }
+    const QString next = m_tabs->beside(key);
+    // The New tab on its own stays.
+    if (next == key) return;
+    if (key == m_tabs->current()) showTab(next);
+    m_tabs->remove(key);
 }
 
 // Whatever Basecamp answers: an app on its way keeps the front, and shows
@@ -199,6 +264,11 @@ void BasecampiumFrame::showNewTab()
     m_workspace->setCurrentWidget(m_newTab);
     api()->go(ShellSection::Workspace);
     markShown();
+}
+
+void BasecampiumFrame::showTabTip(const QString& text, qreal x, qreal y)
+{
+    emit tooltipRequested(text, m_strip->mapTo(this, QPointF(x, y)), Qt::BottomEdge);
 }
 
 void BasecampiumFrame::showSection()
@@ -220,15 +290,18 @@ void BasecampiumFrame::showSection()
 // in front before it has a tab.
 void BasecampiumFrame::markShown()
 {
-    QWidget* page = m_pages->currentWidget();
-    if (page == m_workspace) page = m_workspace->currentWidget();
-    QString key;
-    if (page != m_newTab) {
-        key = QStringLiteral("section:") + ShellSection::nameOf(api()->section());
-        for (int row = 0; row < api()->count(); ++row) {
+    QString key = BasecampiumTabs::sectionKey(api()->section());
+    if (m_pages->currentWidget() == m_workspace) {
+        QWidget* page = m_workspace->currentWidget();
+        if (page == m_waitingApp) key = m_back;
+        for (int row = 0; page != m_newTab && row < api()->count(); ++row) {
             const QString name = api()->at(row).name;
             if (shownFor(name) == page) key = name;
         }
     }
-    if (QObject* strip = m_tabs->rootObject()) strip->setProperty("shown", key);
+    m_tabs->add(key);
+    const bool overNewTab = m_tabs->current() == BasecampiumTabs::newTab();
+    m_tabs->mark(key);
+    // What opened over the New tab takes its place.
+    if (overNewTab && key != BasecampiumTabs::newTab()) m_tabs->remove(BasecampiumTabs::newTab());
 }

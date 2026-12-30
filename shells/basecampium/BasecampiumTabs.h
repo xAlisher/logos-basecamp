@@ -1,0 +1,59 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QList>
+#include <QString>
+
+// The tabs of Basecampium's bar, in the order they opened: a tab for each app
+// open in the workspace, by its name, and one for each section shown, the
+// workspace's being the New tab. BasecampiumFrame keeps it; TabStrip.qml draws
+// it, and has the words and icons of the sections.
+class BasecampiumTabs : public QAbstractListModel
+{
+    Q_OBJECT
+
+public:
+    enum Role {
+        KeyRole = Qt::UserRole + 1,
+        // An app's; a section's tab has its section's name instead.
+        TitleRole,
+        IconPathRole,
+        SectionRole,
+        CurrentRole,
+    };
+
+    // The key of a section's tab: "section:settings". An app's is its name.
+    static QString sectionKey(int section);
+    // The section of such a key, -1 for an app's.
+    static int sectionOf(const QString& key);
+    static QString newTab();
+
+    using QAbstractListModel::QAbstractListModel;
+
+    int rowCount(const QModelIndex& parent = {}) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    bool contains(const QString& key) const { return rowOf(key) >= 0; }
+    // The tab of what shows, marked; empty while what showed goes.
+    QString current() const { return m_current; }
+    // The tab to show once this one goes: the next, else the one before, else
+    // the New tab.
+    QString beside(const QString& key) const;
+
+    // Last, but before the New tab.
+    void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
+    void remove(const QString& key);
+    void mark(const QString& key);
+
+private:
+    struct Tab {
+        QString key;
+        QString title;
+        QString iconPath;
+    };
+    int rowOf(const QString& key) const;
+
+    QList<Tab> m_tabs;
+    QString m_current;
+};

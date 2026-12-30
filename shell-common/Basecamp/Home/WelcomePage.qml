@@ -245,50 +245,12 @@ Item {
                     spacing: d.sectionGap
                     visible: !d.searching && d.recentApps.length > 0
 
-                    LogosText {
-                        Layout.fillWidth: true
-                        text: qsTr("Recently Closed")
-                        font.pixelSize: Theme.typography.panelTitleText
-                        color: Theme.palette.textSecondary
-                    }
+                    SectionTitle { text: qsTr("Recently Closed") }
 
-                    Grid {
+                    AppTiles {
                         objectName: "welcomePage.recentApps"
-                        Layout.fillWidth: true
-                        columns: Math.max(1, Math.floor((width + columnSpacing) / d.tilePitch))
-                        columnSpacing: d.tilePitch - d.tileSize
-                        rowSpacing: Theme.spacing.large
-
-                        Repeater {
-                            model: d.recentApps
-
-                            delegate: AppGridDelegate {
-                                id: recentDelegate
-
-                                required property var modelData
-
-                                objectName: "welcomePage.recent." + recentDelegate.modelData.name
-                                width: d.tileSize
-                                height: d.cellHeight
-                                tileSize: d.tileSize
-                                labelSize: Theme.typography.secondaryText
-
-                                appData: ({
-                                    name: recentDelegate.modelData.name,
-                                    displayName: recentDelegate.modelData.displayName
-                                                 || recentDelegate.modelData.name,
-                                    iconUrl: recentDelegate.modelData.iconPath || "",
-                                    supportsFullBleedIcon:
-                                        recentDelegate.modelData.supportsFullBleedIcon === true,
-                                    isInstalled: true,
-                                    installStatus: InstallStatus.Installed,
-                                    repositoryUrl: "",
-                                    installType: ""
-                                })
-
-                                onAppClicked: (name) => root.home.reopenApp(name)
-                            }
-                        }
+                        tileName: "welcomePage.recent."
+                        apps: d.recentApps
                     }
                 }
 
@@ -345,6 +307,55 @@ Item {
                         color: Theme.palette.textTertiary
                     }
                 }
+            }
+        }
+    }
+
+    component SectionTitle: LogosText {
+        Layout.fillWidth: true
+        font.pixelSize: Theme.typography.panelTitleText
+        color: Theme.palette.textSecondary
+    }
+
+    // Installed apps (the service's rows) as a launcher's tiles, on as many
+    // rows as they need.
+    component AppTiles: Grid {
+        id: appTiles
+
+        property string tileName: ""   // the tiles' objectName, before the app's name
+        property var apps: []
+
+        Layout.fillWidth: true
+        columns: Math.max(1, Math.floor((width + columnSpacing) / d.tilePitch))
+        columnSpacing: d.tilePitch - d.tileSize
+        rowSpacing: Theme.spacing.large
+
+        Repeater {
+            model: appTiles.apps
+
+            delegate: AppGridDelegate {
+                id: appTile
+
+                required property var modelData
+
+                objectName: appTiles.tileName + appTile.modelData.name
+                width: d.tileSize
+                height: d.cellHeight
+                tileSize: d.tileSize
+                labelSize: Theme.typography.secondaryText
+
+                appData: ({
+                    name: appTile.modelData.name,
+                    displayName: appTile.modelData.displayName || appTile.modelData.name,
+                    iconUrl: appTile.modelData.iconPath || "",
+                    supportsFullBleedIcon: appTile.modelData.supportsFullBleedIcon === true,
+                    isInstalled: true,
+                    installStatus: InstallStatus.Installed,
+                    repositoryUrl: "",
+                    installType: ""
+                })
+
+                onAppClicked: (name) => root.home.reopenApp(name)
             }
         }
     }

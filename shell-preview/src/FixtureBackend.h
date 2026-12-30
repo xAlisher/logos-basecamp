@@ -191,6 +191,7 @@ signals:
     void sectionChanged();
     void launcherAppsChanged();
     void loadingAppsChanged();
+    void comingAppsChanged();
     void stoppedAppsChanged();
 
 private:

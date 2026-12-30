@@ -52,11 +52,9 @@ public:
 
     // All but the New tab, in their order.
     QStringList order() const;
-    // One's at the last quit: a tab in it goes back to its place among them,
-    // once.
-    void setLastOrder(const QStringList& order) { m_lastOrder = m_toPlace = order; }
 
-    // Last, but before the New tab.
+    // Last, but before the New tab. One here already only takes the title and
+    // the icon.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
     void remove(const QString& key);
     // The tab removed last and not here again, and forgets it; empty for none.
@@ -70,11 +68,7 @@ private:
         QString iconPath;
     };
 
-    int placeFor(const QString& key);
-
     QList<Tab> m_tabs;
-    QStringList m_lastOrder;
-    QStringList m_toPlace;   // of it, not here yet
     QStringList m_removed;   // the last one last
     QString m_current;
 };

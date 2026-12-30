@@ -61,6 +61,7 @@ private:
                            Backdrop backdrop = Backdrop::Theme);
     // Those of the last quit; from then on Basecamp keeps their order.
     void restoreTabs();
+    void showComingApps();
     void addKeys();
     void showTabAt(int row);
     // The next tab, or the one before (-1), round the ends.

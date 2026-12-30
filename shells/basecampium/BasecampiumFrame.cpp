@@ -241,7 +241,9 @@ void BasecampiumFrame::showFront()
     }
     if (api()->rowOf(m_back) >= 0) m_back.clear();
     QWidget* shown = front.isEmpty() ? m_newTab : shownFor(front);
-    // One on its way has no view yet: what shows stays until it comes.
+    // One on its way has no view yet: "Loading…" if it has a tab, or what
+    // shows stays until it comes.
+    if (!shown && m_tabs->contains(front)) shown = m_waitingApp;
     if (shown && m_workspace->indexOf(shown) >= 0) m_workspace->setCurrentWidget(shown);
     markShown();
 }
@@ -257,7 +259,9 @@ void BasecampiumFrame::showTab(const QString& key)
     } else {
         // The app first, or the one behind Settings shows a moment.
         if (key == m_back) m_workspace->setCurrentWidget(m_waitingApp);
-        api()->bringToFront(key);
+        // One coming back starts next.
+        if (api()->rowOf(key) < 0 && key != m_back) api()->open(key);
+        else api()->bringToFront(key);
         api()->go(ShellSection::Workspace);
     }
     markShown();
@@ -295,16 +299,28 @@ void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
 
 void BasecampiumFrame::restoreTabs()
 {
-    if (api()->restoreApps()) {
-        const QStringList order = api()->lastOrder();
-        m_tabs->setLastOrder(order);
-        // An app's comes with its app.
-        for (const QString& key : order)
-            if (BasecampiumTabs::sectionOf(key) >= 0) m_tabs->add(key);
-    }
+    connect(api(), &FrameClient::comingAppsChanged, this, &BasecampiumFrame::showComingApps);
+    // All at once; showComingApps then leaves out those whose app won't come.
+    for (const QString& key : api()->lastOrder()) m_tabs->add(key);
+    if (!api()->restoreApps()) showComingApps();
     const auto keep = [this] { api()->keepOrder(m_tabs->order()); };
     connect(m_tabs, &QAbstractItemModel::rowsInserted, this, keep);
     connect(m_tabs, &QAbstractItemModel::rowsRemoved, this, keep);
+}
+
+// An app coming back has its tab before it is here; one that won't come loses
+// it.
+void BasecampiumFrame::showComingApps()
+{
+    QStringList coming;
+    for (const FrameClient::App& app : api()->comingApps()) {
+        coming << app.name;
+        if (m_tabs->contains(app.name)) m_tabs->add(app.name, app.title, app.iconPath);
+    }
+    for (const QString& key : m_tabs->order()) {
+        if (BasecampiumTabs::sectionOf(key) >= 0 || coming.contains(key) || key == m_back) continue;
+        if (api()->rowOf(key) < 0) dropTab(key);
+    }
 }
 
 void BasecampiumFrame::addKeys()
@@ -453,7 +469,7 @@ void BasecampiumFrame::markShown()
     QString key = BasecampiumTabs::sectionKey(api()->section());
     if (m_pages->currentWidget() == m_workspace) {
         QWidget* page = m_workspace->currentWidget();
-        if (page == m_waitingApp) key = m_back;
+        if (page == m_waitingApp) key = api()->front();
         for (int row = 0; page != m_newTab && row < api()->count(); ++row) {
             const QString name = api()->at(row).name;
             if (shownFor(name) == page) key = name;

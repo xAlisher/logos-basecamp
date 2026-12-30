@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -110,6 +111,7 @@ class FrameService : public QObject {
     Q_PROPERTY(QStringList loadingApps READ loadingApps NOTIFY loadingAppsChanged)
     Q_PROPERTY(QStringList stoppedApps READ stoppedApps NOTIFY stoppedAppsChanged)
     Q_PROPERTY(QStringList lastOrder READ lastOrder CONSTANT)
+    Q_PROPERTY(QVariantList comingApps READ comingApps NOTIFY comingAppsChanged)
     Q_PROPERTY(QVariantMap build READ build CONSTANT)
 
 public:
@@ -127,6 +129,8 @@ public:
     QStringList loadingApps() const;
     QStringList stoppedApps() const;
     QStringList lastOrder() const { return m_lastQuit.order; }
+    // Those restoreApps brings back that aren't here yet, in lastOrder's order.
+    QVariantList comingApps() const;
     QVariantMap build() const { return m_build; }
     Q_INVOKABLE QString sectionApp(const QString& section) const;
 
@@ -136,18 +140,17 @@ public:
     Q_INVOKABLE bool reopen(const QString& name);
     Q_INVOKABLE bool bringToFront(const QString& name);
     Q_INVOKABLE bool go(const QString& section);
-    // Reopens the workspace apps open when Basecamp last quit, in their order,
-    // once the installed apps are known: a shell turns it on by asking, once a
-    // start. They come without taking the front; the one in front at the quit
-    // is in front again unless another app is by then, and the section shown
-    // then shows, unless an app or a section was asked for meanwhile.
+    // Shows the section and the workspace app that were in front when Basecamp
+    // last quit, at once, unless an app or a section was asked for already;
+    // and reopens the apps open then once the installed apps are known, one
+    // after another: the one in front first, then in lastOrder's order. A
+    // shell turns it on by asking, once a start.
     // Refused where Basecamp keeps none (standalone mode, another instance),
     // asked again, or after a start that reopened them and ended within 15 s
     // of their coming, which Basecamp forgets whether asked or not.
     Q_INVOKABLE bool restoreApps();
     // The shell's own order of what it shows, such as its tabs': lastOrder at
-    // the next start. While restoreApps brings the apps back, the last one
-    // stays kept. Refused where Basecamp keeps none, and as it quits.
+    // the next start. Refused where Basecamp keeps none, and as it quits.
     Q_INVOKABLE bool keepOrder(const QStringList& order);
 
     // ── Basecamp's own, not the API's ──────────────────────────────────────
@@ -181,6 +184,8 @@ public:
     void keepOpenApps(std::unique_ptr<OpenAppsStore> store);
     // Quitting: the apps closing now stay what was open.
     void stopKeepingOpenApps();
+    // How long an app may start before the next one does all the same.
+    void setStartLimitMs(int ms) { m_startLimit.setInterval(ms); }
     // How long after the apps reopened a start counts as good; tests shorten it.
     void setReopenSettleMs(int ms) { m_reopenSettleMs = ms; }
 
@@ -190,12 +195,16 @@ signals:
     void launcherAppsChanged();
     void loadingAppsChanged();
     void stoppedAppsChanged();
+    void comingAppsChanged();
 
 private:
     QString sectionAppOf(int section) const;
     // After the call that asked has returned: a click's view may go with it.
-    // Loading from then on; asked again meanwhile, once.
+    // Loading from then on; asked again meanwhile, once. One app starts at a
+    // time: started side by side, their backends' first calls are refused
+    // (logos-basecamp#558). What a person asks for goes before those coming back.
     void load(const QString& name);
+    void startNext();
     bool isLoading(const QString& name) const;
     bool isOnItsWay(const QString& name) const;
     void setFront(const QString& name);
@@ -205,12 +214,14 @@ private:
     // it shows may come a turn late.
     void announceFront(const QString& name);
     void reopenLastQuit();
-    // Came or didn't: once all have, the one in front last comes back.
+    // Came, didn't, or was closed before.
     void reopenEnded(const QString& name);
     // All are back: a start that lasts from here is a good one.
     void settleReopening();
     void keepOpenAppsNow();
-    bool lastQuitFrontIsOpen() const;
+    // The host's, or before the installed apps are known the last quit's.
+    QString titleOf(const QString& name) const;
+    QString iconPathOf(const QString& name) const;
     // Where `name` goes among `names` to keep the last quit's order.
     int keptPlace(const QStringList& names, const QString& name) const;
 
@@ -221,8 +232,15 @@ private:
     QString m_front;
     // In front before the app on its way, for if it doesn't come.
     QString m_behind;
-    // Asked to load, not asked of the host yet.
+    // The one open() asked for last: it shows when it comes.
+    QString m_opened;
+    // To load, not asked of the host yet: the next one first.
     QStringList m_asked;
+    // Closed on their way, past stopping: they close as they come.
+    QStringList m_unwanted;
+    // Took longer than the limit: the others don't wait for them.
+    QStringList m_slow;
+    QTimer m_startLimit;
     // Asked to reopen, and not closed for it yet.
     QStringList m_restarting;
     int m_section = ShellSection::Workspace;
@@ -235,13 +253,9 @@ private:
     bool m_lastStartUnfinished = false;
     bool m_restoreAsked = false;
     bool m_quitting = false;
-    // Asked back and not come yet, kept in their places meanwhile; loaded
-    // once the installed apps are known (m_reopenStarted).
+    // Coming back, kept in their places meanwhile; loaded once the installed
+    // apps are known (m_reopenStarted).
     QStringList m_reopening;
     bool m_reopenStarted = false;
-    // In front, on its way, when they came, with none open behind it: if it
-    // doesn't come before the front moves, the one in front at the last
-    // quit takes the front.
-    QString m_fallsBackToLastQuit;
     int m_reopenSettleMs = 15000;
 };

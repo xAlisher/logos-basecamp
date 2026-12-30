@@ -36,13 +36,19 @@ private slots:
             OpenAppsStore store(path);
             QCOMPARE(store.apps(), OpenAppsStore::Apps{});
             QVERIFY(!store.reopening());
-            store.setApps({{"chat_ui", "notes_ui"}, "notes_ui", "settings", {"notes_ui", "chat_ui"}});
+            store.setApps({{"chat_ui", "notes_ui"}, "notes_ui", "settings", {"notes_ui", "chat_ui"},
+                           {{"chat_ui", "Chat & talk, \"new\""}}, {{"notes_ui", "file:///a b/icon.png?v=1"}}});
         }
         OpenAppsStore again(path);
         QCOMPARE(again.apps().names, (QStringList{"chat_ui", "notes_ui"}));
         QCOMPARE(again.apps().front, QString("notes_ui"));
         QCOMPARE(again.apps().section, QString("settings"));
         QCOMPARE(again.apps().order, (QStringList{"notes_ui", "chat_ui"}));
+        QCOMPARE(again.apps().titles, (QHash<QString, QString>{{"chat_ui", "Chat & talk, \"new\""}}));
+        QCOMPARE(again.apps().icons, (QHash<QString, QString>{{"notes_ui", "file:///a b/icon.png?v=1"}}));
+        // One that goes without a title takes the old one with it.
+        again.setApps({{"chat_ui"}, "chat_ui"});
+        QCOMPARE(OpenAppsStore(path).apps().titles, (QHash<QString, QString>{}));
         // None are none, not one without a name.
         again.setApps({});
         QCOMPARE(OpenAppsStore(path).apps(), OpenAppsStore::Apps{});

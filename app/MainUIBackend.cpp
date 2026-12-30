@@ -91,6 +91,7 @@ public:
     QString iconPathFor(const QString& name) const override { return m_ui->pluginIconUrl(name); }
     int sectionOf(const QString& name) const override { return m_ui->sectionOfApp(name); }
     void load(const QString& name) override { m_ui->loadUiModule(name); }
+    bool closing() const override { return m_ui->isTakingAppsDown(); }
     // Both wait a turn themselves.
     void unload(const QString& name) override { m_ui->unloadUiModule(name); }
     void restart(const QString& name) override { m_ui->restartUiModule(name); }

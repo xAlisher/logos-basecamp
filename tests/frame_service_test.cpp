@@ -254,6 +254,20 @@ private slots:
         QVERIFY(frame.service->isOpen("new_ui"));
     }
 
+    // What is left of a closed app goes between two starts, not within one.
+    void theNextStartWaitsForAClosedAppToGo()
+    {
+        TestFrame t;
+        t.host->takingDown = true;
+        t.service->open("chat");
+        QTest::qWait(20);
+        QCOMPARE(t.host->calls, QStringList());
+        QCOMPARE(t.service->loadingApps(), QStringList{"chat"});
+        t.host->takingDown = false;
+        emit t.service->loadingAppsChanged();
+        QTRY_COMPARE(t.host->calls, QStringList{"load chat"});
+    }
+
     // Started past the queue, as from Settings' module list, one that waits
     // has had its turn: another would show it again later.
     void aWaitingAppThatCameHasHadItsTurn()

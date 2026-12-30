@@ -834,6 +834,58 @@ private slots:
         QCOMPARE(runs, 6);
     }
 
+    // What is over the frame has the keyboard: no pane's key works then, nor
+    // the frame's; its own do, and the window's.
+    void noKeyWorksUnderWhatIsOverTheFrame()
+    {
+        QMainWindow window;
+        auto* host = new QWidget(&window);
+        window.setCentralWidget(host);
+        auto* stack = new QStackedWidget(host);
+        auto* pane = makeCountingPane("Shortcut { sequence: \"Ctrl+S\"; onActivated: ++root.hits }\n"
+                                      "Shortcut { sequence: \"Esc\"; onActivated: ++root.hits }\n"
+                                      "Action { shortcut: \"Ctrl+D\"; onTriggered: ++root.hits }", stack);
+        stack->addWidget(pane);
+        auto* over = makeCountingPane("Shortcut { sequence: \"Ctrl+O\"; onActivated: ++root.hits }\n"
+                                      "Item { focus: true; Keys.onEscapePressed: ++root.hits }", host);
+        int frames = 0;
+        for (const char* key : {"Ctrl+W", "Ctrl+K"}) {
+            auto* own = new QShortcut(QKeySequence(key), stack);
+            if (own->key() == QKeySequence("Ctrl+W")) ShortcutBridge::reserve(own);
+            connect(own, &QShortcut::activated, stack, [&frames] { ++frames; });
+        }
+        int windows = 0;
+        connect(new QShortcut(QKeySequence("Ctrl+Q"), &window), &QShortcut::activated, stack, [&windows] { ++windows; });
+        bool shown = true;
+        ShortcutBridge bridge(host, [pane] { return pane; }, [&] { return shown ? over : nullptr; });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto all = [&window] {
+            for (const auto key : {Qt::Key_S, Qt::Key_D, Qt::Key_W, Qt::Key_K, Qt::Key_Q})
+                QTest::keyClick(window.windowHandle(), key, Qt::ControlModifier);
+        };
+        // Whether or not it has the focus.
+        for (QWidget* focus : {pane, over}) {
+            focus->setFocus();
+            pump();
+            all();
+        }
+        QCOMPARE(hits(pane) + frames, 0);
+        QCOMPARE(windows, 2);
+        QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
+        QTest::keyClick(window.windowHandle(), Qt::Key_O, Qt::ControlModifier);
+        QCOMPARE(hits(over), 2);
+        QCOMPARE(hits(pane), 0);
+
+        shown = false;
+        pane->setFocus();
+        all();
+        QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
+        QCOMPARE(hits(pane), 3);
+        QCOMPARE(frames, 2);
+        QCOMPARE(windows, 3);
+    }
+
     void aFramesKeyIsThePanesFirst()
     {
         QMainWindow window;

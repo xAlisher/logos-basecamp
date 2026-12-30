@@ -72,10 +72,11 @@ QList<QKeySequence> keysOf(const QObject* object)
 }
 } // namespace
 
-ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
+ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane, PaneProvider over)
     : QObject(host)
     , m_host(host)
     , m_pane(std::move(pane))
+    , m_over(std::move(over))
 {
     qApp->installEventFilter(this);
     rebindDeferred();
@@ -93,6 +94,12 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::ShortcutOverride) {   // comes before each
         auto* press = static_cast<QKeyEvent*>(event);
         m_keyRepeats = press->isAutoRepeat();
+        // Escape and the like are typed in what is over the frame.
+        const QQuickWidget* over = m_over ? m_over() : nullptr;
+        if (over && over->hasFocus() && !(press->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))) {
+            press->accept();
+            return true;
+        }
         // Whoever has the focus could keep the key from every shortcut.
         const int key = press->key() == Qt::Key_Backtab ? int(Qt::Key_Tab) : press->key();
         const QShortcut* frames = framesShortcut(QKeyCombination(press->modifiers(), Qt::Key(key)));
@@ -101,6 +108,7 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
         return true;
     }
     if (event->type() != QEvent::Shortcut) return QObject::eventFilter(watched, event);
+    if (isUnderSomething(watched)) return true;
     const auto* shortcut = static_cast<QShortcutEvent*>(event);
     const bool behind = isHidden(watched);
     if (!behind && !shortcut->isAmbiguous()) return QObject::eventFilter(watched, event);
@@ -115,6 +123,15 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
     if (!isQmlShortcut(watched) || m_qmlToMirrors.contains(watched)) return QObject::eventFilter(watched, event);
     run(watched, m_pane ? m_pane() : nullptr);
     return true;
+}
+
+bool ShortcutBridge::isUnderSomething(const QObject* shortcut) const
+{
+    const QQuickWidget* over = m_over ? m_over() : nullptr;
+    if (!over) return false;
+    // A QQuickWidget's window is never visible, an app's own is.
+    if (const QWindow* window = windowOf(shortcut)) return window != over->quickWindow() && !window->isVisible();
+    return m_host->isAncestorOf(qobject_cast<QWidget*>(shortcut->parent()));
 }
 
 QShortcut* ShortcutBridge::framesShortcut(const QKeySequence& key) const

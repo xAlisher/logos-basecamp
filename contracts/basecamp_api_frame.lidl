@@ -44,7 +44,8 @@ module basecamp_api_frame {
   method comingApps() -> tstr
 
   ; Starts the app, or brings it to the front if it is open; a section's app
-  ; shows its section.
+  ; shows its section. One it starts shows once it arrives, unless the person
+  ; went elsewhere meanwhile: another app, the home or a section.
   method open(name: tstr) -> bool
   ; An app in the workspace, open or on its way: one on its way doesn't show
   ; any more. Basecamp asks first if other apps run on an open one.
@@ -54,7 +55,8 @@ module basecamp_api_frame {
   method reopen(name: tstr) -> bool
   ; The workspace app the person put in front, or "" for the frame's home;
   ; "" is refused while the app in front is still loading, as it comes to
-  ; the front once it arrives, unless it is one coming back (comingApps).
+  ; the front once it arrives, unless it is one coming back, or one opened in
+  ; a shell that asks restoreApps, whose frame has it to show (comingApps).
   method bringToFront(name: tstr) -> bool
   ; Shows a section this Basecamp offers; its app starts the first time.
   method go(section: tstr) -> bool

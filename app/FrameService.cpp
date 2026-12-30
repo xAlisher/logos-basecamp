@@ -223,9 +223,10 @@ bool FrameService::bringToFront(const QString& name)
     if (name.isEmpty()) {
         // The frame shows its home as another app goes, maybe a turn later;
         // an app on its way comes to the front once it arrives all the same,
-        // and the home again if it doesn't. Not one coming back: the frame has
-        // it to show, so the home is the person's choice.
-        if (isOnItsWay(m_front) && !m_reopening.contains(m_front)) {
+        // and the home again if it doesn't. Not one the frame has to show
+        // already: the home is the person's choice then.
+        const bool shown = m_reopening.contains(m_front) || (m_showsComing && m_opening.contains(m_front));
+        if (isOnItsWay(m_front) && !shown) {
             m_behind.clear();
             return false;
         }
@@ -239,12 +240,15 @@ bool FrameService::bringToFront(const QString& name)
 
 bool FrameService::go(const QString& section)
 {
-    return goTo(ShellSection::fromName(section));
+    if (!goTo(ShellSection::fromName(section))) return false;
+    m_opened.clear();
+    return true;
 }
 
 bool FrameService::goTo(int section)
 {
     if (!m_sections.contains(section)) return false;
+    if (section != ShellSection::Workspace) m_opened.clear();
     // A section's app starts the first time it is shown, and again once it
     // closed or failed to.
     const QString app = sectionAppOf(section);
@@ -325,17 +329,19 @@ void FrameService::appOpened(const QString& name)
     const QString title = m_host->displayNameFor(name);
     // One back from the last quit takes its place among the others.
     const bool back = m_reopening.contains(name);
+    const bool asked = back || m_opening.contains(name);
+    // Started past the queue, it has had its turn.
+    if (m_asked.removeOne(name)) emit loadingAppsChanged();
     m_apps->add({name, title.isEmpty() ? name : title,
                  section >= 0 ? section : int(ShellSection::Workspace), false, m_host->iconPathFor(name)},
                 back ? keptPlace(m_apps->names(), name) : -1);
     if (section >= 0) return;
-    // A new app shows, in the workspace, in front; one back from the last
-    // quit only if it is in front already, whatever the section unless asked
-    // for meanwhile.
-    if (!back || name == m_front) {
-        if (!back || name == m_opened) goTo(ShellSection::Workspace);
-        announceFront(name);
-    }
+    // A new app shows, in the workspace, in front; one asked for unless the
+    // person went elsewhere since. One in front already stays there, behind
+    // the section shown.
+    const bool shows = !asked || name == m_opened;
+    if (shows) goTo(ShellSection::Workspace);
+    if (shows || name == m_front) announceFront(name);
     comingEnded(name);
 }
 
@@ -397,6 +403,7 @@ void FrameService::present(const QString& name)
         goTo(app->section);
         return;
     }
+    m_opened.clear();
     // The workspace first, or the app comes to the front behind whatever the
     // person is looking at.
     goTo(ShellSection::Workspace);
@@ -462,6 +469,8 @@ void FrameService::stopKeepingOpenApps()
 
 bool FrameService::restoreApps()
 {
+    // Refused or not: a shell that asks has comingApps to show.
+    m_showsComing = true;
     if (!m_kept || m_restoreAsked || m_lastStartUnfinished) return false;
     m_restoreAsked = true;
     // Kept as they were until they come: a quit meanwhile leaves them to reopen.

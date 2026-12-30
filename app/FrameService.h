@@ -232,8 +232,11 @@ private:
     QString m_front;
     // In front before the app on its way, for if it doesn't come.
     QString m_behind;
-    // The one open() asked for last: it shows when it comes.
+    // The one open() asked for last shows when it comes, unless the person
+    // went elsewhere since: none then.
     QString m_opened;
+    // The shell has comingApps to show.
+    bool m_showsComing = false;
     // To load, not asked of the host yet: the next one first.
     QStringList m_asked;
     // Closed on their way, past stopping: they close as they come.

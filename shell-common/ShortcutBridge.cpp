@@ -8,6 +8,7 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QQuickWindow>
+#include <QScopedValueRollback>
 #include <QShortcut>
 #include <QShortcutEvent>
 #include <QString>
@@ -91,7 +92,7 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::ShortcutOverride) {   // comes before each
         auto* press = static_cast<QKeyEvent*>(event);
-        m_keyRepeats = press->isAutoRepeat();
+        m_press.reset(press->clone());
         // Escape and the like are typed in what is over the frame.
         const QQuickWidget* over = m_over ? m_over() : nullptr;
         if (over && over->hasFocus() && !(press->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))) {
@@ -119,14 +120,26 @@ bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
     const bool reserved = frames && frames->property(kReserved).toBool();
     if (beside || reserved || watched == frames) {
         const bool ran = !reserved && runShown(shortcut->key());
-        if (!ran && frames && (frames->autoRepeat() || !m_keyRepeats)) emit frames->activated();
+        if (!ran && frames && (frames->autoRepeat() || !m_press || !m_press->isAutoRepeat())) emit frames->activated();
         // A button's letter beside isn't among those runShown() knows.
+        if (!ran && !frames && behind) typePress();
         if (ran || frames || behind) return true;
     }
     // One made since the last scan has no mirror, whose signal would run it.
     if (!isQmlShortcut(watched) || m_qmlToMirrors.contains(watched)) return QObject::eventFilter(watched, event);
     run(watched, front);
     return true;
+}
+
+// Qt took it for a shortcut, so nobody has got it.
+void ShortcutBridge::typePress()
+{
+    const auto* focus = qobject_cast<QQuickWidget*>(m_host->window()->focusWidget());
+    if (m_typing || !m_press || !focus) return;
+    QKeyEvent typed(QEvent::KeyPress, m_press->key(), m_press->modifiers(), m_press->text(), m_press->isAutoRepeat());
+    // Qt tries the shortcuts once more for a key that is sent.
+    const QScopedValueRollback<bool> typing(m_typing, true);
+    QCoreApplication::sendEvent(focus->quickWindow(), &typed);
 }
 
 QQuickWidget* ShortcutBridge::viewOf(const QObject* shortcut) const

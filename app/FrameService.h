@@ -24,6 +24,8 @@ public:
     virtual QStringList loadingApps() const = 0;
     // Falls back to `name`.
     virtual QString displayNameFor(const QString& name) const = 0;
+    // The URL of its icon, empty if it has none.
+    virtual QString iconPathFor(const QString& name) const = 0;
     // The ShellSection `name` is shown as here, or -1: it goes in the workspace.
     virtual int sectionOf(const QString& name) const = 0;
     // At once; the service waits a turn before it asks.
@@ -53,6 +55,8 @@ public:
         SectionRole,
         // Its backend stopped; reopening it comes as a new row.
         StoppedRole,
+        // The URL of its icon, empty if it has none.
+        IconPathRole,
     };
 
     struct App {
@@ -60,6 +64,7 @@ public:
         QString title;
         int section = ShellSection::Workspace;
         bool stopped = false;
+        QString iconPath;
     };
 
     using QAbstractListModel::QAbstractListModel;

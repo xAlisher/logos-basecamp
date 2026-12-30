@@ -87,6 +87,7 @@ public:
     QVariantList launcherApps() const override { return m_ui->launcherApps(); }
     QStringList loadingApps() const override { return m_ui->loadingModules(); }
     QString displayNameFor(const QString& name) const override { return m_backend->displayNameFor(name); }
+    QString iconPathFor(const QString& name) const override { return m_ui->pluginIconUrl(name); }
     int sectionOf(const QString& name) const override { return m_ui->sectionOfApp(name); }
     void load(const QString& name) override { m_ui->loadUiModule(name); }
     // Both wait a turn themselves.

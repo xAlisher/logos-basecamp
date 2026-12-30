@@ -51,7 +51,8 @@ FrameClient::App FrameClient::at(int row) const
     return {index.data(m_roles.value("name")).toString(),
             index.data(m_roles.value("title")).toString(),
             section < 0 ? int(ShellSection::Workspace) : section,
-            index.data(m_roles.value("stopped")).toBool()};
+            index.data(m_roles.value("stopped")).toBool(),
+            index.data(m_roles.value("iconPath")).toString()};
 }
 
 int FrameClient::rowOf(const QString& name) const

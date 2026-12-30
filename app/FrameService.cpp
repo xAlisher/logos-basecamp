@@ -26,6 +26,7 @@ QVariant FrameApps::data(const QModelIndex& index, int role) const
     case NameRole: return app.name;
     case SectionRole: return ShellSection::nameOf(app.section);
     case StoppedRole: return app.stopped;
+    case IconPathRole: return app.iconPath;
     }
     return {};
 }
@@ -33,7 +34,7 @@ QVariant FrameApps::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> FrameApps::roleNames() const
 {
     return {{NameRole, "name"}, {TitleRole, "title"},
-            {SectionRole, "section"}, {StoppedRole, "stopped"}};
+            {SectionRole, "section"}, {StoppedRole, "stopped"}, {IconPathRole, "iconPath"}};
 }
 
 int FrameApps::rowOf(const QString& name) const
@@ -276,7 +277,7 @@ void FrameService::appOpened(const QString& name)
     // One back from the last quit takes its place among the others.
     const bool back = m_reopening.contains(name);
     m_apps->add({name, title.isEmpty() ? name : title,
-                 section >= 0 ? section : int(ShellSection::Workspace), false},
+                 section >= 0 ? section : int(ShellSection::Workspace), false, m_host->iconPathFor(name)},
                 back ? keptPlace(m_apps->names(), name) : -1);
     if (section >= 0) return;
     // A new app shows, in the workspace, in front; one back from the last

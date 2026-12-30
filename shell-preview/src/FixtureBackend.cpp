@@ -158,7 +158,8 @@ FixtureFrame::FixtureFrame(const QJsonObject& fixture, QObject* parent)
     : QObject(parent)
     , m_fixture(fixture)
     , m_apps({{Qt::UserRole + 1, "name"}, {Qt::UserRole + 2, "title"},
-              {Qt::UserRole + 3, "section"}, {Qt::UserRole + 4, "stopped"}}, this)
+              {Qt::UserRole + 3, "section"}, {Qt::UserRole + 4, "stopped"},
+              {Qt::UserRole + 5, "iconPath"}}, this)
 {
 }
 

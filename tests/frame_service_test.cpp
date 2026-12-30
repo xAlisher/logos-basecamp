@@ -21,9 +21,11 @@ struct Row {
     QString title;
     QString section;
     bool stopped;
+    QString iconPath;
     bool operator==(const Row& o) const
     {
-        return name == o.name && title == o.title && section == o.section && stopped == o.stopped;
+        return name == o.name && title == o.title && section == o.section && stopped == o.stopped
+            && iconPath == o.iconPath;
     }
 };
 
@@ -35,7 +37,8 @@ QList<Row> rows(const FrameService& frame)
     for (int row = 0; row < apps->rowCount(); ++row) {
         const QModelIndex index = apps->index(row, 0);
         out << Row{index.data(roles.key("name")).toString(), index.data(roles.key("title")).toString(),
-                   index.data(roles.key("section")).toString(), index.data(roles.key("stopped")).toBool()};
+                   index.data(roles.key("section")).toString(), index.data(roles.key("stopped")).toBool(),
+                   index.data(roles.key("iconPath")).toString()};
     }
     return out;
 }
@@ -63,13 +66,14 @@ private slots:
     {
         TestFrame frame;
         frame.host->titles.insert("chat_ui", "Chat");
+        frame.host->icons.insert("chat_ui", "file:///apps/chat_ui/icon.png?v=1");
         const QString packages = sectionApp(ShellSection::PackageManager);
         frame.service->appOpened("chat_ui");
         frame.service->appOpened(packages);
         QCOMPARE(rows(*frame.service),
-                 (QList<Row>{{"chat_ui", "Chat", "workspace", false},
-                             {packages, packages, "package_manager", false}}));
-        QCOMPARE(frame.service->apps()->roleNames().values().size(), 4);
+                 (QList<Row>{{"chat_ui", "Chat", "workspace", false, "file:///apps/chat_ui/icon.png?v=1"},
+                             {packages, packages, "package_manager", false, ""}}));
+        QCOMPARE(frame.service->apps()->roleNames().values().size(), 5);
         QVERIFY(frame.service->isOpen("chat_ui"));
         QVERIFY(!frame.service->isOpen("notes_ui"));
     }

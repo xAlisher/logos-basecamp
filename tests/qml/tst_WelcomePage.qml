@@ -414,6 +414,38 @@ TestCase {
         compare(home.asked, ["openSettings"])
     }
 
+    // Tab goes through the tiles, each marked and scrolled into view as it is
+    // reached; Enter or Space opens the one it is at, on every platform.
+    function test_the_keyboard_opens_an_app_data() {
+        return [{ tag: "Enter", key: Qt.Key_Return }, { tag: "keypad's Enter", key: Qt.Key_Enter },
+                { tag: "Space", key: Qt.Key_Space }]
+    }
+
+    function test_the_keyboard_opens_an_app(data) {
+        home.installedApps = installed(40)
+        const page = makePage(1280, true)
+        const marked = (name) => find(find(page, name), "appGridDelegate.focusRing").visible
+        find(page, "welcomePage.search").textInput.forceActiveFocus()
+        for (let i = 0; i < 3 + 5; ++i) keyClick(Qt.Key_Tab)   // Settings, the cards, the recents
+        verify(marked("welcomePage.recent.mail_ui"), "the last recent app")
+        compare(find(page, "welcomePage.recent.mail_ui").Accessible.name, "Mail", "said by a screen reader")
+
+        // Sorted by name, Wallet is the last.
+        const last = find(page, "welcomePage.app.wallet_ui")
+        verify(at(last, page).y > page.height, "the last app below the window")
+        for (let i = 0; i < 40; ++i) keyClick(Qt.Key_Tab)
+        verify(marked("welcomePage.app.wallet_ui") && !marked("welcomePage.recent.mail_ui"))
+        verify(at(last, page).y >= 0 && at(last, page).y + last.height <= page.height + 0.5, "in view")
+        keyClick(data.key)
+        compare(home.asked, ["reopenApp wallet_ui"])
+
+        // And back up, past the first one in the window.
+        for (let i = 0; i < 40 + 5; ++i) keyClick(Qt.Key_Backtab)
+        const packages = find(page, "welcomePage.managePackages")
+        verify(packages.activeFocus)
+        verify(at(packages, page).y >= 0, "in view")
+    }
+
     function test_the_launcher_fits_data() {
         const out = []
         for (const w of [360, 390, 600, 700, 900, 1280])

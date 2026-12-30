@@ -16,6 +16,8 @@ ItemDelegate {
     property int labelSize: Theme.typography.subtitleText
     signal appClicked(string name, string repositoryUrl)
 
+    Accessible.name: d.displayName
+
     QtObject {
         id: d
 
@@ -63,6 +65,9 @@ ItemDelegate {
     padding: 0
     hoverEnabled: true
     onClicked: if (d.isAvailable) root.appClicked(d.nameText, d.repositoryUrl)
+    // Space is the control's own; Enter is only on some platforms.
+    Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) root.click() }
+    Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) root.click() }
 
     contentItem: Item {
         ColumnLayout {
@@ -78,6 +83,18 @@ ItemDelegate {
                 Layout.preferredWidth: d.tileSize
                 Layout.preferredHeight: d.tileSize
                 Layout.alignment: Qt.AlignHCenter
+
+                // The design system's focus ring, where the keyboard is.
+                Rectangle {
+                    objectName: "appGridDelegate.focusRing"
+                    anchors.fill: parent
+                    anchors.margins: -(Theme.spacing.tiny + border.width)
+                    radius: Theme.spacing.radiusXlarge - anchors.margins
+                    color: "transparent"
+                    border.width: Theme.size.focusWidth
+                    border.color: Theme.palette.focus
+                    visible: root.visualFocus
+                }
 
                 LogosTile {
                     objectName: "appGridDelegate.tile"

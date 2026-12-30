@@ -49,6 +49,13 @@ Item {
                 shownName(a).toLowerCase().localeCompare(shownName(b).toLowerCase()))
         function shownName(app) { return app.displayName || app.name }
 
+        // Tab also goes to what is scrolled out of sight: the page follows it.
+        readonly property Item keyboardAt: {
+            const item = root.Window.activeFocusItem
+            return item && item.visualFocus === true ? item : null
+        }
+        onKeyboardAtChanged: Theme.scrollIntoView(keyboardAt, scroller)
+
         readonly property int columnWidth: 992
         readonly property bool phone: Theme.windowClass(root.width) === "phone"
         readonly property int sectionSpacing: phone ? Theme.spacing.xlarge : 48
@@ -388,6 +395,7 @@ Item {
                 height: d.cellHeight
                 tileSize: d.tileSize
                 labelSize: Theme.typography.secondaryText
+                focusPolicy: Qt.TabFocus   // a list's delegate takes none
 
                 appData: ({
                     name: appTile.modelData.name,

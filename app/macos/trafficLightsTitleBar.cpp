@@ -54,7 +54,7 @@ TrafficLightsTitleBar::TrafficLightsTitleBar(QWidget* parent) : QWidget(parent) 
 
     layout->addStretch(1);
 
-    connect(m_closeBtn, &QPushButton::clicked, this, [this]() { window()->hide(); });
+    connect(m_closeBtn, &QPushButton::clicked, this, [this]() { window()->close(); });
     connect(m_minBtn, &QPushButton::clicked, this, [this]() { window()->showMinimized(); });
     connect(m_zoomBtn, &QPushButton::clicked, this, [this]() {
         QWidget* w = window();

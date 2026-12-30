@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QMainWindow>
 #include <QPluginLoader>
+#include <QPushButton>
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
@@ -324,6 +325,26 @@ private slots:
         m_window->showNormal();
         click(middle("windowButtons.close"));
         QTRY_VERIFY(!m_window->isVisible());
+    }
+
+    // Basecamp's red one, on macOS: as the others, and the shells hear of it.
+    void theRedButtonCloses()
+    {
+        OPEN();
+        const auto row = basecampsRow();
+        struct Closes : QObject
+        {
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                count += event->type() == QEvent::Close;
+                return false;
+            }
+        } closes;
+        m_window->installEventFilter(&closes);
+        click(row->findChild<QPushButton*>()->geometry().center());
+        QTRY_VERIFY(!m_window->isVisible());
+        QCOMPARE(closes.count, 1);
     }
 
     // On the line of the tabs, also where these are higher, for touch.

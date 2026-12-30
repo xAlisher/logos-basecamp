@@ -31,6 +31,9 @@ public:
     virtual int sectionOf(const QString& name) const = 0;
     // At once; the service waits a turn before it asks.
     virtual void load(const QString& name) = 0;
+    // What is left of closed apps still goes: no app starts meanwhile. Once it
+    // has gone, loadingAppsChanged says so.
+    virtual bool closing() const = 0;
     // Basecamp asks first if other apps run on it.
     virtual void unload(const QString& name) = 0;
     virtual void restart(const QString& name) = 0;
@@ -170,6 +173,8 @@ public:
     // still open; if it is the app of the section shown and not asked for
     // again, the workspace shows.
     void appFailed(const QString& name);
+    // Uninstalled: if it still waits to start, it won't.
+    void appUninstalled(const QString& name);
     // An open app shown wherever it is: its section, or the workspace with it
     // in front.
     void present(const QString& name);
@@ -202,7 +207,8 @@ private:
     // After the call that asked has returned: a click's view may go with it.
     // Loading from then on; asked again meanwhile, once. One app starts at a
     // time: started side by side, their backends' first calls are refused
-    // (logos-basecamp#558). What a person asks for goes before those coming back.
+    // (logos-basecamp#558); nor while a closed one is taken down. What a person
+    // asks for goes first, the last of it before the rest.
     void load(const QString& name);
     void startNext();
     bool isLoading(const QString& name) const;

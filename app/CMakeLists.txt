@@ -348,6 +348,7 @@ set(PROJECT_SOURCES
     MainUIBackend.cpp
     SettingsService.cpp
     HomeService.cpp
+    ClosedApps.cpp
     FrameService.cpp
     AppsFilterProxy.cpp
     ShellIntents.cpp

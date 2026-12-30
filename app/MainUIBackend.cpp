@@ -90,6 +90,7 @@ public:
     QString iconPathFor(const QString& name) const override { return m_ui->pluginIconUrl(name); }
     int sectionOf(const QString& name) const override { return m_ui->sectionOfApp(name); }
     void load(const QString& name) override { m_ui->loadUiModule(name); }
+    bool closing() const override { return m_ui->isTakingAppsDown(); }
     // Both wait a turn themselves.
     void unload(const QString& name) override { m_ui->unloadUiModule(name); }
     void restart(const QString& name) override { m_ui->restartUiModule(name); }
@@ -558,6 +559,8 @@ void MainUIBackend::wireFrame()
             [frame = m_frame](const QString& name, QWidget*) { frame->appStopped(name); });
     onAppNotComing(m_uiPluginManager, m_frame, frameStillLoading(m_frame),
                    [frame = m_frame](const QString& name) { frame->appFailed(name); });
+    connect(m_uiPluginManager, &UIPluginManager::appUninstalled,
+            m_frame, &FrameService::appUninstalled);
     connect(m_uiPluginManager, &UIPluginManager::presentAppRequested,
             m_frame, &FrameService::present);
     connect(m_uiPluginManager, &UIPluginManager::startupAppsOpened,

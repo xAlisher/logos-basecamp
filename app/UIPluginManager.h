@@ -21,6 +21,7 @@
 
 class QQuickWidget;
 class QTimer;
+class ClosedApps;
 class PluginLoader;
 class ViewModuleHost;
 class CoreModuleManager;
@@ -158,6 +159,9 @@ public:
     // Mounted in-process right now — distinct from "installed" and from "its
     // core module is loaded". An intent provider needs a live view.
     bool isUiAppLoaded(const QString& moduleName) const;
+    // What is left of closed apps waits or goes now (ClosedApps); then
+    // loadingModulesChanged.
+    bool isTakingAppsDown() const;
 
     // A core module that runs some ui_qml app's backend ("backend" in its
     // metadata). Part of the app, so the Module Inspector leaves it out.
@@ -216,7 +220,8 @@ signals:
     // failure to the QML overlay instead of only logging it.
     void pluginLoadFailedNotice(const QString& name, const QString& error);
     void appBackendStopped(const QString& name, QWidget* widget);
-
+    // No longer installed.
+    void appUninstalled(const QString& name);
 
     // Failures filtered out of package_manager_ui's installationProgressUpdated.
     void packageInstallFailedNotice(const QString& packageName, const QString& errorMessage);
@@ -366,6 +371,10 @@ private:
     bool                    m_startupAppsOpened = false;
     QMetaObject::Connection m_startupOpenConn;
     PluginLoader*      m_pluginLoader;      // owned (parent=this)
+    ClosedApps*        m_closedApps;        // owned (parent=this)
+    // Asked for while what is left of them goes, a reopened app's too: they
+    // load after it.
+    QStringList m_loadsBehind;
 
     // Loaded-plugin state
     QMap<QString, IComponent*>   m_loadedUiModules;

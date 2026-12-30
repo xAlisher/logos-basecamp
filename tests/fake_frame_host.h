@@ -20,6 +20,7 @@ class FakeFrameHost final : public FrameHost {
 public:
     QStringList calls;
     QStringList loading;
+    bool takingDown = false;
     QVariantList launcher;
     QHash<QString, QString> titles;
     QHash<QString, QString> icons;
@@ -42,6 +43,7 @@ public:
         calls << "load " + name;
         if (onLoad) onLoad(name);
     }
+    bool closing() const override { return takingDown; }
     void unload(const QString& name) override { calls << "unload " + name; }
     void restart(const QString& name) override { calls << "restart " + name; }
     void reopened(const QString& name) override { calls << "reopened " + name; }

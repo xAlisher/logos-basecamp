@@ -4,6 +4,7 @@
 
 #include "IntentBridgeAdapter.h"
 #include "AppsModel.h"
+#include "ClosedApps.h"
 #include "CoreModuleManager.h"
 #include "PackageCoordinator.h"
 #include "PluginLoader.h"
@@ -27,6 +28,8 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <utility>
+
 #include "LogosQmlBridge.h"
 
 #include <ViewModuleHost.h>
@@ -46,6 +49,13 @@ namespace {
 // the uninstall cascade that calls us, stall a package operation —
 // indefinitely.
 constexpr int kUnloadGraceMs = 10000;
+
+// The app's `logos`; null without a view.
+LogosQmlBridge* bridgeOf(const QQuickWidget* view)
+{
+    return view ? qobject_cast<LogosQmlBridge*>(
+        view->rootContext()->contextProperty(QStringLiteral("logos")).value<QObject*>()) : nullptr;
+}
 
 } // namespace
 
@@ -85,6 +95,14 @@ UIPluginManager::UIPluginManager(LogosAPI* logosAPI,
             this, &UIPluginManager::onPluginLoadFailed);
     connect(m_pluginLoader, &PluginLoader::loadingChanged,
             this, &UIPluginManager::loadingModulesChanged);
+    m_closedApps = new ClosedApps([this] { return !m_pluginLoader->loadingPlugins().isEmpty(); }, this);
+    connect(m_pluginLoader, &PluginLoader::loadingChanged,
+            m_closedApps, &ClosedApps::next, Qt::QueuedConnection);
+    connect(m_closedApps, &ClosedApps::gone, this, [this] {
+        if (m_shuttingDown) return;
+        for (const QString& name : std::exchange(m_loadsBehind, {})) loadUiModule(name);
+        emit loadingModulesChanged();
+    });
     connect(m_pluginLoader, &PluginLoader::moduleBackendStopped,
             this, [this](const QString& name) {
                 qWarning() << "The backend of" << name << "stopped; reopen the app to restart it";
@@ -131,6 +149,7 @@ void UIPluginManager::shutdown()
     for (const QString& name : moduleNames) {
         unloadUiModule(name);
     }
+    m_closedApps->takeDownNow();
 }
 
 void UIPluginManager::setPackageCoordinator(PackageCoordinator* packageCoordinator)
@@ -172,6 +191,7 @@ void UIPluginManager::setPackageCoordinator(PackageCoordinator* packageCoordinat
         const InstalledAppsWatch::Change change = m_installedApps.read(apps);
         recordRecent(change.installed);
         forgetUninstalled(change.uninstalled);
+        for (const QString& name : change.uninstalled) emit appUninstalled(name);
     });
 }
 
@@ -326,6 +346,12 @@ void UIPluginManager::loadUiModule(const QString& moduleName)
         return;
     }
 
+    if (m_closedApps->contains(moduleName)) {
+        if (!m_loadsBehind.contains(moduleName)) m_loadsBehind << moduleName;
+        emit loadingModulesChanged();
+        return;
+    }
+
     // The caches answer "empty" both for "nothing blocks this" and for "not
     // asked yet", and the tiles are published before the dependency fan-out
     // runs (PackageCoordinator.cpp: uiPluginsFetched precedes
@@ -452,10 +478,7 @@ void UIPluginManager::onPluginLoaded(const QString& name, QWidget* widget,
     if (type == UIPluginType::UiQml) {
         QQuickWidget* qw = m_qmlPluginWidgets.value(name);
         if (qw) {
-            auto* bridge = qobject_cast<LogosQmlBridge*>(
-                qw->rootContext()->contextProperty(QStringLiteral("logos"))
-                    .value<QObject*>());
-            if (bridge) {
+            if (LogosQmlBridge* bridge = bridgeOf(qw)) {
                 const auto* defaultApp = logos::defaultapps::appNamed(name);
                 // An installer app (basecamp-installer-common) says when each
                 // change Basecamp approved ends.
@@ -534,7 +557,12 @@ void UIPluginManager::onPmuiInstallProgress(int progressType, const QString& pac
 
 QStringList UIPluginManager::loadingModules() const
 {
-    return m_pluginLoader->loadingPlugins();
+    return m_pluginLoader->loadingPlugins() + m_loadsBehind;
+}
+
+bool UIPluginManager::isTakingAppsDown() const
+{
+    return !m_closedApps->isEmpty();
 }
 
 void UIPluginManager::unloadUiModule(const QString& moduleName)
@@ -621,22 +649,23 @@ void UIPluginManager::unloadUiModuleImpl(const QString& moduleName)
     QWidget* widget = m_uiModuleWidgets.value(moduleName);
     IComponent* component = m_loadedUiModules.value(moduleName);
 
+    // It leaves the window at once; the rest, which takes long, in its turn.
     if (widget) {
         emit pluginWindowRemoveRequested(widget, moduleName);
+        // Its shortcuts work in the window it is in, hidden or not.
+        if (!m_shuttingDown) widget->setParent(nullptr);
     }
-
-    if (component && widget) {
-        component->destroyWidget(widget);
-    }
-
-    if (isQml && widget) {
-        widget->deleteLater();
-    }
-
-    // Stop view module host process if this was a view module
-    if (m_viewModuleHosts.contains(moduleName)) {
-        m_viewModuleHosts[moduleName]->stop();
-        delete m_viewModuleHosts.take(moduleName);
+    if (!m_shuttingDown) m_pluginLoader->leaveIntents(bridgeOf(m_qmlPluginWidgets.value(moduleName)));
+    m_closedApps->add(moduleName, [component, isQml, widget = QPointer<QWidget>(widget)] {
+        if (component && widget) component->destroyWidget(widget);
+        if (isQml && widget) widget->deleteLater();
+    });
+    // Its process, if it was a view module.
+    if (ViewModuleHost* host = m_viewModuleHosts.take(moduleName)) {
+        m_closedApps->add(moduleName, [host] {
+            host->stop();
+            delete host;
+        });
     }
     unloadModuleBackendOf(moduleName);
 
@@ -765,6 +794,8 @@ void UIPluginManager::unloadCoreModule(const QString& moduleName)
     // QML signal handlers is in progress" qFatal.
     QMetaObject::invokeMethod(this, [this, moduleName]{
         qDebug() << "Unloading core module:" << moduleName;
+        // Closed apps' backends may still run on it.
+        m_closedApps->takeDownNow();
 
         // Cascade check — mirror unloadUiModule. Without this, clicking
         // "Unload" on a core module with loaded dependents (core or UI)
@@ -945,6 +976,7 @@ void UIPluginManager::confirmUnloadCascade(const QString& moduleName)
         const QStringList loadedDeps = loadedDependentsOf(moduleName);
 
         qDebug() << "Cascade-unloading" << moduleName;
+        m_closedApps->takeDownNow();
         bool ok = m_coreModuleManager
                 ? m_coreModuleManager->unloadModuleWithDependents(moduleName)
                 : false;
@@ -1022,6 +1054,9 @@ QObject* UIPluginManager::unloadHookTarget(const QString& moduleName) const
 
 void UIPluginManager::teardownUiPluginWidget(const QString& moduleName)
 {
+    // Its files may go next: nothing of a closed one still runs from them.
+    m_closedApps->takeDownNow();
+
     // Idempotent — each of these maps may or may not hold an entry. Nothing
     // below cares about insertion order; we just drop every structural
     // reference the UI side may hold.
@@ -1280,6 +1315,7 @@ void UIPluginManager::teardownUiPluginWidgetNow(const QString& moduleName)
     m_uiModuleWidgets.remove(moduleName);
     m_qmlPluginWidgets.remove(moduleName);
     m_loadedApps.remove(moduleName);
+    m_closedApps->takeDownNow();
 
     // Its history stays: it may still be installed (a module it runs on was
     // unloaded). An uninstall drops it once a read no longer has it.
@@ -1311,16 +1347,12 @@ void UIPluginManager::unloadModuleBackendOf(const QString& appName)
     const QString backend = m_moduleBackends.take(appName);
     if (backend.isEmpty() || !m_coreModuleManager
         || !m_pluginLoader->isRegisteredBackend(backend)) return;
-    if (m_shuttingDown) {
-        m_coreModuleManager->unloadModule(backend);
-        return;
-    }
-    QMetaObject::invokeMethod(this, [this, backend] {
+    m_closedApps->add(appName, [this, backend] {
         if (m_coreModuleManager && m_coreModuleManager->unloadModule(backend)) {
             qDebug() << "Unloaded backend module" << backend;
-            emit coreModulesChanged();
+            if (!m_shuttingDown) emit coreModulesChanged();
         }
-    }, Qt::QueuedConnection);
+    });
 }
 
 bool UIPluginManager::isAppBackend(const QString& moduleName) const

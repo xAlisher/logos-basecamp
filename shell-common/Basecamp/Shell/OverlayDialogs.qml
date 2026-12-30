@@ -60,6 +60,14 @@ Item {
         backend.setOverlayActive(anyDialogOpen)
     }
 
+    // Answers what is asked now with no, each dialog as its Escape does; not
+    // what an answer brings up next.
+    function refuse() {
+        Array.from(root.resources)
+            .filter(item => item instanceof Dialog && item.visible)
+            .forEach(dialog => dialog.reject())
+    }
+
     QtObject {
         id: _dialogDeps
         property var displayNameLookup: function(name) { return backend.displayNameFor(name); }

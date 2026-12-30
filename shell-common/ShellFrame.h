@@ -55,6 +55,9 @@ signals:
     // faces what it is about, its left one; its top one with Qt::BottomEdge,
     // below that. Empty text hides it. The core shows it, over everything.
     void tooltipRequested(const QString& text, const QPointF& at, Qt::Edge side = Qt::RightEdge);
+    // From a frame with the window's title row: the window is closed. The core
+    // answers what it asks with no, as Escape does.
+    void windowClosed();
 
 protected:
     FrameClient* api() const { return m_api; }

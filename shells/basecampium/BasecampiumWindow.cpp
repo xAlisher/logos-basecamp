@@ -9,6 +9,8 @@
 #include <QWindow>
 #include <QtMath>
 
+#include <utility>
+
 #ifdef Q_OS_WIN
 #include <qpa/qplatformwindow_p.h>
 #include <qpa/qwindowsysteminterface.h>
@@ -160,6 +162,15 @@ bool BasecampiumWindow::eventFilter(QObject* watched, QEvent* event)
     }
     if (!m_window || watched != m_window) return false;
     switch (event->type()) {
+    // Closed is hidden by a close: a close alone may leave it open, in full
+    // screen on macOS, and Basecamp also hides a window to bring it back.
+    case QEvent::Close:
+        m_closing = true;
+        QMetaObject::invokeMethod(this, [this] { m_closing = false; }, Qt::QueuedConnection);
+        break;
+    case QEvent::Hide:
+        if (std::exchange(m_closing, false)) emit closed();
+        break;
     case QEvent::WindowStateChange:
     case QEvent::DevicePixelRatioChange:
     case QEvent::WinIdChange:

@@ -26,7 +26,9 @@
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <functional>
 #include <memory>
+#include <utility>
 
 #ifdef Q_OS_MACOS
 constexpr bool kSystemButtons = true;    // Basecamp's, over the window's top left
@@ -42,6 +44,7 @@ class AskingBackend : public FixtureBackend
 public:
     using FixtureBackend::FixtureBackend;
     QStringList said;
+    std::function<void()> onNo;
 
     Q_INVOKABLE void confirmInstallGate(const QString&, const QVariant& = {}, const QVariant& = {}, bool = false)
     {
@@ -61,7 +64,11 @@ public:
         said << QStringLiteral("uninstall");
     }
     Q_INVOKABLE void confirmUnloadCascade(const QString&) { said << QStringLiteral("unload"); }
-    Q_INVOKABLE void cancelPendingAction(const QString&) { said << QStringLiteral("no"); }
+    Q_INVOKABLE void cancelPendingAction(const QString&)
+    {
+        said << QStringLiteral("no");
+        if (const auto next = std::exchange(onNo, nullptr)) next();
+    }
     Q_INVOKABLE void setOverlayActive(bool) {}
 
 signals:
@@ -652,6 +659,108 @@ private slots:
         QTRY_VERIFY(!m_window->isMaximized());
         click(middle("windowButtons.close"));
         QTRY_VERIFY(!m_window->isVisible());
+    }
+
+    // A window closed on a question answers it no, once, whether by our
+    // button or by the system's keys; it never takes the offer.
+    void closingAnswersNo_data()
+    {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<QString>("by");
+        for (const char* what : {"install", "consent", "uninstall", "unload", "upgrade"})
+            for (const char* by : {"our button", "the red button", "the system"})
+                if (!kSystemButtons || by != QLatin1String("our button"))
+                    QTest::addRow("%s, %s", what, by) << QString::fromLatin1(what) << QString::fromLatin1(by);
+    }
+    void closingAnswersNo()
+    {
+        QFETCH(QString, what);
+        QFETCH(QString, by);
+        OPEN();
+        QPointer<QObject> dialog = ask(what);
+        QVERIFY(dialog);
+        QTest::qWait(200);
+        const auto row = by == QLatin1String("the red button") ? basecampsRow() : nullptr;
+        if (row) click(row->findChild<QPushButton*>()->geometry().center());
+        else if (by == QLatin1String("our button")) click(middle("windowButtons.close"));
+        else m_window->close();
+        QTRY_VERIFY(!m_window->isVisible());
+        QTRY_COMPARE(m_host->backend.said, QStringList{"no"});
+        QTRY_VERIFY(dialog && !dialog->property("visible").toBool());
+        // Back from the tray: nothing is asked, and nothing more was said.
+        m_window->show();
+        QTest::qWait(200);
+        QVERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(m_host->backend.said, QStringList{"no"});
+    }
+
+    // A close the window doesn't follow, as in full screen on macOS, leaves
+    // the question.
+    void aWindowThatStaysKeepsItsQuestion()
+    {
+        OPEN();
+        QObject* dialog = ask(QStringLiteral("consent"));
+        QVERIFY(dialog);
+        class Stay : public QObject
+        {
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() != QEvent::Close) return false;
+                event->ignore();
+                return true;
+            }
+        } stay;
+        m_window->installEventFilter(&stay);
+        m_window->close();
+        QTest::qWait(300);
+        QVERIFY(m_window->isVisible());
+        QVERIFY(dialog->property("visible").toBool());
+        // Nor does it make an answer of the next hiding.
+        m_window->hide();
+        m_window->show();
+        QVERIFY(dialog->property("visible").toBool());
+        QCOMPARE(m_host->backend.said, QStringList());
+    }
+
+    // The no is to what was asked, not to what it brings up.
+    void whatANoBringsUpStays()
+    {
+        OPEN();
+        QObject* dialog = ask(QStringLiteral("unload"));
+        QVERIFY(dialog);
+        QPointer<QObject> next;
+        m_host->backend.onNo = [&] { next = ask(QStringLiteral("install")); };
+        m_window->close();
+        QTRY_VERIFY(next);
+        m_window->show();
+        QTest::qWait(300);
+        QVERIFY(!dialog->property("visible").toBool());
+        QVERIFY(next->property("visible").toBool());
+        QCOMPARE(m_host->backend.said, QStringList{"no"});
+    }
+
+    // Basecamp hides and shows a window to bring it back, minimised or behind
+    // others: by the tray, a link or a second start.
+    void aWindowBroughtBackKeepsItsQuestion_data() { askingRows(); }
+    void aWindowBroughtBackKeepsItsQuestion()
+    {
+        QFETCH(QString, what);
+        OPEN();
+        // Nothing asked, nothing said.
+        m_window->close();
+        QTRY_VERIFY(!m_window->isVisible());
+        m_window->show();
+        QCOMPARE(m_host->backend.said, QStringList());
+        QObject* dialog = ask(what);
+        QVERIFY(dialog);
+        m_window->showMinimized();
+        QTRY_VERIFY(m_window->isMinimized());
+        m_window->setWindowState(m_window->windowState() & ~Qt::WindowMinimized);
+        m_window->hide();
+        m_window->show();
+        QTest::qWait(300);
+        QVERIFY(dialog->property("visible").toBool());
+        QCOMPARE(m_host->backend.said, QStringList());
     }
 
     // Moving or growing the window under a question leaves it as it is.

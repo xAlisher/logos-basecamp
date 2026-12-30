@@ -61,6 +61,8 @@ public slots:
 
 signals:
     void roomChanged();
+    // By its button, the system's keys or the taskbar, also if to the tray.
+    void closed();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -90,4 +92,5 @@ private:
     QList<QPointer<QWidget>> m_edges;
     std::optional<QPoint> m_pressed;
     QTimer m_doubleClicked;
+    bool m_closing = false;
 };

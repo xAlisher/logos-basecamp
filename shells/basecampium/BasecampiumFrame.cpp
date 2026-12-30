@@ -147,6 +147,7 @@ void BasecampiumFrame::makeTitleRow()
 {
     m_titleRow = new BasecampiumWindow(this, m_strip);
     connect(m_titleRow, &BasecampiumWindow::roomChanged, this, &BasecampiumFrame::leaveRoom);
+    connect(m_titleRow, &BasecampiumWindow::closed, this, &ShellFrame::windowClosed);
     if (!BasecampiumWindow::kDrawsButtons) return;
     m_titleRow->setButtons(makeView(QStringLiteral("basecampium.windowButtonsView"),
                                     QStringLiteral("WindowButtons.qml"),

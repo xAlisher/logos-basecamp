@@ -950,6 +950,43 @@ private slots:
         QCOMPARE(search->property("text").toString(), QStringLiteral("no"));
     }
 
+    // As on any control with a menu: the Menu key, or Shift+F10.
+    void aKeyOpensATabsMenu()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        shell.open("chat_ui", appWithKeys());
+        shell.open("notes_ui", appWithKeys());
+        QQuickItem* tab = shell.tab("basecampium.tab.chat_ui");
+        for (const auto& [key, modifiers] : {std::pair{Qt::Key_Menu, Qt::NoModifier},
+                                             std::pair{Qt::Key_F10, Qt::ShiftModifier}}) {
+            shell.tabsView()->setFocus();
+            tab->forceActiveFocus(Qt::TabFocusReason);
+            shell.press(Qt::Key_F10, Qt::NoModifier);
+            QVERIFY(!shell.menuView());
+            shell.press(key, modifiers);
+            QTRY_VERIFY(shell.menu() && shell.menu()->property("opened").toBool());
+            QCOMPARE(shell.menuView()->rootObject()->property("key").toString(), QStringLiteral("chat_ui"));
+            // Below its tab.
+            const QPointF corner = shell.tabsView()->mapTo(shell.frame.get(), tab->mapToScene(QPointF(0, tab->height())));
+            QVERIFY(qAbs(shell.menu()->property("x").toReal() - corner.x()) <= 1);
+            QVERIFY(qAbs(shell.menu()->property("y").toReal() - corner.y()) <= 1);
+            QTest::keyClick(shell.frame->windowHandle(), Qt::Key_Escape);
+            QTRY_VERIFY(!shell.menuView());
+            // Back on the tab.
+            QVERIFY(shell.tabsView()->hasFocus());
+            QVERIFY(tab->hasActiveFocus());
+        }
+        QCOMPARE(shell.marked(), QStringLiteral("Notes"));
+
+        // Its items by keyboard too.
+        shell.press(Qt::Key_Menu, Qt::NoModifier);
+        QTRY_VERIFY(shell.menu() && shell.menu()->property("opened").toBool());
+        QTest::keyClick(shell.frame->windowHandle(), Qt::Key_Down);
+        QTest::keyClick(shell.frame->windowHandle(), Qt::Key_Return);
+        QTRY_COMPARE(shell.basecamp.host->calls.filter("unload"), QStringList{"unload chat_ui"});
+    }
+
     void aKeyFillsTheScreen()
     {
         Shell shell;

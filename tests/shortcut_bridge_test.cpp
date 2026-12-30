@@ -799,6 +799,32 @@ private slots:
         QCOMPARE(hits(same), 0);
     }
 
+    // A key that only a pane behind has is typed in the one in front: Escape
+    // closes its popup, and Return and Ctrl+Z are what its QML makes of them.
+    void aPaneBehindKeepsNoKeyFromTheFront()
+    {
+        Docks docks;
+        auto* front = makeCountingPane(
+            "Popup { id: popup; focus: true; visible: true; width: 50; height: 50; onClosed: { ++root.hits; keys.forceActiveFocus() } }\n"
+            "Item { id: keys; Keys.onPressed: event => {\n"
+            "    if (event.key === Qt.Key_Return || (event.key === Qt.Key_Z && event.modifiers === Qt.ControlModifier)) ++root.hits } }",
+            &docks.window);
+        auto* behind = makeCountingPane("Shortcut { sequences: [\"Esc\", \"Return\", \"Ctrl+Z\"]; onActivated: ++root.hits }",
+                                        &docks.window);
+        docks.window.tabifyDockWidget(docks.add(front), docks.add(behind));
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(front);
+        front->setFocus();
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Escape);
+        QTRY_COMPARE(hits(front), 1);
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Return);
+        QCOMPARE(hits(front), 2);
+        QTest::keyClick(docks.window.windowHandle(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(hits(front), 3);
+        QCOMPARE(hits(behind), 0);
+    }
+
     // Both on screen: a key that both have is that of the one in front, each
     // time; one that only the other has still works.
     void ofTwoPanesSideBySideTheOneInFrontHasTheKey_data() { addWaysToHaveAKey(); }

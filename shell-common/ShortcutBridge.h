@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QKeyEvent>
 #include <QList>
 #include <QMetaObject>
 #include <QMultiHash>
@@ -8,6 +9,7 @@
 #include <QPointer>
 
 #include <functional>
+#include <memory>
 
 class QQuickWidget;
 class QKeySequence;
@@ -57,6 +59,8 @@ private:
     // Runs what a view on screen has for the key, the pane in front first;
     // false if none does.
     bool runShown(const QKeySequence& key);
+    // The last key, as typed, to what has the keyboard.
+    void typePress();
     // The QML view that has the shortcut; null for a QShortcut.
     QQuickWidget* viewOf(const QObject* shortcut) const;
     // A pane's Shortcut or Action, giving the pane the keyboard.
@@ -75,5 +79,6 @@ private:
     QHash<QObject*, QPointer<QQuickWidget>> m_qmlToPane;
     QMultiHash<QObject*, QPointer<QShortcut>> m_qmlToMirrors;
     QList<QMetaObject::Connection>       m_transientConns;
-    bool                                 m_keyRepeats = false;
+    std::unique_ptr<QKeyEvent>           m_press;   // the last key
+    bool                                 m_typing = false;
 };

@@ -374,6 +374,38 @@ TestCase {
         tryCompare(home, "asked", ["openSettings", "reopenApp wallet_ui"])
     }
 
+    // An app that opens, closes, comes or goes changes its own tile. The
+    // others stay as they are, with the keyboard and a press on them.
+    function test_the_launchers_tiles_stay_data() {
+        const all = installed(3)
+        return [{ tag: "one opened", now: all.map(row => Object.assign({ isLoaded: row.name === "app_2" }, row)) },
+                { tag: "one installed", now: [{ name: "a_ui", displayName: "A new app" }].concat(all) },
+                { tag: "one removed", now: all.filter(row => row.name !== "app_1") },
+                { tag: "one renamed", now: all.map(row => row.name === "app_1" ? { name: "app_1", displayName: "Zebra" } : row) }]
+    }
+
+    function test_the_launchers_tiles_stay(data) {
+        const page = makePage(1280, true)
+        toTheEnd(page)
+        const tile = find(page, "welcomePage.app.wallet_ui")
+        tile.forceActiveFocus(Qt.TabFocusReason)
+        mousePress(tile)
+        home.installedApps = data.now
+        compare(find(page, "welcomePage.app.wallet_ui"), tile, "the same tile")
+        verify(tile.activeFocus, "the keyboard keeps its place")
+        waitForRendering(page)
+        mouseRelease(tile)
+        compare(home.asked, ["reopenApp wallet_ui"], "the press is not lost")
+
+        const all = find(page, "welcomePage.allApps")
+        const shown = data.now.slice().sort((a, b) => a.displayName < b.displayName ? -1 : 1)
+        compare(shown.map(row => find(all, "welcomePage.app." + row.name).Accessible.name),
+                shown.map(row => row.displayName))
+        const places = shown.map(row => find(all, "welcomePage.app." + row.name).x)
+        compare(places, places.slice().sort((a, b) => a - b), "in order")
+        compare(findChild(all, "welcomePage.app.app_1") !== null, data.now.some(row => row.name === "app_1"))
+    }
+
     // One finds an app by the name its tile shows; the service has them by
     // module name.
     function test_the_launcher_sorts_by_the_name_shown() {

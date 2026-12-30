@@ -382,15 +382,34 @@ Item {
         columnSpacing: d.tilePitch - d.tileSize
         rowSpacing: Theme.spacing.large
 
+        onAppsChanged: follow()
+        Component.onCompleted: follow()
+
+        // The apps by name, changed only where they did: the other tiles stay,
+        // with the keyboard or a finger on them.
+        function follow() {
+            const names = appTiles.apps.map(app => app.name)
+            for (let i = 0; i < names.length; ++i) {
+                let from = i
+                while (from < tiles.count && tiles.get(from).name !== names[i]) ++from
+                if (from === tiles.count) tiles.insert(i, { name: names[i] })
+                else if (from > i) tiles.move(from, i, 1)
+            }
+            if (tiles.count > names.length) tiles.remove(names.length, tiles.count - names.length)
+        }
+
+        ListModel { id: tiles }
+
         Repeater {
-            model: appTiles.apps
+            model: tiles
 
             delegate: AppGridDelegate {
                 id: appTile
 
-                required property var modelData
+                required property string name
+                readonly property var app: appTiles.apps.find(app => app.name === appTile.name) || ({})
 
-                objectName: appTiles.tileName + appTile.modelData.name
+                objectName: appTiles.tileName + appTile.name
                 width: d.tileSize
                 height: d.cellHeight
                 tileSize: d.tileSize
@@ -398,10 +417,10 @@ Item {
                 focusPolicy: Qt.TabFocus   // a list's delegate takes none
 
                 appData: ({
-                    name: appTile.modelData.name,
-                    displayName: d.shownName(appTile.modelData),
-                    iconUrl: appTile.modelData.iconPath || "",
-                    supportsFullBleedIcon: appTile.modelData.supportsFullBleedIcon === true,
+                    name: appTile.name,
+                    displayName: appTile.app.displayName || appTile.name,
+                    iconUrl: appTile.app.iconPath || "",
+                    supportsFullBleedIcon: appTile.app.supportsFullBleedIcon === true,
                     isInstalled: true,
                     installStatus: InstallStatus.Installed,
                     repositoryUrl: "",

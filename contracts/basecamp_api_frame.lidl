@@ -1,5 +1,5 @@
 module basecamp_api_frame {
-  version "1.2.0"
+  version "1.3.0"
   description "The frame's part of Basecamp's API (basecamp.api.frame.v1): the open apps, the one in front and the section shown, with Basecamp's rules for changing them, served inside Basecamp to the shell's frame (Legacy's sidebar and workspace). Basecamp decides what happens; the frame decides how it looks. Each method is a property or method of FrameService with the same name and parameters, each event a signal. Lists of rows are JSON arrays; an action answers whether Basecamp took it."
   depends []
 
@@ -33,6 +33,11 @@ module basecamp_api_frame {
   ; The app shown as `section`, or "".
   method sectionApp(section: tstr) -> tstr
 
+  ; The order keepOrder was last given before this start, with the apps open
+  ; at the last quit that weren't in it, last; empty where Basecamp keeps none
+  ; and after a start restoreApps is refused for.
+  method lastOrder() -> [tstr]
+
   ; Starts the app, or brings it to the front if it is open; a section's app
   ; shows its section.
   method open(name: tstr) -> bool
@@ -48,15 +53,22 @@ module basecamp_api_frame {
   ; Shows a section this Basecamp offers; its app starts the first time.
   method go(section: tstr) -> bool
   ; Reopens the workspace apps open when Basecamp last quit, in their old
-  ; places, once the installed apps are known, without taking the front or
-  ; the section; the one in front at the quit is in front again unless
-  ; another app is by then or the person went from an app to the home
-  ; meanwhile. A shell turns it on by asking, once a start; its frame then
+  ; places, once the installed apps are known, without taking the front; the
+  ; one in front at the quit is in front again unless another app is by then
+  ; or the person went from an app to the home meanwhile. The section shown
+  ; at the quit shows, unless an app or a section was asked for meanwhile.
+  ; A shell turns it on by asking, once a start; its frame then
   ; places each row at its index and doesn't raise a new one on its own.
   ; Refused where Basecamp keeps none (standalone mode, another instance),
   ; asked again, or after a start that reopened them and ended within 15 s
   ; of their coming.
   method restoreApps() -> bool
+  ; The shell's own order of what it shows, such as its tabs': the apps by
+  ; name, and what else it has in names of its own. Given back as lastOrder
+  ; at the next start. While restoreApps brings the apps back, the last one
+  ; stays kept; this one is, once they came. Refused where Basecamp keeps
+  ; none, and as it quits.
+  method keepOrder(order: [tstr]) -> bool
 
   event frontChanged()
   event sectionChanged()

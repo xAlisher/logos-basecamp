@@ -41,6 +41,8 @@ public:
     QString front() const;
     // A ShellSection.
     int section() const;
+    // What keepOrder was last given before this start.
+    QStringList lastOrder() const;
     // Whether the launcher has it: installed, or it couldn't open.
     bool isInstalled(const QString& name) const;
 
@@ -52,13 +54,17 @@ public slots:
     bool reopen(const QString& name);
     bool bringToFront(const QString& name);
     bool go(int section);
+    // FrameService's restoreApps and keepOrder.
+    bool restoreApps();
+    bool keepOrder(const QStringList& order);
 
 signals:
     void frontChanged();
     void sectionChanged();
 
 private:
-    bool ask(const char* method, const QString& argument);
+    template <typename... Arguments>
+    bool ask(const char* method, const Arguments&... arguments);
     QVariant read(const char* property) const;
 
     QPointer<QObject> m_service;

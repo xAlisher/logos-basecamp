@@ -76,11 +76,30 @@ QStringList BasecampiumTabs::after(const QString& key) const
     return others(key).mid(rowOf(key));
 }
 
+QStringList BasecampiumTabs::order() const
+{
+    QStringList keys;
+    for (const Tab& tab : m_tabs)
+        if (tab.key != newTab()) keys << tab.key;
+    return keys;
+}
+
+int BasecampiumTabs::placeFor(const QString& key)
+{
+    const int last = contains(newTab()) ? rowOf(newTab()) : int(m_tabs.size());
+    if (!m_toPlace.removeOne(key)) return last;
+    // Before the first one that was after it.
+    const qsizetype at = m_lastOrder.indexOf(key);
+    for (int row = 0; row < last; ++row)
+        if (m_lastOrder.indexOf(m_tabs.at(row).key) > at) return row;
+    return last;
+}
+
 void BasecampiumTabs::add(const QString& key, const QString& title, const QString& iconPath)
 {
     if (contains(key)) return;
     m_removed.removeAll(key);
-    const int row = contains(newTab()) ? rowOf(newTab()) : int(m_tabs.size());
+    const int row = placeFor(key);
     beginInsertRows({}, row, row);
     m_tabs.insert(row, {key, title, iconPath});
     endInsertRows();

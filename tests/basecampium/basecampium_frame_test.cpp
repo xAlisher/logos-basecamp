@@ -74,6 +74,25 @@ QString written(QWidget* app)
     return findIn(qobject_cast<QQuickWidget*>(app), QStringLiteral("field"))->property("text").toString();
 }
 
+// The warnings said while it is there.
+class Warnings {
+public:
+    Warnings() { s_said.clear(); s_before = qInstallMessageHandler(&Warnings::hear); }
+    ~Warnings() { qInstallMessageHandler(s_before); }
+    QStringList said() const { return s_said; }
+
+private:
+    static void hear(QtMsgType type, const QMessageLogContext& context, const QString& text)
+    {
+        // The offscreen platform's own.
+        if (text.contains(QLatin1String("propagateSizeHints"))) return;
+        if (type >= QtWarningMsg && type != QtInfoMsg) s_said << text;
+        else s_before(type, context, text);
+    }
+    static inline QStringList s_said;
+    static inline QtMessageHandler s_before = nullptr;
+};
+
 // The app side's hot-reload view as the shell sees it: it replaces its
 // QQuickWidget on every save, and says so.
 class ReloadingView : public QWidget {
@@ -296,6 +315,29 @@ struct Shell {
             if (pages()->currentWidget() == workspace()) note();
         });
     }
+};
+
+// What Basecamp keeps from one start to the next.
+class Session {
+public:
+    QString path() const { return m_dir.filePath(QStringLiteral("open-apps.ini")); }
+    void start(Shell& shell) const
+    {
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui", "link_ui"})
+            shell.basecamp.host->launcher << QVariantMap{{"name", name}};
+        shell.service().keepOpenApps(std::make_unique<OpenAppsStore>(path()));
+        shell.build();
+    }
+    // The first start, past what a start waits for.
+    void begin(Shell& shell) const
+    {
+        start(shell);
+        shell.basecamp.host->appsKnown();
+        QCoreApplication::processEvents();
+    }
+
+private:
+    QTemporaryDir m_dir;
 };
 
 } // namespace
@@ -794,6 +836,148 @@ private slots:
         QCOMPARE(shell.tabs(), QStringList{"Notes"});
     }
 
+    // ── The tabs of the last quit ──
+
+    // The same tabs in the same order with the same one in front, however
+    // their apps come, and no other app shows meanwhile.
+    void theTabsComeBack()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            QCOMPARE(shell.tabs(), QStringList{"New tab"});
+            shell.open("chat_ui");
+            shell.service().goTo(ShellSection::Settings);
+            shell.open("notes_ui");
+            shell.open("calc_ui");
+            QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+            QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes", "calc_ui"}));
+            // Nothing says goodbye: as a crash leaves it.
+        }
+        Shell shell(false);
+        kept.start(shell);
+        QCOMPARE(shell.tabs(), (QStringList{"Settings", "New tab"}));
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.basecamp.host->calls.size(), 3);
+        shell.watch();
+        shell.open("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Settings", "calc_ui", "New tab"}));
+        shell.open("notes_ui");
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings", "Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
+        QCOMPARE(shell.shown, QList<QWidget*>{shell.views.view("notes_ui")});
+
+        // From here on as ever: opened again by hand, it is the last.
+        shell.close("chat_ui");
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Settings", "Notes", "calc_ui", "Chat"}));
+    }
+
+    void settingsInFrontComesBackInFront()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            shell.open("chat_ui");
+            shell.service().goTo(ShellSection::Settings);
+            shell.service().stopKeepingOpenApps();
+            shell.close("chat_ui");
+        }
+        Shell shell(false);
+        kept.start(shell);
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.marked(), QString("Settings"));
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Settings"}));
+        QCOMPARE(shell.marked(), QString("Settings"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.settings")));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(OpenAppsStore(kept.path()).apps().order, QStringList{"chat_ui"});
+    }
+
+    // One that can't start leaves no tab and holds up no other; opened by hand
+    // later, it still has its place.
+    void aTabWhoseAppDoesntComeIsLeftOut()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "gone_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        }
+        Shell shell(false);
+        kept.start(shell);
+        shell.basecamp.host->appsKnown();
+        // Not one uninstalled meanwhile.
+        QTRY_COMPARE(shell.basecamp.host->calls, (QStringList{"load chat_ui", "load notes_ui", "load calc_ui"}));
+        shell.service().appFailed("chat_ui");
+        shell.open("calc_ui");
+        shell.open("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+    }
+
+    // Kept by a shell without tabs: in the order the apps opened then.
+    void aFirstStartHasTheAppsInTheirOrder()
+    {
+        const Session kept;
+        OpenAppsStore(kept.path()).setApps({{"chat_ui", "notes_ui", "calc_ui"}, "chat_ui"});
+        Shell shell(false);
+        kept.start(shell);
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.basecamp.host->calls.size(), 3);
+        for (const char* name : {"calc_ui", "chat_ui", "notes_ui"}) shell.open(name);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+    }
+
+    // None, or a file by hand with what isn't a tab: the New tab, and nothing
+    // to warn of.
+    void withNothingKeptTheNewTabShows()
+    {
+        for (const QStringList& order : {QStringList{}, QStringList{"section:nope", "section:", "section:workspace", "", "gone_ui"}}) {
+            const Session kept;
+            OpenAppsStore(kept.path()).setApps({{}, {}, "nope", order});
+            Shell shell(false);
+            const Warnings warnings;
+            kept.start(shell);
+            shell.basecamp.host->appsKnown();
+            QTest::qWait(20);
+            QCOMPARE(shell.tabs(), QStringList{"New tab"});
+            QCOMPARE(shell.marked(), QString("New tab"));
+            QCOMPARE(warnings.said().join(QLatin1Char('\n')), QString());
+            shell.open("chat_ui");
+            QCOMPARE(shell.tabs(), QStringList{"Chat"});
+            QCOMPARE(OpenAppsStore(kept.path()).apps().order, QStringList{"chat_ui"});
+        }
+    }
+
+    // A link's app, there first, stays in front, and the others find their
+    // places round it.
+    void anAppOpenedMeanwhileStaysInFront()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        }
+        Shell shell(false);
+        kept.start(shell);
+        QVERIFY(shell.service().open("link_ui"));
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.basecamp.host->calls.size(), 4);
+        shell.open("link_ui");
+        for (const char* name : {"calc_ui", "chat_ui", "notes_ui"}) shell.open(name);
+        QCOMPARE(shell.tabs(), (QStringList{"link_ui", "Chat", "Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("link_ui"));
+    }
+
     // ── The keyboard ──
 
     void aKeyShowsTheNewTabAndClosesATab()
@@ -856,15 +1040,21 @@ private slots:
         shell.service().goTo(ShellSection::Settings);
         QCOMPARE(shell.tabs(), QStringList({"Chat", "Notes", "Settings"}));
 
+        // Control+Tab on macOS too, where Command+Tab is the system's.
+#ifdef Q_OS_MACOS
+        constexpr auto tabModifier = Qt::MetaModifier;
+#else
+        constexpr auto tabModifier = Qt::ControlModifier;
+#endif
         // Round the ends.
-        shell.press(Qt::Key_Tab);
+        shell.press(Qt::Key_Tab, tabModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
         QVERIFY(chat->hasFocus());
-        shell.press(Qt::Key_Tab);
+        shell.press(Qt::Key_Tab, tabModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));
-        shell.press(Qt::Key_Backtab, Qt::ControlModifier | Qt::ShiftModifier);
+        shell.press(Qt::Key_Backtab, tabModifier | Qt::ShiftModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
-        shell.press(Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        shell.press(Qt::Key_Tab, tabModifier | Qt::ShiftModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Settings"));
 
         shell.press(Qt::Key_2);

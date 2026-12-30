@@ -116,6 +116,7 @@ FrameService::FrameService(QList<int> sections, QVariantMap build,
     connect(m_apps, &QAbstractItemModel::rowsInserted, this, &FrameService::keepOpenAppsNow);
     connect(m_apps, &QAbstractItemModel::rowsRemoved, this, &FrameService::keepOpenAppsNow);
     connect(this, &FrameService::frontChanged, this, &FrameService::keepOpenAppsNow);
+    connect(this, &FrameService::sectionChanged, this, &FrameService::keepOpenAppsNow);
 }
 
 FrameService::~FrameService() = default;
@@ -398,6 +399,10 @@ void FrameService::keepOpenApps(std::unique_ptr<OpenAppsStore> store)
         keepOpenAppsNow();
         m_kept->setReopening(false);
     }
+    m_order = m_lastQuit.order;
+    // Opened since the shell last kept one, or under a shell without.
+    for (const QString& name : std::as_const(m_lastQuit.names))
+        if (!m_lastQuit.order.contains(name)) m_lastQuit.order << name;
 }
 
 void FrameService::stopKeepingOpenApps()
@@ -437,8 +442,12 @@ void FrameService::reopenLastQuit()
         return !startable.contains(name) || m_host->sectionOf(name) >= 0;
     });
     m_reopenStarted = true;
-    keepOpenAppsNow();
-    if (m_reopening.isEmpty()) return;
+    // Unless the person or a link asked for something meanwhile.
+    const int section = ShellSection::fromName(m_lastQuit.section);
+    const bool toSection = section != ShellSection::Workspace && m_sections.contains(section)
+        && m_section == ShellSection::Workspace && m_front.isEmpty();
+    if (!toSection) keepOpenAppsNow();
+    if (m_reopening.isEmpty() && !toSection) return;
     // Without the mark, one that brings Basecamp down would come back at
     // every start.
     if (!m_kept->setReopening(true)) {
@@ -451,6 +460,8 @@ void FrameService::reopenLastQuit()
     const QStringList names = m_reopening;
     for (const QString& name : names)
         if (!isLoading(name)) load(name);
+    if (toSection) goTo(section);
+    if (names.isEmpty()) settleReopening();
 }
 
 void FrameService::reopenEnded(const QString& name)
@@ -462,9 +473,22 @@ void FrameService::reopenEnded(const QString& name)
     if (m_front.isEmpty() && lastQuitFrontIsOpen()) setFront(m_lastQuit.front);
     else if (isOnItsWay(m_front) && !isOpen(m_behind)) m_fallsBackToLastQuit = m_front;
     keepOpenAppsNow();
+    settleReopening();
+}
+
+void FrameService::settleReopening()
+{
     QTimer::singleShot(m_reopenSettleMs, this, [this]() {
         if (!m_quitting) m_kept->setReopening(false);
     });
+}
+
+bool FrameService::keepOrder(const QStringList& order)
+{
+    if (!m_kept || m_quitting) return false;
+    m_order = order;
+    keepOpenAppsNow();
+    return true;
 }
 
 void FrameService::keepOpenAppsNow()
@@ -477,7 +501,9 @@ void FrameService::keepOpenAppsNow()
     QString front = names.contains(m_front) ? m_front : QString();
     if (front.isEmpty() && !m_reopening.isEmpty() && names.contains(m_lastQuit.front))
         front = m_lastQuit.front;
-    m_kept->setApps({names, front});
+    const bool waiting = m_restoreAsked && !m_reopenStarted;
+    m_kept->setApps({names, front, waiting ? m_lastQuit.section : section(),
+                     waiting || !m_reopening.isEmpty() ? m_lastQuit.order : m_order});
 }
 
 bool FrameService::lastQuitFrontIsOpen() const

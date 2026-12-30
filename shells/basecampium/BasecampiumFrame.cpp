@@ -94,6 +94,7 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
     connect(frame, &FrameClient::sectionChanged, this, &BasecampiumFrame::showSection);
     connect(m_pages, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
     connect(m_workspace, &QStackedWidget::currentChanged, this, &ShellFrame::viewInFrontChanged);
+    restoreTabs();
     addKeys();
 }
 
@@ -290,6 +291,20 @@ void BasecampiumFrame::closeTabs(const QStringList& keys, const QString& kept)
 {
     if (keys.contains(m_tabs->current())) showTab(kept);
     for (const QString& key : keys) closeTab(key);
+}
+
+void BasecampiumFrame::restoreTabs()
+{
+    if (api()->restoreApps()) {
+        const QStringList order = api()->lastOrder();
+        m_tabs->setLastOrder(order);
+        // An app's comes with its app.
+        for (const QString& key : order)
+            if (BasecampiumTabs::sectionOf(key) >= 0) m_tabs->add(key);
+    }
+    const auto keep = [this] { api()->keepOrder(m_tabs->order()); };
+    connect(m_tabs, &QAbstractItemModel::rowsInserted, this, keep);
+    connect(m_tabs, &QAbstractItemModel::rowsRemoved, this, keep);
 }
 
 void BasecampiumFrame::addKeys()

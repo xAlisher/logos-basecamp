@@ -10,6 +10,7 @@
 #include <functional>
 
 class QQuickWidget;
+class QKeySequence;
 class QShortcut;
 class QWidget;
 
@@ -17,6 +18,8 @@ class QWidget;
 // as real C++ QShortcuts on the host, so they fire despite the offscreen
 // QQuickWindow limitation. Plugin authors write ordinary QML — the bridge
 // does the rest automatically on pane switch.
+//
+// A view behind has no keys.
 class ShortcutBridge : public QObject {
     Q_OBJECT
 public:
@@ -28,6 +31,9 @@ public:
     // Re-scan the pane in front. Call when it changes or new QML
     // materialises in it (plugin arrival, dock swap).
     void rebindDeferred();
+
+    // On the application: sees each shortcut before its owner does.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
     void onWiredShortcut();
@@ -41,6 +47,8 @@ private:
     // the QML wasn't Ready yet (a statusChanged hook was installed).
     bool scanPane(QQuickWidget* pane);
     void mirrorOneShortcut(QObject* qmlShortcut);
+    // Runs the pane's shortcut for the key, if it has one.
+    void runShortcutFor(const QKeySequence& key);
 
     QWidget*                             m_host;
     PaneProvider                         m_pane;

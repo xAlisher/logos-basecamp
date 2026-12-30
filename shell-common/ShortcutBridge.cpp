@@ -1,11 +1,14 @@
 #include "ShortcutBridge.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QKeySequence>
 #include <QMetaObject>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QQuickWindow>
 #include <QShortcut>
+#include <QShortcutEvent>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
@@ -15,6 +18,15 @@ namespace {
 // Substring match — QQuickShortcut lives in QtQuick and its moc'd class
 // name is stable across Qt 6.x variants.
 constexpr auto kShortcutClass = "QQuickShortcut";
+
+// Of a QML view that isn't on screen.
+bool isHidden(const QObject* shortcut)
+{
+    for (; shortcut; shortcut = shortcut->parent())
+        if (const auto* item = qobject_cast<const QQuickItem*>(shortcut))
+            return item->window() && !item->window()->isVisible();
+    return false;
+}
 } // namespace
 
 ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
@@ -22,7 +34,26 @@ ShortcutBridge::ShortcutBridge(QWidget* host, PaneProvider pane)
     , m_host(host)
     , m_pane(std::move(pane))
 {
+    qApp->installEventFilter(this);
     rebindDeferred();
+}
+
+// Qt matches the shortcuts of every QML view in the window, hidden ones too,
+// and gives a key that several have to each in turn.
+bool ShortcutBridge::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() != QEvent::Shortcut || !isHidden(watched)) return QObject::eventFilter(watched, event);
+    runShortcutFor(static_cast<QShortcutEvent*>(event)->key());
+    return true;
+}
+
+void ShortcutBridge::runShortcutFor(const QKeySequence& key)
+{
+    for (QShortcut* own : m_host->findChildren<QShortcut*>()) {
+        if (own->key() != key || !own->isEnabled() || !m_mirrorToQml.contains(own)) continue;
+        emit own->activated();
+        return;
+    }
 }
 
 void ShortcutBridge::rebindDeferred()

@@ -664,6 +664,51 @@ private slots:
         QCOMPARE(frame.service->front(), QString());
     }
 
+    // As one opened: among those coming, and in front once it is here only if
+    // the person stayed.
+    void anAppReopenedIsComing()
+    {
+        for (const bool stays : {true, false}) {
+            TestFrame frame;
+            for (const char* name : {"notes_ui", "chat_ui"}) frame.service->appOpened(name);
+            const auto coming = [&frame] {
+                QStringList names;
+                for (const QVariant& app : frame.service->comingApps()) names << app.toMap().value("name").toString();
+                return names;
+            };
+            QVERIFY(frame.service->reopen("chat_ui"));
+            frame.service->appClosed("chat_ui");
+            frame.host->loading = {"chat_ui"};
+            QCoreApplication::processEvents();
+            QCOMPARE(coming(), QStringList{"chat_ui"});
+            if (!stays) {
+                QVERIFY(frame.service->bringToFront("notes_ui"));
+                QVERIFY(frame.service->go("workspace"));
+            }
+            frame.host->loading.clear();
+            frame.service->appOpened("chat_ui");
+            QCOMPARE(frame.service->front(), QString(stays ? "chat_ui" : "notes_ui"));
+            QCOMPARE(coming(), QStringList());
+
+            // Only closed, or it doesn't come: not coming either.
+            for (const bool fails : {false, true}) {
+                QVERIFY(frame.service->reopen("chat_ui"));
+                frame.service->appClosed("chat_ui");
+                if (fails) frame.service->appFailed("chat_ui");
+                QCoreApplication::processEvents();
+                QCOMPARE(coming(), QStringList());
+                frame.service->appOpened("chat_ui");
+            }
+        }
+        // A section's app isn't the workspace's.
+        TestFrame frame;
+        const QString packages = sectionApp(ShellSection::PackageManager);
+        frame.service->appOpened(packages);
+        QVERIFY(frame.service->reopen(packages));
+        frame.service->appClosed(packages);
+        QCOMPARE(frame.service->comingApps(), QVariantList());
+    }
+
     void aStopChangesOneRowOnce()
     {
         TestFrame frame;

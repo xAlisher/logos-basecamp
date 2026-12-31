@@ -371,6 +371,10 @@ class BasecampiumFrameTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // The style the shell's plugin sets: macOS's own warns of what Logos.Controls
+    // draws, and the tests count warnings.
+    void initTestCase() { qputenv("QT_QUICK_CONTROLS_STYLE", "Basic"); }
+
     // The New tab, marked, shows Home's Welcome page; the core's shortcuts
     // bind to it (Ctrl+K, search).
     void itStartsOnTheNewTab()
@@ -440,23 +444,23 @@ private slots:
         QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab"}));
         QCOMPARE(shell.marked(), QString("Chat"));
-        // Last all the time.
+        // Last as it is new; from then on in its place, also as another opens.
         shell.open("calc_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab", "calc_ui"}));
         QVERIFY(shell.click(shell.plus()));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("New tab"));
 
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Notes"));
         shell.open("notes_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Notes"));
 
         QVERIFY(shell.click(shell.plus()));
         QVERIFY(shell.service().open("chat_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Chat"));
     }
 
@@ -1051,18 +1055,45 @@ private slots:
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat", "mail_ui"}));
     }
 
-    // It is last, whatever is dragged past it, itself too.
-    void theNewTabStaysLast()
+    // As any other tab; what opens from it takes its place there.
+    void theNewTabMovesToo()
     {
         Shell shell;
         for (const char* name : {"chat_ui", "notes_ui"}) shell.open(name);
         QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
-        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.chat_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
         QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.newTab"));
-        QCOMPARE(shell.tabs().mid(0, 2), (QStringList{"Notes", "Chat"}));
-        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "New tab", "Chat"}));
+        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.notes_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Notes", "Chat"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.open("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"calc_ui", "Notes", "Chat"}));
+
+        // Opened from elsewhere, an app comes last.
+        QVERIFY(shell.click(shell.plus()));
+        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.calc_ui"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        shell.open("mail_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"New tab", "calc_ui", "Notes", "Chat", "mail_ui"}));
+    }
+
+    // Among the tabs at the quit, it is last at the next start.
+    void theNewTabsPlaceIsNotKept()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui"}) shell.open(name);
+            QVERIFY(shell.click(shell.plus()));
+            QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.chat_ui"));
+            QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Notes"}));
+        }
+        Shell shell(false);
+        kept.start(shell);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
     }
 
     void theOrderDraggedToComesBack()
@@ -1324,7 +1355,10 @@ private slots:
         for (const char* name : {"calc_ui", "notes_ui"}) reopen(name);
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
 
-        // By hand: last.
+        // By hand: last, also right after it was back in its place.
+        shell.close("chat_ui");
+        reopen("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
         shell.close("chat_ui");
         shell.open("chat_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Settings", "Chat"}));
@@ -2050,8 +2084,52 @@ private slots:
         QCOMPARE(shell.workspace()->currentWidget(), shell.views.view("calc_ui"));
     }
 
-    // Another app opened while the only one reopens: nothing of the first is
-    // left until it is here.
+    // Dragged there, its tab stays while the app restarts, whatever the person
+    // shows meanwhile; the app comes to the front only if they stayed.
+    void aRestartingAppKeepsItsPlace()
+    {
+        Shell shell;
+        for (const char* name : {"notes_ui", "calc_ui", "chat_ui"}) shell.open(name);
+        QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.notes_ui"));
+        const QStringList tabs{"Chat", "Notes", "calc_ui"};
+        const auto restart = [&shell] {
+            QVERIFY(shell.service().bringToFront("chat_ui"));
+            QVERIFY(shell.service().reopen("chat_ui"));
+            shell.restartAsked();
+        };
+        restart();
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Notes"));
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Notes"));
+
+        // Picked again before it is here.
+        restart();
+        QVERIFY(shell.click(shell.tab("basecampium.tab.calc_ui")));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Chat"));
+
+        // Closed meanwhile, or it doesn't come: the tab goes, the other shows.
+        for (const bool closed : {true, false}) {
+            restart();
+            QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+            if (closed) QVERIFY(shell.click(shell.closeOf("basecampium.tab.chat_ui")));
+            shell.basecamp.host->loading.clear();
+            if (!closed) shell.service().appFailed("chat_ui");
+            QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
+            QCOMPARE(shell.marked(), QString("Notes"));
+            shell.service().appFailed("chat_ui");
+            shell.open("chat_ui");
+            QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.notes_ui"));
+        }
+    }
+
+    // Another app opened while the only one reopens: the first keeps its tab.
     void anAppOpensWhileTheOnlyOneReopens()
     {
         Shell shell;
@@ -2061,21 +2139,22 @@ private slots:
         QCOMPARE(shell.tabs(), QStringList{"Chat"});
         shell.basecamp.host->loading << "notes_ui";
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
         QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
         shell.arrives("notes_ui");
-        QCOMPARE(shell.tabs(), QStringList{"Notes"});
         shell.arrives("chat_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
 
         // From Settings, which stays in front until the app is here.
+        QVERIFY(shell.service().bringToFront("chat_ui"));
         QVERIFY(shell.service().reopen("chat_ui"));
         shell.restartAsked();
         QVERIFY(shell.service().go("settings"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat", "Settings"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "Settings"}));
         shell.basecamp.host->loading << "calc_ui";
         QVERIFY(shell.service().open("calc_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings", "calc_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "Settings", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Settings"));
         QVERIFY(shell.service().go("workspace"));
         QCOMPARE(shell.marked(), QString("calc_ui"));

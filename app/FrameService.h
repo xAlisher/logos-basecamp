@@ -132,7 +132,8 @@ public:
     QStringList loadingApps() const;
     QStringList stoppedApps() const;
     QStringList lastOrder() const { return m_lastQuit.order; }
-    // Those restoreApps brings back that aren't here yet, in lastOrder's order.
+    // The workspace's apps that aren't here yet: those restoreApps brings back,
+    // in lastOrder's order, then those opened, or reopened.
     QVariantList comingApps() const;
     QVariantMap build() const { return m_build; }
     Q_INVOKABLE QString sectionApp(const QString& section) const;

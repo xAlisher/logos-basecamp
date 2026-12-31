@@ -242,7 +242,7 @@ private:
     std::unique_ptr<TrafficLightsTitleBar> basecampsRow() const
     {
         auto row = std::make_unique<TrafficLightsTitleBar>(m_window.get());
-        row->setGeometry(0, 0, m_window->width(), TrafficLightsTitleBar::kTitleBarHeight);
+        row->place();
         row->show();
         row->raise();
         return row;
@@ -478,6 +478,51 @@ private slots:
         QMouseEvent move(QEvent::MouseMove, page, m_window->mapToGlobal(page), Qt::NoButton, Qt::LeftButton, {});
         QCoreApplication::sendEvent(m_window.get(), &move);
         QCOMPARE(system.moves, 0);
+    }
+
+    // Also where Basecamp has its row on macOS: that keeps to its buttons, so a
+    // tab is a tab by its whole height, to drag it too, and the empty part ours.
+    void aTabIsATabUnderBasecampsRow()
+    {
+        OPEN();
+        const auto row = basecampsRow();
+        struct Drags : QObject
+        {
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                count += event->type() == QEvent::MouseMove
+                    && static_cast<QMouseEvent*>(event)->buttons() == Qt::LeftButton;
+                return false;
+            }
+        } drags;
+        strip()->installEventFilter(&drags);
+        for (const int width : {1280, 700, 390}) {
+            m_window->resize(width, 800);
+            row->place();
+            QVERIFY(row->findChildren<QPushButton*>().last()->geometry().right() < row->width());
+            for (const int y : {8, 20, 34}) {
+                drags.count = 0;
+                m_moves = 0;
+                drag({middle(strip(), tab(0)).x(), y}, {60, 4});
+                QVERIFY2(drags.count > 0, qPrintable(QStringLiteral("%1 %2").arg(width).arg(y)));
+                QCOMPARE(m_moves, 0);
+                drag({emptyPart().center().x(), y}, {60, 4});
+                QCOMPARE(m_moves, 1);
+            }
+        }
+    }
+
+    // A shell that leaves the title row to Basecamp, as today's, is moved by all
+    // of it.
+    void basecampsRowIsAsWideAsTheWindow()
+    {
+        m_window = std::make_unique<QMainWindow>();
+        m_window->setCentralWidget(new QWidget);
+        m_window->resize(1280, 800);
+        QCOMPARE(basecampsRow()->width(), 1280);
+        delete m_window->takeCentralWidget();
+        m_window.reset();
     }
 
     // As a title bar: at once, and inside the bar too, where its view reacts to

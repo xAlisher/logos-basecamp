@@ -72,8 +72,11 @@ test shell's `TestShellView`, `TestShellFrame` and `Basecamp.TestShell`.
    The window's title bar is the system's (Basecamp's own on macOS), and a
    frame does nothing for it. One that has its place taken by its own bar, as
    Basecampium does (`BasecampiumWindow`), draws the window's buttons and moves
-   and resizes the window itself, on each system. It says when the window is
-   closed (`windowClosed`): the core then answers what it asks with no.
+   and resizes the window itself, on each system. On macOS the buttons are
+   Basecamp's, in a row over the window's top; with the property `hasTitleRow`
+   set on the widget `createShell` returned, that row leaves the rest of the
+   top to the shell. It says when the window is closed (`windowClosed`): the
+   core then answers what it asks with no.
 
    Before taking out the widget that shows, make its replacement current (the
    panel, the home, the section's empty page): a `QStackedWidget` that loses

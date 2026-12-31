@@ -43,6 +43,7 @@ private slots:
     // What the tab bar asks for, by the tab's key (BasecampiumTabs).
     void showTab(const QString& key);
     void closeTab(const QString& key);
+    void moveTab(const QString& key, int row);
     void closeOtherTabs(const QString& key);
     void closeTabsAfter(const QString& key);
     void openTabMenu(const QString& key, qreal x, qreal y);

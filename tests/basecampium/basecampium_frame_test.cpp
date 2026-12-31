@@ -196,6 +196,29 @@ struct Shell {
         return true;
     }
 
+    // A tab by the mouse to where another is drawn, and let go there.
+    bool drag(const QString& tabName, const QString& over) const
+    {
+        QQuickItem* tab = this->tab(tabName);
+        QQuickItem* place = this->tab(over);
+        if (!tab || !place) return false;
+        tabsView()->grabFramebuffer();
+        // One dragged before glides to its place.
+        const auto atRest = [](QQuickItem* item) {
+            return qAbs(item->mapToItem(item->parentItem(), QPointF()).x() - item->x()) < 1;
+        };
+        if (!QTest::qWaitFor([&] { return atRest(tab) && atRest(place); })) return false;
+        const auto centre = [](QQuickItem* item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        const QPoint from = centre(tab);
+        const QPoint to = centre(place);
+        QTest::mousePress(tabsView(), Qt::LeftButton, {}, from);
+        for (int step = 1; step <= 10; ++step) QTest::mouseMove(tabsView(), from + (to - from) * step / 10);
+        QTest::mouseRelease(tabsView(), Qt::LeftButton, {}, to);
+        return true;
+    }
+
     // As the host has it: the view, then its row; the row goes, then its
     // view and panel, a turn later.
     QWidget* open(const QString& name, QWidget* view = new QQuickWidget)
@@ -1003,6 +1026,92 @@ private slots:
         QCOMPARE(shell.marked(), QString("Chat"));
     }
 
+    // To the right and to the left; the tab dragged is picked, as by a click.
+    void aTabDragsToAnotherPlace()
+    {
+        Shell shell;
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui", "link_ui"}) shell.open(name);
+        shell.watch();
+        QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.calc_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat", "link_ui"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.service().front(), QString("chat_ui"));
+        QCOMPARE(shell.shown, QList<QWidget*>{shell.views.view("chat_ui")});
+        QVERIFY(shell.drag("basecampium.tab.link_ui", "basecampium.tab.notes_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"link_ui", "Notes", "calc_ui", "Chat"}));
+
+        // The order they have now is the bar's for all else: what is beside
+        // a tab that closes, and the next to open is still last.
+        shell.basecamp.host->calls.clear();
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.link_ui")));
+        shell.unloadAsked();
+        QCOMPARE(shell.marked(), QString("Notes"));
+        shell.open("mail_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat", "mail_ui"}));
+    }
+
+    // It is last, whatever is dragged past it, itself too.
+    void theNewTabStaysLast()
+    {
+        Shell shell;
+        for (const char* name : {"chat_ui", "notes_ui"}) shell.open(name);
+        QVERIFY(shell.click(shell.plus()));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
+        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.chat_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
+        QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.newTab"));
+        QCOMPARE(shell.tabs().mid(0, 2), (QStringList{"Notes", "Chat"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+    }
+
+    void theOrderDraggedToComesBack()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+            QVERIFY(shell.drag("basecampium.tab.calc_ui", "basecampium.tab.chat_ui"));
+            QCOMPARE(shell.tabs(), (QStringList{"calc_ui", "Chat", "Notes"}));
+        }
+        Shell shell(false);
+        kept.start(shell);
+        shell.basecamp.host->appsKnown();
+        QTRY_COMPARE(shell.basecamp.host->calls.size(), 3);
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        QCOMPARE(shell.tabs(), (QStringList{"calc_ui", "Chat", "Notes"}));
+    }
+
+    // One whose app isn't here yet moves as any other, and the app comes there.
+    void aTabThatWaitsDrags()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        }
+        Shell shell(false);
+        FakeFrameHost* host = shell.basecamp.host;
+        host->onLoad = [host](const QString& name) { host->loading << name; };
+        kept.start(shell);
+        QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.calc_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        host->appsKnown();
+        // Then the one that was in front at the quit.
+        for (const char* name : {"chat_ui", "calc_ui", "notes_ui"}) {
+            QTRY_COMPARE(host->calls.value(host->calls.size() - 1), QLatin1String("load ") + QLatin1String(name));
+            host->loading.removeOne(QLatin1String(name));
+            emit shell.service().loadingAppsChanged();
+            shell.open(name);
+        }
+        QCOMPARE(host->calls.size(), 3);
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat"}));
+        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(OpenAppsStore(kept.path()).apps().order, (QStringList{"notes_ui", "calc_ui", "chat_ui"}));
+    }
+
     // None, or a file by hand with what isn't a tab: the New tab, and nothing
     // to warn of.
     void withNothingKeptTheNewTabShows()
@@ -1181,6 +1290,52 @@ private slots:
         shell.close("chat_ui");
         installed({"notes_ui"});
         QCOMPARE(reopen(), QStringList{"load notes_ui"});
+    }
+
+    // Among the others, where it was; one opened by hand comes last.
+    void aReopenedTabIsBackInItsPlace()
+    {
+        Shell shell;
+        const QStringList apps{"chat_ui", "notes_ui", "calc_ui", "mail_ui"};
+        for (const QString& name : apps) shell.basecamp.host->launcher << QVariantMap{{"name", name}};
+        QVERIFY(shell.bindKeys());
+        const auto reopen = [&shell](const QString& name) {
+            shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            shell.open(name);
+        };
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        shell.close("notes_ui");
+        shell.close("chat_ui");
+        reopen("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
+        reopen("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+
+        // Settings too.
+        shell.service().goTo(ShellSection::Settings);
+        shell.open("mail_ui");
+        shell.service().goTo(ShellSection::Settings);
+        shell.press(Qt::Key_W);
+        shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings", "mail_ui"}));
+
+        for (const char* name : {"mail_ui", "notes_ui", "calc_ui"}) shell.close(name);
+        for (const char* name : {"calc_ui", "notes_ui"}) reopen(name);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
+
+        // By hand: last.
+        shell.close("chat_ui");
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Settings", "Chat"}));
+
+        // Fewer tabs than there were: last too. The others are uninstalled.
+        shell.service().goTo(ShellSection::Settings);
+        shell.press(Qt::Key_W);
+        shell.close("calc_ui");
+        shell.close("chat_ui");
+        shell.basecamp.host->launcher = {QVariantMap{{"name", "notes_ui"}}};
+        shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings"}));
     }
 
     void aKeyShowsSettingsAndTheSearch()

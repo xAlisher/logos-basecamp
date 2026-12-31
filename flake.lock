@@ -1188,17 +1188,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798652073,
-        "narHash": "sha256-Jz9q6wZF5E5xja67LzBtDwNxBU/QCEifylWR0i092mA=",
+        "lastModified": 1798652080,
+        "narHash": "sha256-AYW7NcZaXuQ+tF0sT5bOUjFm2B0J+n+Fpmgz5D3xoY8=",
         "owner": "xAlisher",
         "repo": "logos-design-system",
-        "rev": "a621ec349f9ea8b3800f14ad739d54cda221c43d",
+        "rev": "4bcb6ac85745d448817fd81ab59a2a80b15ab2c9",
         "type": "github"
       },
       "original": {
         "owner": "xAlisher",
         "repo": "logos-design-system",
-        "rev": "a621ec349f9ea8b3800f14ad739d54cda221c43d",
+        "rev": "4bcb6ac85745d448817fd81ab59a2a80b15ab2c9",
         "type": "github"
       }
     },

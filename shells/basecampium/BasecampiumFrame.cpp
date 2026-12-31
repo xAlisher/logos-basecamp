@@ -53,6 +53,7 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
         connect(strip, SIGNAL(tabClicked(QString)), this, SLOT(showTab(QString)));
         connect(strip, SIGNAL(closeRequested(QString)), this, SLOT(closeTab(QString)));
         connect(strip, SIGNAL(newTabRequested()), this, SLOT(showNewTab()));
+        connect(strip, SIGNAL(moveRequested(QString,int)), this, SLOT(moveTab(QString,int)));
         connect(strip, SIGNAL(tooltipRequested(QString,double,double)),
                 this, SLOT(showTabTip(QString,qreal,qreal)));
         connect(strip, SIGNAL(menuRequested(QString,double,double)),
@@ -266,6 +267,11 @@ void BasecampiumFrame::showTab(const QString& key)
     markShown();
 }
 
+void BasecampiumFrame::moveTab(const QString& key, int row)
+{
+    m_tabs->move(key, row);
+}
+
 void BasecampiumFrame::closeTab(const QString& key)
 {
     if (BasecampiumTabs::sectionOf(key) < 0) {
@@ -305,6 +311,7 @@ void BasecampiumFrame::restoreTabs()
     const auto keep = [this] { api()->keepOrder(m_tabs->order()); };
     connect(m_tabs, &QAbstractItemModel::rowsInserted, this, keep);
     connect(m_tabs, &QAbstractItemModel::rowsRemoved, this, keep);
+    connect(m_tabs, &QAbstractItemModel::rowsMoved, this, keep);
 }
 
 // An app has its tab before it is here; one that won't come loses it.

@@ -65,7 +65,7 @@
     };
     # LogosBrowserTabBar, Basecampium's tab bar, isn't on master yet. Back to
     # github:logos-co/logos-design-system once logos-design-system#107 is merged.
-    logos-design-system.url = "github:xAlisher/logos-design-system/a621ec349f9ea8b3800f14ad739d54cda221c43d";
+    logos-design-system.url = "github:xAlisher/logos-design-system/4bcb6ac85745d448817fd81ab59a2a80b15ab2c9";
     # It passes Qt SVG on, so it must build with our Qt: its own logos-nix gives
     # another Windows Qt ("detected mismatched Qt dependencies").
     logos-design-system.inputs.logos-nix.follows = "logos-nix";

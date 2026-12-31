@@ -32,6 +32,7 @@
 // previous one has exited.
 // ---------------------------------------------------------------------------
 
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -4082,6 +4083,65 @@ results.push(await runTest("restore: a module not running before its update stay
     if (log().includes(RESTARTED)) throw new Error("started storage_module, which wasn't running");
   }, restore.skip ? { skip: restore.skip } : { env: restore.repo.env }));
 if (restore.repo) await restore.repo.close();
+
+// Pauses the view host `child` starts for `name`, as soon as it is there;
+// answers what lets it go on. Linux.
+async function holdStart(app, child, name) {
+  let pid = 0;
+  await app.waitFor(async () => {
+    pid = Number(readdirSync("/proc").find((p) => {
+      try {
+        const parent = readFileSync(`/proc/${p}/stat`, "utf-8").split(") ").pop().split(" ")[1];
+        return Number(parent) === child.pid && readFileSync(`/proc/${p}/cmdline`, "utf-8").includes(name);
+      } catch { return false; }
+    }) ?? 0);
+    if (!pid) throw new Error(`no process for ${name}`);
+  }, { timeout: 30000, interval: 5, description: `${name} to start` });
+  process.kill(pid, "SIGSTOP");
+  return () => process.kill(pid, "SIGCONT");
+}
+
+// An app closed while another starts keeps its page until that one is there.
+// It is closed all the same: it can ask nothing of other apps, and opened
+// again it is one app, in front.
+results.push(await runTest("a closed app whose page is still there makes no requests",
+  async ({ app, child, log }) => {
+    if (!existsSync("/proc")) return skipTest("pauses a process through /proc");
+    const greeting = await app.requireObject("welcomePage.greeting");
+    const chooser = await app.requireObject("intentChooserDialog");
+    const openApps = () => app.evalOn(greeting, `(() => { const m = backend.frame.apps, names = [];
+      for (let i = 0; i < m.rowCount(); ++i) names.push(m.data(m.index(i, 0), Qt.UserRole + 1));
+      return names.join(); })()`);
+    await app.evalOn(greeting, 'backend.frame.open("intent_requester_demo")');
+    await app.waitFor(async () => assertEq(await openApps(), "intent_requester_demo", "the open apps"),
+                      { timeout: 30000, interval: 200, description: "the app to open" });
+    const root = await app.requireObject("requesterRoot");
+
+    await app.evalOn(greeting, 'backend.frame.open("package_manager_ui")');
+    const goOn = await holdStart(app, child, "package_manager_ui");
+    try {
+      await app.evalOn(root, `(Qt.createQmlObject('import QtQuick; Timer { interval: 1500; running: true;
+        onTriggered: { console.log("the closed page asks"); parent.request("test.manual") } }', root), "armed")`);
+      await app.evalOn(greeting, 'backend.frame.close("intent_requester_demo")');
+      assertEq(await openApps(), "", "the open apps");
+      await app.waitFor(async () => {
+        if (!log().includes("the closed page asks")) throw new Error("it hasn't asked");
+      }, { timeout: 5000, interval: 100, description: "the closed page to ask" });
+      await sleep(1000);
+      assertEq(await app.evalOn(chooser, "visible"), false, "an app chooser for the closed app");
+
+      await app.evalOn(greeting, 'backend.frame.open("intent_requester_demo")');
+      await app.evalOn(greeting, 'backend.frame.open("intent_requester_demo")');
+    } finally {
+      goOn();
+    }
+    await app.waitFor(async () => {
+      const names = (await openApps()).split(",").filter((n) => n !== "package_manager_ui");
+      assertEq(names.join(), "intent_requester_demo", "the open apps");
+      assertEq(await app.evalOn(greeting, "backend.frame.front"), "intent_requester_demo", "the app in front");
+    }, { timeout: 30000, interval: 200, description: "the app to be back, once" });
+  }, { seed: (userDir) => execFileSync("bash",
+    [join(__dirname, "fixtures", "intents", "build-installed.sh"), userDir]) }));
 
 const ran = results.filter((r) => r !== null);
 const passed = ran.filter((r) => r === "pass").length;

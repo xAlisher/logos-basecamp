@@ -53,11 +53,12 @@ public:
     // All but the New tab, in their order.
     QStringList order() const;
 
-    // Last, but before the New tab; one just taken by takeLastRemoved, where
-    // it was. One here already only takes the title and the icon.
+    // Last, or before the New tab that shows, which it was opened from; one just
+    // taken by takeLastRemoved, where it was. One here already only takes the
+    // title and the icon.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
     void remove(const QString& key);
-    // To the place of the tab at `row`. The New tab stays last.
+    // To the place of the tab at `row`.
     void move(const QString& key, int row);
     // The tab removed last and not here again, and forgets it; empty for none.
     QString takeLastRemoved();
@@ -76,6 +77,6 @@ private:
         int row;
     };
     QList<Removed> m_removed;   // the last one last
-    Removed m_back{{}, 0};      // taken last, until it is here
+    Removed m_taken{{}, 0};     // by takeLastRemoved, until it is here
     QString m_current;
 };

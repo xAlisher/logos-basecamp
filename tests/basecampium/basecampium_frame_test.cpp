@@ -439,23 +439,23 @@ private slots:
         QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab"}));
         QCOMPARE(shell.marked(), QString("Chat"));
-        // Last all the time.
+        // Last as it is new; from then on in its place, also as another opens.
         shell.open("calc_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab", "calc_ui"}));
         QVERIFY(shell.click(shell.plus()));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "New tab"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "New tab", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("New tab"));
 
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Notes"));
         shell.open("notes_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Notes"));
 
         QVERIFY(shell.click(shell.plus()));
         QVERIFY(shell.service().open("chat_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui", "Notes"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Chat"));
     }
 
@@ -1050,18 +1050,45 @@ private slots:
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Chat", "mail_ui"}));
     }
 
-    // It is last, whatever is dragged past it, itself too.
-    void theNewTabStaysLast()
+    // As any other tab; what opens from it takes its place there.
+    void theNewTabMovesToo()
     {
         Shell shell;
         for (const char* name : {"chat_ui", "notes_ui"}) shell.open(name);
         QVERIFY(shell.click(shell.plus()));
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
-        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.chat_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
         QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.newTab"));
-        QCOMPARE(shell.tabs().mid(0, 2), (QStringList{"Notes", "Chat"}));
-        QCOMPARE(shell.marked(), QString("Chat"));
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "New tab", "Chat"}));
+        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.notes_ui"));
+        QCOMPARE(shell.tabs(), (QStringList{"New tab", "Notes", "Chat"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
+        shell.open("calc_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"calc_ui", "Notes", "Chat"}));
+
+        // Opened from elsewhere, an app comes last.
+        QVERIFY(shell.click(shell.plus()));
+        QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.calc_ui"));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        shell.open("mail_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"New tab", "calc_ui", "Notes", "Chat", "mail_ui"}));
+    }
+
+    // Among the tabs at the quit, it is last at the next start.
+    void theNewTabsPlaceIsNotKept()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui"}) shell.open(name);
+            QVERIFY(shell.click(shell.plus()));
+            QVERIFY(shell.drag("basecampium.newTab", "basecampium.tab.chat_ui"));
+            QCOMPARE(shell.tabs(), (QStringList{"New tab", "Chat", "Notes"}));
+        }
+        Shell shell(false);
+        kept.start(shell);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "New tab"}));
+        QCOMPARE(shell.marked(), QString("New tab"));
     }
 
     void theOrderDraggedToComesBack()
@@ -1323,7 +1350,10 @@ private slots:
         for (const char* name : {"calc_ui", "notes_ui"}) reopen(name);
         QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
 
-        // By hand: last.
+        // By hand: last, also right after it was back in its place.
+        shell.close("chat_ui");
+        reopen("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
         shell.close("chat_ui");
         shell.open("chat_ui");
         QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Settings", "Chat"}));

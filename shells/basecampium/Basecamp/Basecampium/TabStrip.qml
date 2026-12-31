@@ -55,7 +55,11 @@ LogosSurface {
         topPadding: Theme.controls.browserTabBar.paddingTop + d.systemTitleBarPadding
         Accessible.name: qsTr("Open apps")
         onNewTabRequested: root.newTabRequested()
-        onMoveRequested: (from, to) => root.moveRequested(openTabs.itemAt(from).key, to)
+        onMoveRequested: (from, to) => {
+            // Null for one that went as it was dropped.
+            const tab = openTabs.itemAt(from)
+            if (tab) root.moveRequested(tab.key, to)
+        }
         showToolTips: false
         onToolTipRequested: (text, item) => {
             const at = item ? item.mapToItem(root, item.width / 2, item.height + Theme.spacing.small)

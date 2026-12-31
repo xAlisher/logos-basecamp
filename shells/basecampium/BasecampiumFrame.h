@@ -35,6 +35,7 @@ public:
     explicit BasecampiumFrame(const ShellFrameParts& parts);
 
     QQuickWidget* viewInFront() const override;
+    QQuickWidget* viewOver() const override;
     QWidget* contentArea() const override;
 
 protected:

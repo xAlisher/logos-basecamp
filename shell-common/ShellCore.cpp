@@ -349,7 +349,8 @@ QQuickWidget* ShellCore::viewOverFrame() const
 {
     const QObject* overlay = m_overlayWidget ? m_overlayWidget->rootObject() : nullptr;
     if (overlay && overlay->property("anyDialogOpen").toBool()) return m_overlayWidget;
-    return m_onboardingWidget;
+    if (m_onboardingWidget) return m_onboardingWidget;
+    return m_frame ? m_frame->viewOver() : nullptr;
 }
 
 // What covers the frame has the keyboard; then whoever had it, if still shown.

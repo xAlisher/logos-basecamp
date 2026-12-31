@@ -44,6 +44,9 @@ public:
 
     // The QML view in front, whose shortcuts work; null if none.
     virtual QQuickWidget* viewInFront() const = 0;
+    // What the frame shows over itself for now, a menu say, which has every key
+    // meanwhile; null for nothing. Dialogs are the core's.
+    virtual QQuickWidget* viewOver() const { return nullptr; }
     // Where notices float: over the apps, not the navigation.
     virtual QWidget* contentArea() const = 0;
     // Help for this layout, under Settings → Appearance; empty for none.

@@ -98,6 +98,11 @@ QList<FrameClient::App> FrameClient::comingApps() const
     return apps;
 }
 
+bool FrameClient::isLoading(const QString& name) const
+{
+    return read("loadingApps").toStringList().contains(name);
+}
+
 template <typename... Arguments>
 bool FrameClient::ask(const char* method, const Arguments&... arguments)
 {

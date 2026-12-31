@@ -354,16 +354,21 @@ void FrameService::appGoing(const QString& name)
 void FrameService::appClosed(const QString& name)
 {
     appGoing(name);
-    const bool restarting = m_restarting.removeOne(name);
-    if (m_front != name) return;
-    if (!restarting) {
-        setFront({});
+    if (!m_restarting.removeOne(name)) {
+        if (m_front == name) setFront({});
         return;
     }
-    // Reopened: on its way again at once, unless it only closed.
-    m_behind.clear();
+    // On its way again at once, as one opened, unless it only closed.
+    if (m_front == name) m_behind.clear();
+    if (m_host->sectionOf(name) < 0) {
+        if (m_front == name && m_section == ShellSection::Workspace) m_opened = name;
+        if (!m_opening.contains(name)) m_opening << name;
+        emit comingAppsChanged();
+    }
     QMetaObject::invokeMethod(this, [this, name] {
-        if (m_front == name && !isOpen(name) && !isLoading(name)) setFront({});
+        if (isOpen(name) || isLoading(name)) return;
+        if (m_front == name) setFront({});
+        comingEnded(name);
     }, Qt::QueuedConnection);
 }
 

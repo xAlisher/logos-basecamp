@@ -38,7 +38,8 @@ module basecamp_api_frame {
   ; and after a start restoreApps is refused for.
   method lastOrder() -> [tstr]
   ; The workspace's apps on their way: those restoreApps brings back, in
-  ; lastOrder's order, then those opened: name, title, iconPath, known at once.
+  ; lastOrder's order, then those opened or reopened: name, title, iconPath,
+  ; known at once.
   ; One goes from it as it opens, or when it won't come. Opening one coming back
   ; makes it the next to start.
   method comingApps() -> tstr
@@ -51,7 +52,8 @@ module basecamp_api_frame {
   ; any more. Basecamp asks first if other apps run on an open one.
   method close(name: tstr) -> bool
   ; Closes an open app and starts it again (a stopped app's Reopen); one in
-  ; front stays in front, on its way.
+  ; front stays in front, on its way, and as one opened shows once it arrives
+  ; unless the person went elsewhere meanwhile.
   method reopen(name: tstr) -> bool
   ; The workspace app the person put in front, or "" for the frame's home;
   ; "" is refused while the app in front is still loading, as it comes to

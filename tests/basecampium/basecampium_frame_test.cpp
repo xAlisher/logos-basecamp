@@ -2040,8 +2040,52 @@ private slots:
         QCOMPARE(shell.workspace()->currentWidget(), shell.views.view("calc_ui"));
     }
 
-    // Another app opened while the only one reopens: nothing of the first is
-    // left until it is here.
+    // Dragged there, its tab stays while the app restarts, whatever the person
+    // shows meanwhile; the app comes to the front only if they stayed.
+    void aRestartingAppKeepsItsPlace()
+    {
+        Shell shell;
+        for (const char* name : {"notes_ui", "calc_ui", "chat_ui"}) shell.open(name);
+        QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.notes_ui"));
+        const QStringList tabs{"Chat", "Notes", "calc_ui"};
+        const auto restart = [&shell] {
+            QVERIFY(shell.service().bringToFront("chat_ui"));
+            QVERIFY(shell.service().reopen("chat_ui"));
+            shell.restartAsked();
+        };
+        restart();
+        QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Notes"));
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Notes"));
+
+        // Picked again before it is here.
+        restart();
+        QVERIFY(shell.click(shell.tab("basecampium.tab.calc_ui")));
+        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+        QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("Chat"));
+
+        // Closed meanwhile, or it doesn't come: the tab goes, the other shows.
+        for (const bool closed : {true, false}) {
+            restart();
+            QVERIFY(shell.click(shell.tab("basecampium.tab.notes_ui")));
+            if (closed) QVERIFY(shell.click(shell.closeOf("basecampium.tab.chat_ui")));
+            shell.basecamp.host->loading.clear();
+            if (!closed) shell.service().appFailed("chat_ui");
+            QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
+            QCOMPARE(shell.marked(), QString("Notes"));
+            shell.service().appFailed("chat_ui");
+            shell.open("chat_ui");
+            QVERIFY(shell.drag("basecampium.tab.chat_ui", "basecampium.tab.notes_ui"));
+        }
+    }
+
+    // Another app opened while the only one reopens: the first keeps its tab.
     void anAppOpensWhileTheOnlyOneReopens()
     {
         Shell shell;
@@ -2051,21 +2095,22 @@ private slots:
         QCOMPARE(shell.tabs(), QStringList{"Chat"});
         shell.basecamp.host->loading << "notes_ui";
         QVERIFY(shell.service().open("notes_ui"));
-        QCOMPARE(shell.tabs(), QStringList{"Notes"});
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
         QCOMPARE(shell.workspace()->currentWidget(), shell.page("basecampium.waitingApp"));
         shell.arrives("notes_ui");
-        QCOMPARE(shell.tabs(), QStringList{"Notes"});
         shell.arrives("chat_ui");
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes"}));
+        QCOMPARE(shell.marked(), QString("Notes"));
 
         // From Settings, which stays in front until the app is here.
+        QVERIFY(shell.service().bringToFront("chat_ui"));
         QVERIFY(shell.service().reopen("chat_ui"));
         shell.restartAsked();
         QVERIFY(shell.service().go("settings"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Chat", "Settings"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "Settings"}));
         shell.basecamp.host->loading << "calc_ui";
         QVERIFY(shell.service().open("calc_ui"));
-        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings", "calc_ui"}));
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "Settings", "calc_ui"}));
         QCOMPARE(shell.marked(), QString("Settings"));
         QVERIFY(shell.service().go("workspace"));
         QCOMPARE(shell.marked(), QString("calc_ui"));

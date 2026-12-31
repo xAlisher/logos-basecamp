@@ -236,7 +236,9 @@ void BasecampiumFrame::showFront()
     const QString front = api()->front();
     if (!m_back.isEmpty() && m_back != front) {
         if (m_workspace->currentWidget() == m_waitingApp) m_workspace->setCurrentWidget(m_newTab);
-        dropTab(std::exchange(m_back, {}));
+        // One the person left while it restarts is one of those coming now.
+        const QString left = std::exchange(m_back, {});
+        if (!api()->isLoading(left)) dropTab(left);
         // Shown already, by the tab beside it.
         if (api()->front() != front) return;
     }

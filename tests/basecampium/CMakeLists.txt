@@ -51,7 +51,10 @@ endforeach()
 set(BASECAMPS_ROW ${CMAKE_CURRENT_SOURCE_DIR}/../../app/macos)
 target_sources(basecampium_window_test PRIVATE
     ${BASECAMPS_ROW}/trafficLightsTitleBar.cpp ${BASECAMPS_ROW}/trafficLightsTitleBar.h)
-target_include_directories(basecampium_window_test PRIVATE ${BASECAMPS_ROW})
+target_include_directories(basecampium_window_test PRIVATE ${BASECAMPS_ROW} ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# Whose files change the window.
+target_compile_definitions(basecampium_window_test PRIVATE
+    BASECAMPIUM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../shells/basecampium")
 target_link_libraries(basecampium_window_test PRIVATE Qt6::GuiPrivate)
 
 # The frame on its own, over Basecamp's real frame service on a fake host, as

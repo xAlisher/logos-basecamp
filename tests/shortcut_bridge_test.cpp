@@ -863,6 +863,28 @@ private slots:
         QCOMPARE(hits(right), 12);
     }
 
+    // Turned off in the one in front, the key is that of the one beside it,
+    // also if one behind has it.
+    void aKeyThatIsOffInFrontIsTheOneBesides()
+    {
+        Docks docks;
+        auto* front = makePaneWithKeys({"Ctrl+S"}, &docks.window);
+        auto* beside = makePaneWithKeys({"Ctrl+S"}, &docks.window);
+        auto* behind = makePaneWithKeys({"Ctrl+S"}, &docks.window);
+        docks.add(beside);
+        docks.window.tabifyDockWidget(docks.add(behind), docks.add(front));
+        docks.window.resize(900, 300);
+        docks.window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&docks.window));
+        docks.raise(front);
+        QObject* own = front->rootObject()->findChildren<QObject*>().value(0);
+        QVERIFY(own && own->setProperty("enabled", false));
+        docks.press(Qt::ControlModifier);
+        QCOMPARE(hits(front, "Ctrl+S"), 0);
+        QCOMPARE(hits(beside, "Ctrl+S"), 1);
+        QCOMPARE(hits(behind, "Ctrl+S"), 0);
+    }
+
     // A standard key is a number in QML, not that digit.
     void aStandardKeyIsNotADigit()
     {
@@ -1069,6 +1091,11 @@ private slots:
         pump();
         for (int i = 0; i < 6; ++i) press(&window, Qt::Key_K);
         QCOMPARE(runs, 7);
+        // Nor does one the frame turned off run.
+        frames->setEnabled(false);
+        press(&window, Qt::Key_K);
+        QCOMPARE(runs, 7);
+        frames->setEnabled(true);
         // Held down, it runs once, if the frame says so.
         for (int i = 0; i < 3; ++i) press(&window, Qt::Key_K, true);
         QCOMPARE(runs, 7);

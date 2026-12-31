@@ -120,7 +120,7 @@ protected:
 };
 
 struct Shell {
-    FixtureBackend backend{fixture()};
+    FixtureBackend backend;
     TestFrame basecamp;
     FrameClient api{basecamp.service.get()};
     ShellViews views;
@@ -128,7 +128,8 @@ struct Shell {
     std::unique_ptr<BasecampiumFrame> frame;
 
     // Not built yet: the frame finds what is open already.
-    explicit Shell(bool built = true)
+    explicit Shell(bool built = true, const QJsonObject& basecamps = fixture())
+        : backend(basecamps)
     {
         basecamp.host->titles = {{"chat_ui", "Chat"}, {"notes_ui", "Notes"}};
         views.setSettings(settings);
@@ -1359,15 +1360,24 @@ private slots:
         QVERIFY(input->hasActiveFocus());
         shell.type("no");
         QCOMPARE(search->property("text").toString(), QStringLiteral("no"));
+    }
 
-        // Where the page has no search, as with no catalogue, only it shows.
-        findIn(shell.newTab(), "welcomePage.page")->forceActiveFocus();
-        QVERIFY(shell.newTab()->rootObject()->findChild<QObject*>("welcomePage.searchShortcut")
-                    ->setProperty("enabled", false));
-        QVERIFY(shell.click(shell.tab("basecampium.tab.chat_ui")));
+    // With no catalogue the page has no search: only it shows, and what is
+    // typed goes nowhere.
+    void aKeyShowsThePageWithoutACatalogue()
+    {
+        QJsonObject none = fixture();
+        none["packageCatalog"] = false;
+        Shell shell(true, none);
+        QVERIFY(shell.bindKeys());
+        shell.open("chat_ui", appWithKeys());
+        QQuickItem* search = findIn(shell.newTab(), "welcomePage.search");
+        QVERIFY(search);
         shell.press(Qt::Key_K);
         QCOMPARE(shell.marked(), QStringLiteral("New tab"));
-        QVERIFY(!input->hasActiveFocus());
+        shell.type("no");
+        QCOMPARE(search->property("text").toString(), QString());
+        QVERIFY(!search->property("textInput").value<QQuickItem*>()->hasActiveFocus());
     }
 
     // As on any control with a menu: the Menu key, or Shift+F10.

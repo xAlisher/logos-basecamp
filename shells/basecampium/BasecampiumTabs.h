@@ -53,8 +53,8 @@ public:
     // All but the New tab, in their order.
     QStringList order() const;
 
-    // Last, but before the New tab. One here already only takes the title and
-    // the icon.
+    // Last, but before the New tab; one just taken by takeLastRemoved, where
+    // it was. One here already only takes the title and the icon.
     void add(const QString& key, const QString& title = {}, const QString& iconPath = {});
     void remove(const QString& key);
     // To the place of the tab at `row`. The New tab stays last.
@@ -71,6 +71,11 @@ private:
     };
 
     QList<Tab> m_tabs;
-    QStringList m_removed;   // the last one last
+    struct Removed {
+        QString key;
+        int row;
+    };
+    QList<Removed> m_removed;   // the last one last
+    Removed m_back{{}, 0};      // taken last, until it is here
     QString m_current;
 };

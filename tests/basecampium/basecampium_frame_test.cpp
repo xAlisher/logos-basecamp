@@ -1292,6 +1292,52 @@ private slots:
         QCOMPARE(reopen(), QStringList{"load notes_ui"});
     }
 
+    // Among the others, where it was; one opened by hand comes last.
+    void aReopenedTabIsBackInItsPlace()
+    {
+        Shell shell;
+        const QStringList apps{"chat_ui", "notes_ui", "calc_ui", "mail_ui"};
+        for (const QString& name : apps) shell.basecamp.host->launcher << QVariantMap{{"name", name}};
+        QVERIFY(shell.bindKeys());
+        const auto reopen = [&shell](const QString& name) {
+            shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+            shell.open(name);
+        };
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        shell.close("notes_ui");
+        shell.close("chat_ui");
+        reopen("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "calc_ui"}));
+        reopen("notes_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+
+        // Settings too.
+        shell.service().goTo(ShellSection::Settings);
+        shell.open("mail_ui");
+        shell.service().goTo(ShellSection::Settings);
+        shell.press(Qt::Key_W);
+        shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings", "mail_ui"}));
+
+        for (const char* name : {"mail_ui", "notes_ui", "calc_ui"}) shell.close(name);
+        for (const char* name : {"calc_ui", "notes_ui"}) reopen(name);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui", "Settings"}));
+
+        // By hand: last.
+        shell.close("chat_ui");
+        shell.open("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui", "Settings", "Chat"}));
+
+        // Fewer tabs than there were: last too. The others are uninstalled.
+        shell.service().goTo(ShellSection::Settings);
+        shell.press(Qt::Key_W);
+        shell.close("calc_ui");
+        shell.close("chat_ui");
+        shell.basecamp.host->launcher = {QVariantMap{{"name", "notes_ui"}}};
+        shell.press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "Settings"}));
+    }
+
     void aKeyShowsSettingsAndTheSearch()
     {
         Shell shell;

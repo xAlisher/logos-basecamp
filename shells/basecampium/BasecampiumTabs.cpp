@@ -92,8 +92,9 @@ void BasecampiumTabs::add(const QString& key, const QString& title, const QStrin
         emit dataChanged(index(row), index(row), {TitleRole, IconPathRole});
         return;
     }
-    m_removed.removeAll(key);
-    const int row = contains(newTab()) ? rowOf(newTab()) : int(m_tabs.size());
+    m_removed.removeIf([&key](const Removed& tab) { return tab.key == key; });
+    int row = contains(newTab()) ? rowOf(newTab()) : int(m_tabs.size());
+    if (key == m_back.key) row = qMin(row, std::exchange(m_back, {{}, 0}).row);
     beginInsertRows({}, row, row);
     m_tabs.insert(row, {key, title, iconPath});
     endInsertRows();
@@ -107,7 +108,7 @@ void BasecampiumTabs::remove(const QString& key)
     m_tabs.removeAt(row);
     endRemoveRows();
     if (key == m_current) m_current.clear();
-    if (key != newTab()) m_removed << key;
+    if (key != newTab()) m_removed.append({key, row});
 }
 
 void BasecampiumTabs::move(const QString& key, int row)
@@ -124,7 +125,8 @@ void BasecampiumTabs::move(const QString& key, int row)
 
 QString BasecampiumTabs::takeLastRemoved()
 {
-    return m_removed.isEmpty() ? QString() : m_removed.takeLast();
+    m_back = m_removed.isEmpty() ? Removed{{}, 0} : m_removed.takeLast();
+    return m_back.key;
 }
 
 void BasecampiumTabs::mark(const QString& key)

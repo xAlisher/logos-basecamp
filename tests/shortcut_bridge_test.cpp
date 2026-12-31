@@ -930,6 +930,36 @@ private slots:
     }
 
     // One the frame reserves is never a pane's, whatever way it has it.
+    // The frame's keys are its window's: in an app's own one a field may claim
+    // such a key over the app's shortcut.
+    void aReservedKeyIsTheAppsInItsOwnWindow()
+    {
+        QMainWindow window;
+        auto* host = new QWidget(&window);
+        window.setCentralWidget(host);
+        auto* pane = makeCountingPane(
+            "property var own: Window { objectName: \"own\"; width: 200; height: 100; visible: true\n"
+            "Shortcut { sequence: \"Ctrl+S\"; onActivated: root.hits += 10 }\n"
+            "Item { focus: true; Keys.onShortcutOverride: event => { event.accepted = true }\n"
+            "Keys.onPressed: event => { if (event.key === Qt.Key_S) ++root.hits } } }", host);
+        auto* frames = new QShortcut(QKeySequence("Ctrl+S"), host);
+        ShortcutBridge::reserve(frames);
+        QSignalSpy runs(frames, &QShortcut::activated);
+        ShortcutBridge bridge(host, [pane] { return pane; });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        pump();
+        QWindow* own = nullptr;
+        for (QWindow* any : QGuiApplication::allWindows()) if (any->objectName() == "own") own = any;
+        QVERIFY(own);
+        own->show();
+        own->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), own);
+        QTest::keyClick(own, Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(hits(pane), 1);
+        QCOMPARE(runs.size(), 0);
+    }
+
     void aReservedKeyIsTheFramesAtEveryPress_data()
     {
         QTest::addColumn<QString>("body");

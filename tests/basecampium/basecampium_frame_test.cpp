@@ -1126,6 +1126,18 @@ private slots:
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
         shell.press(Qt::Key_Tab, tabModifier | Qt::ShiftModifier);
         QCOMPARE(shell.marked(), QStringLiteral("Settings"));
+        // Held down, on and on; a new tab only once.
+        const auto held = [&shell](Qt::Key key, Qt::KeyboardModifiers modifiers) {
+            QCoreApplication::processEvents();
+            qt_sendShortcutOverrideEvent(shell.frame->windowHandle(), 0, key, modifiers, {}, true);
+            QCoreApplication::processEvents();
+        };
+        for (const char* title : {"Chat", "Notes", "Settings"}) {
+            held(Qt::Key_Tab, tabModifier);
+            QCOMPARE(shell.marked(), QLatin1String(title));
+        }
+        held(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(shell.marked(), QStringLiteral("Settings"));
 
         shell.press(Qt::Key_2);
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));

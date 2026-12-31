@@ -282,7 +282,8 @@ struct Shell {
     std::unique_ptr<ShortcutBridge> bridge;
     bool bindKeys()
     {
-        bridge = std::make_unique<ShortcutBridge>(frame.get(), [this] { return frame->viewInFront(); });
+        bridge = std::make_unique<ShortcutBridge>(frame.get(), [this] { return frame->viewInFront(); },
+                                                  [this] { return frame->viewOver(); });
         QObject::connect(frame.get(), &ShellFrame::viewInFrontChanged, bridge.get(), &ShortcutBridge::rebindDeferred);
         frame->activateWindow();
         return QTest::qWaitForWindowActive(frame.get());
@@ -681,6 +682,26 @@ private slots:
         Shell empty;
         QVERIFY(empty.openMenu("basecampium.newTab"));
         QCOMPARE(empty.offered(), QString());
+    }
+
+    // While it is open its keys aren't an app's, nor the frame's.
+    void theMenuHasTheKeys()
+    {
+        Shell shell;
+        QVERIFY(shell.bindKeys());
+        QWidget* chat = shell.open("chat_ui", appWithKeys({"Escape", "Ctrl+S"}));
+        shell.press(Qt::Key_Escape, Qt::NoModifier);
+        QCOMPARE(written(chat), QString("Escape "));
+        QVERIFY(shell.openMenu("basecampium.tab.chat_ui"));
+        shell.press(Qt::Key_S);
+        shell.press(Qt::Key_T);
+        QCOMPARE(shell.tabs(), QStringList{"Chat"});
+        QVERIFY(shell.menuView());
+        shell.press(Qt::Key_Escape, Qt::NoModifier);
+        QTRY_VERIFY(!shell.menuView());
+        QCOMPARE(written(chat), QString("Escape "));
+        shell.press(Qt::Key_S);
+        QCOMPARE(written(chat), QString("Escape Ctrl+S "));
     }
 
     // Close asks Basecamp, as × does.

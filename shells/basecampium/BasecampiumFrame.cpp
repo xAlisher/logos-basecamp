@@ -147,6 +147,11 @@ QQuickWidget* BasecampiumFrame::viewInFront() const
     return quickViewOf(page == m_workspace ? m_workspace->currentWidget() : page);
 }
 
+QQuickWidget* BasecampiumFrame::viewOver() const
+{
+    return m_menu && !m_menu->isHidden() ? m_menu : nullptr;
+}
+
 QWidget* BasecampiumFrame::contentArea() const
 {
     return m_pages;
@@ -329,9 +334,9 @@ void BasecampiumFrame::addKeys()
         shortcut->setAutoRepeat(repeats);
         if (kind == Reserved) reserve(shortcut);
         connect(shortcut, &QShortcut::activated, this, [this, act] {
-            // A dialog over the frame has the keyboard, or a tab's menu.
+            // A dialog over the frame has the keyboard.
             const QWidget* focus = window()->focusWidget();
-            if (focus && (focus == m_menu || !(isAncestorOf(focus) || focus->isAncestorOf(this)))) return;
+            if (focus && !(isAncestorOf(focus) || focus->isAncestorOf(this))) return;
             act();
             // Onto what shows now, from the tab bar too.
             if (QQuickWidget* view = viewInFront()) view->setFocus(Qt::ShortcutFocusReason);

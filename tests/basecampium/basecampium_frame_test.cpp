@@ -370,6 +370,10 @@ class BasecampiumFrameTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // The style the shell's plugin sets: macOS's own warns of what Logos.Controls
+    // draws, and the tests count warnings.
+    void initTestCase() { qputenv("QT_QUICK_CONTROLS_STYLE", "Basic"); }
+
     // The New tab, marked, shows Home's Welcome page; the core's shortcuts
     // bind to it (Ctrl+K, search).
     void itStartsOnTheNewTab()

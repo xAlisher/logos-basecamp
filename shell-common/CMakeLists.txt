@@ -194,6 +194,10 @@ qt_add_qml_module(basecamp_icons_qml
     RESOURCES
         Basecamp/Icons/logos-lambda.svg
         Basecamp/Icons/tent.png
+        Basecamp/Icons/window-close.svg
+        Basecamp/Icons/window-maximize.svg
+        Basecamp/Icons/window-minimize.svg
+        Basecamp/Icons/window-restore.svg
 )
 
 target_include_directories(shell_common PUBLIC

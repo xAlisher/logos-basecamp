@@ -19,6 +19,7 @@ import { FAST_POLL_MS, UI_TIMEOUT_MS } from "./constants.mjs";
 export const names = [
   'window: tray toggle restores a minimized window on the first click',
   'window: tray toggle hides a shown window',
+  'window: a maximized window can be restored',
   'window: Cmd+M minimize action is wired (macOS only)',
   'window: hide-to-tray and restore preserves open docks',
 ];
@@ -48,11 +49,11 @@ async function windowProps(app, objectId) {
     }
     return value;
   };
-  return { visible: read("visible"), minimized: read("minimized") };
+  return { visible: read("visible"), minimized: read("minimized"), maximized: read("maximized") };
 }
 
 function stateLine(got) {
-  return `visible=${got.visible} minimized=${got.minimized}`;
+  return `visible=${got.visible} minimized=${got.minimized} maximized=${got.maximized}`;
 }
 
 function stateMatches(got, expected) {
@@ -214,6 +215,21 @@ test("window: tray toggle hides a shown window", async (app) => {
       want: { visible: false },
       description: "toggle left the window",
     });
+  });
+});
+
+// Window::changeEvent resizes the window on macOS to round its corners, which
+// takes a maximized one's state, and with it the size to go back to. Only the
+// real platform does so: there it takes --platform native to fail.
+test("window: a maximized window can be restored", async (app) => {
+  await withMainWindow(app, async (win) => {
+    await ensureWindowShown(app, win, "window shown before it is maximized");
+    await invoke(app, win, "showMaximized");
+    await waitForWindow(app, win, { want: { maximized: true }, description: "maximized" });
+    await sleep(500);
+    await assertWindowState(app, win, { maximized: true }, "once its corners are done");
+    await invoke(app, win, "showNormal");
+    await waitForWindow(app, win, { want: { maximized: false }, description: "restored" });
   });
 });
 

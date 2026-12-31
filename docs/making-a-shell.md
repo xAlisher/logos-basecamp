@@ -69,6 +69,12 @@ test shell's `TestShellView`, `TestShellFrame` and `Basecamp.TestShell`.
    - a stopped app's panel, `views().stoppedPanel(name)`, in its view's place
      (the row's `dataChanged`).
 
+   The window's title bar is the system's (Basecamp's own on macOS), and a
+   frame does nothing for it. One that has its place taken by its own bar, as
+   Basecampium does (`BasecampiumWindow`), draws the window's buttons and moves
+   and resizes the window itself, on each system. It says when the window is
+   closed (`windowClosed`): the core then answers what it asks with no.
+
    Before taking out the widget that shows, make its replacement current (the
    panel, the home, the section's empty page): a `QStackedWidget` that loses
    its current widget shows the next one, maybe another app, if only for a

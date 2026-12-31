@@ -86,6 +86,10 @@ ShellCore::ShellCore(IShellHost* host, const FrameFactory& makeFrame, QWidget* p
     connect(m_frame, &ShellFrame::viewInFrontChanged,
             m_shortcutBridge, &ShortcutBridge::rebindDeferred);
     connect(m_frame, &ShellFrame::tooltipRequested, this, &ShellCore::onTooltipRequested);
+    connect(m_frame, &ShellFrame::windowClosed, this, [this] {
+        if (QObject* overlay = m_overlayWidget ? m_overlayWidget->rootObject() : nullptr)
+            QMetaObject::invokeMethod(overlay, "refuse");
+    });
 
     // Subscribe to the host. These arrive as IShellObserver virtual calls
     // rather than signals: a signal/slot connection would make both sides agree

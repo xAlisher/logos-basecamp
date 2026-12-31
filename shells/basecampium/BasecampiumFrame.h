@@ -7,6 +7,7 @@
 #include <functional>
 
 class BasecampiumTabs;
+class BasecampiumWindow;
 class QQuickItem;
 class QStackedWidget;
 
@@ -50,6 +51,8 @@ private slots:
     void hideTabMenu();
     void showNewTab();
     void showTabTip(const QString& text, qreal x, qreal y);
+    // The bar's ends, clear of the window's buttons.
+    void leaveRoom();
 
 private:
     // What a view shows where its QML draws nothing: the theme's background,
@@ -71,6 +74,7 @@ private:
     // The New tab, ready to type in its search.
     void search();
     void makeTabMenu();
+    void makeTitleRow();
     void closeTabs(const QStringList& keys, const QString& kept);
     // "Loading…", on one of the stacks.
     QWidget* makeWaiting(const QString& objectName, QStackedWidget* pages);
@@ -90,6 +94,7 @@ private:
 
     BasecampiumTabs* m_tabs = nullptr;
     QQuickWidget* m_strip = nullptr;
+    BasecampiumWindow* m_titleRow = nullptr; // what the bar is of the window
     QQuickWidget* m_menu = nullptr;          // a tab's menu, once one was asked for
     QStackedWidget* m_pages = nullptr;       // the workspace, Settings, then sections
     QStackedWidget* m_workspace = nullptr;   // the New tab, then the apps

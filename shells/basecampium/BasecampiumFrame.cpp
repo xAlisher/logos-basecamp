@@ -1,6 +1,7 @@
 #include "BasecampiumFrame.h"
 
 #include "BasecampiumTabs.h"
+#include "BasecampiumWindow.h"
 #include "FrameClient.h"
 #include "ShellDevQml.h"
 #include "ShellPicture.h"
@@ -58,7 +59,9 @@ BasecampiumFrame::BasecampiumFrame(const ShellFrameParts& parts)
                 this, SLOT(showTabTip(QString,qreal,qreal)));
         connect(strip, SIGNAL(menuRequested(QString,double,double)),
                 this, SLOT(openTabMenu(QString,qreal,qreal)));
+        leaveRoom();
     });
+    makeTitleRow();
 
     m_pages = new QStackedWidget(this);
     m_pages->setObjectName(QStringLiteral("basecampium.pages"));
@@ -140,6 +143,35 @@ QWidget* BasecampiumFrame::makeWaiting(const QString& objectName, QStackedWidget
     });
     pages->addWidget(waiting);
     return waiting;
+}
+
+void BasecampiumFrame::makeTitleRow()
+{
+    m_titleRow = new BasecampiumWindow(this, m_strip);
+    connect(m_titleRow, &BasecampiumWindow::roomChanged, this, &BasecampiumFrame::leaveRoom);
+    connect(m_titleRow, &BasecampiumWindow::closed, this, &ShellFrame::windowClosed);
+    if (!BasecampiumWindow::kDrawsButtons) return;
+    m_titleRow->setButtons(makeView(QStringLiteral("basecampium.windowButtonsView"),
+                                    QStringLiteral("WindowButtons.qml"),
+                                    [this](QQuickWidget*, QQuickItem* buttons) {
+        // Queued: the click ends before the window goes.
+        connect(buttons, SIGNAL(minimizeRequested()), m_titleRow, SLOT(minimize()), Qt::QueuedConnection);
+        connect(buttons, SIGNAL(maximizeRequested()), m_titleRow, SLOT(toggleMaximized()), Qt::QueuedConnection);
+        connect(buttons, SIGNAL(closeRequested()), m_titleRow, SLOT(close()), Qt::QueuedConnection);
+        // Queued too: it changes as the view is resized, which ends first.
+        connect(buttons, SIGNAL(buttonsWidthChanged()), m_titleRow, SLOT(layOut()), Qt::QueuedConnection);
+        m_titleRow->layOut();
+    }, Backdrop::None));
+}
+
+void BasecampiumFrame::leaveRoom()
+{
+    QObject* strip = m_strip ? m_strip->rootObject() : nullptr;
+    if (!strip || !m_titleRow) return;
+    const QMargins room = m_titleRow->room();
+    strip->setProperty("roomLeft", room.left());
+    strip->setProperty("roomAbove", room.top());
+    strip->setProperty("roomRight", room.right());
 }
 
 QQuickWidget* BasecampiumFrame::viewInFront() const
@@ -354,7 +386,7 @@ void BasecampiumFrame::addKeys()
     add(Qt::CTRL | Qt::Key_9, Apps, [this] { showTabAt(m_tabs->rowCount() - 1); });
     add(Qt::CTRL | Qt::Key_K, Apps, [this] { search(); });
     add(Qt::CTRL | Qt::Key_Comma, Apps, [this] { api()->go(ShellSection::Settings); });
-    add(kFullScreenKey, Apps, [this] { window()->setWindowState(window()->windowState() ^ Qt::WindowFullScreen); });
+    add(kFullScreenKey, Apps, [this] { m_titleRow->toggleFullScreen(); });
 }
 
 void BasecampiumFrame::showTabAt(int row)

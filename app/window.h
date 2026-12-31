@@ -20,6 +20,7 @@ class IntentsModuleHost;
 class MainUIBackend;
 class ShellHostAdapter;
 class IShellView;
+class TrafficLightsTitleBar;
 class ShellStart;
 class QMenu;
 class QAction;
@@ -119,7 +120,7 @@ private:
     QMenu* m_trayIconMenu;
     QAction* m_showHideAction;
     QAction* m_quitAction;
-    QWidget* m_trafficLightsTitleBar = nullptr;
+    TrafficLightsTitleBar* m_trafficLightsTitleBar = nullptr;
 
     // --- screen re-fit ---
     // Held by handle rather than torn down with disconnect(sender, ...) so

@@ -69,6 +69,13 @@ TrafficLightsTitleBar::TrafficLightsTitleBar(QWidget* parent) : QWidget(parent) 
     m_zoomBtn->installEventFilter(this);
 }
 
+void TrafficLightsTitleBar::place() {
+    const auto* mainWindow = qobject_cast<QMainWindow*>(window());
+    const QWidget* shell = mainWindow ? mainWindow->centralWidget() : nullptr;
+    const bool buttonsOnly = shell && shell->property("hasTitleRow").toBool();
+    setGeometry(0, 0, buttonsOnly ? kButtonsWidth : window()->width(), kTitleBarHeight);
+}
+
 bool TrafficLightsTitleBar::isOverButton(const QPoint& pos) const {
     if (m_closeBtn && m_closeBtn->isVisible() && m_closeBtn->geometry().contains(pos)) {
         return true;

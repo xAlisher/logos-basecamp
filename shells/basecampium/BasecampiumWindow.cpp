@@ -196,6 +196,8 @@ void BasecampiumWindow::placed()
 void BasecampiumWindow::take(QWidget* window)
 {
     m_window = window;
+    // Basecamp's own row on macOS then keeps to its buttons.
+    m_shell->setProperty("hasTitleRow", true);
     // The mouse on Basecamp's covers, which come and go, and the window's own
     // events.
     qApp->installEventFilter(this);
@@ -223,6 +225,7 @@ void BasecampiumWindow::release()
     if (!m_window) return;
     qApp->removeEventFilter(this);
     m_window = nullptr;
+    m_shell->setProperty("hasTitleRow", false);
     m_pressed.reset();
     m_row->setFocusPolicy(Qt::StrongFocus);
     for (const QPointer<QWidget>& edge : std::as_const(m_edges)) delete edge.data();

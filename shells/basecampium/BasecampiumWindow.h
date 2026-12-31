@@ -24,7 +24,8 @@ class QWidget;
 //   Windows   its frame without the title row, so its shadow, corners,
 //             snapping and other edges stay; our buttons, the top edge
 //   macOS     nothing to take: Basecamp's window has no title bar there, and
-//             Basecamp's own buttons over its top left
+//             Basecamp's own buttons over its top left, in a row that is as wide
+//             as the window over a shell without a title row (`hasTitleRow`)
 //
 // It starts when the shell is placed straight in a window, before that shows.
 // A shell inside something else has no title row. Basecamp has no say in it:

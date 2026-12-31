@@ -21,8 +21,14 @@ public:
     static const int kButtonSpacing = 6;
     static const int kLeftMargin = 10;
     static const int kTopMargin = 4;
+    static const int kButtonsWidth = kLeftMargin + 3 * kButtonSize + 2 * kButtonSpacing;
 
     explicit TrafficLightsTitleBar(QWidget* parent = nullptr);
+
+    // Along the window's top, to move the window by. Only as wide as its
+    // buttons over a shell with a title row of its own, which says so on the
+    // widget it is (`hasTitleRow`): the rest is the shell's.
+    void place();
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;

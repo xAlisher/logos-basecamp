@@ -7,6 +7,7 @@
 #include "FixtureBackend.h"
 #include "IShellHost.h"
 #include "IShellView.h"
+#include "boundary_check.h"
 #include "trafficLightsTitleBar.h"
 
 #include <QDir>
@@ -26,6 +27,7 @@
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -332,6 +334,59 @@ private slots:
         m_window->showNormal();
         click(middle("windowButtons.close"));
         QTRY_VERIFY(!m_window->isVisible());
+    }
+
+    // A large window, full screen too, shows the way back, and has no edges to
+    // resize it by.
+    void aLargeWindowShowsTheWayBack()
+    {
+        if (kSystemButtons) QSKIP("Basecamp draws them on macOS");
+        OPEN();
+        const auto shows = [this](const char* icon) {
+            const auto* button = buttons()->rootObject()->findChild<QQuickItem*>("windowButtons.maximize");
+            const QList<QWidget*> all = edges();
+            const bool large = icon == QLatin1String("restore");
+            return button->property("iconSource").toUrl().fileName() == QStringLiteral("window-%1.svg").arg(icon)
+                && std::none_of(all.begin(), all.end(), [large](QWidget* edge) { return edge->isVisible() == large; });
+        };
+        QVERIFY(!edges().isEmpty());
+        QVERIFY(shows("maximize"));
+        for (const Qt::WindowStates state : {Qt::WindowStates(Qt::WindowMaximized), Qt::WindowStates(Qt::WindowFullScreen),
+                                             Qt::WindowMaximized | Qt::WindowFullScreen}) {
+            m_window->setWindowState(state);
+            QTRY_VERIFY2(shows("restore"), qPrintable(QString::number(state)));
+            m_window->setWindowState(Qt::WindowNoState);
+            QTRY_VERIFY(shows("maximize"));
+        }
+    }
+
+    // On Windows the title row goes before the window fills the screen
+    // (toggleFullScreen()). No other system shows the difference, so this reads
+    // the shell's files: nothing in it but the title row changes the window's
+    // state, the key for full screen (aKeyFillsTheScreen, the frame's test) as
+    // little as the rest.
+    void onlyTheTitleRowChangesTheWindow()
+    {
+        static const QRegularExpression changes(
+            QStringLiteral("\\b(setWindowStates?|showFullScreen|showMaximized|showMinimized|showNormal)\\s*\\("));
+        const QDir shell(QStringLiteral(BASECAMPIUM_DIR));
+        QStringList elsewhere;
+        bool titleRowDoes = false;
+        QDirIterator files(shell.path(), {"*.h", "*.cpp", "*.qml"}, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+            const QString name = shell.relativeFilePath(file.fileName());
+            const QString code = boundary_check::scan(QString::fromUtf8(file.readAll())).bare;
+            for (auto it = changes.globalMatch(code); it.hasNext();) {
+                const auto found = it.next();
+                if (name == QLatin1String("BasecampiumWindow.cpp")) titleRowDoes = true;
+                else elsewhere << QStringLiteral("%1:%2: %3, which is the title row's").arg(name)
+                                      .arg(boundary_check::lineOf(code, found.capturedStart())).arg(found.captured(1));
+            }
+        }
+        QVERIFY(titleRowDoes);
+        QVERIFY2(elsewhere.isEmpty(), qPrintable(elsewhere.join(QLatin1Char('\n'))));
     }
 
     // Basecamp's red one, on macOS: as the others, and the shells hear of it.

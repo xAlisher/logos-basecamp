@@ -942,6 +942,19 @@ private slots:
         QTRY_COMPARE(frame.host->calls.size(), 4);
     }
 
+    // One Basecamp started itself holds up the next no longer either.
+    void theLimitIsAlsoForAnAppBasecampStarts()
+    {
+        SlowFrame frame;
+        frame.service->setStartLimitMs(100);
+        frame.host->loading << "provider_ui";
+        emit frame.service->loadingAppsChanged();
+        QVERIFY(frame.service->open("chat_ui"));
+        QTest::qWait(30);
+        QCOMPARE(frame.host->calls, QStringList());
+        QTRY_COMPARE(frame.host->calls, QStringList{"load chat_ui"});
+    }
+
     // The one in front uninstalled since: the home, and the others come.
     void aFrontThatCantComeLeavesTheHome()
     {

@@ -1273,22 +1273,33 @@ private slots:
     {
         Shell shell;
         QVERIFY(shell.bindKeys());
-        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+2", "Ctrl+,"}));
+#ifdef Q_OS_MACOS
+        const QString fullScreen = QStringLiteral("Ctrl+Meta+F");
+        const auto pressFullScreen = [&shell] { shell.press(Qt::Key_F, Qt::ControlModifier | Qt::MetaModifier); };
+#else
+        const QString fullScreen = QStringLiteral("F11");
+        const auto pressFullScreen = [&shell] { shell.press(Qt::Key_F11, Qt::NoModifier); };
+#endif
+        QWidget* chat = shell.open("chat_ui", appWithKeys({"Ctrl+K", "Ctrl+2", "Ctrl+,", "Ctrl+9", fullScreen}));
         QWidget* notes = shell.open("notes_ui", appWithKeys());
         shell.press(Qt::Key_1);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
         for (int i = 0; i < 3; ++i) shell.press(Qt::Key_2);
         for (int i = 0; i < 3; ++i) shell.press(Qt::Key_Comma);
         shell.press(Qt::Key_K);
-        QCOMPARE(written(chat), QStringLiteral("Ctrl+2 Ctrl+2 Ctrl+2 Ctrl+, Ctrl+, Ctrl+, Ctrl+K "));
+        shell.press(Qt::Key_9);
+        pressFullScreen();
+        const QString all = QStringLiteral("Ctrl+2 Ctrl+2 Ctrl+2 Ctrl+, Ctrl+, Ctrl+, Ctrl+K Ctrl+9 ") + fullScreen + ' ';
+        QCOMPARE(written(chat), all);
         QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+        QVERIFY(!shell.frame->window()->isFullScreen());
 
         // Behind, it has none.
-        shell.press(Qt::Key_9);
+        QVERIFY(shell.service().bringToFront("notes_ui"));
         QCOMPARE(shell.marked(), QStringLiteral("Notes"));
         shell.press(Qt::Key_K);
         QCOMPARE(shell.marked(), QStringLiteral("New tab"));
-        QCOMPARE(written(chat).count("Ctrl"), 7);
+        QCOMPARE(written(chat), all);
         QCOMPARE(written(notes), QString());
     }
 
@@ -1302,16 +1313,16 @@ private slots:
     {
         QFETCH(QString, kind);
 #ifdef Q_OS_MACOS
-        const QString tabKey = QStringLiteral("Meta+Tab");
+        const QStringList tabKeys{"Meta+Tab", "Meta+Shift+Tab"};
         constexpr auto tabModifier = Qt::MetaModifier;
 #else
-        const QString tabKey = QStringLiteral("Ctrl+Tab");
+        const QStringList tabKeys{"Ctrl+Tab", "Ctrl+Shift+Tab"};
         constexpr auto tabModifier = Qt::ControlModifier;
 #endif
         Shell shell;
         shell.basecamp.host->launcher << QVariantMap{{"name", "notes_ui"}};
         QVERIFY(shell.bindKeys());
-        const QStringList keys{"Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", tabKey};
+        const QStringList keys = QStringList{"Ctrl+T", "Ctrl+W", "Ctrl+Shift+T"} + tabKeys;
         QWidget* chat = shell.open("chat_ui", appWithKeys(keys, kind));
         for (int time = 0; time < 3; ++time) {
             shell.open("notes_ui", appWithKeys());
@@ -1324,10 +1335,12 @@ private slots:
             shell.service().appFailed("notes_ui");
             shell.press(Qt::Key_T);
             QCOMPARE(shell.marked(), QStringLiteral("New tab"));
-            shell.press(Qt::Key_Tab, tabModifier);
-            QCOMPARE(shell.marked(), QStringLiteral("Chat"));
-            shell.press(Qt::Key_Tab, tabModifier);
-            QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            for (const Qt::KeyboardModifiers back : {Qt::NoModifier, Qt::ShiftModifier}) {
+                shell.press(Qt::Key_Tab, tabModifier | back);
+                QCOMPARE(shell.marked(), QStringLiteral("Chat"));
+                shell.press(Qt::Key_Tab, tabModifier | back);
+                QCOMPARE(shell.marked(), QStringLiteral("New tab"));
+            }
             shell.press(Qt::Key_W);
             QCOMPARE(shell.tabs(), QStringList{"Chat"});
             shell.basecamp.host->calls.clear();

@@ -67,7 +67,7 @@
     # tabs' dragging (moveRequested) comes after logos-design-system#107, in a
     # second pull request. Back to github:logos-co/logos-design-system once both
     # are merged.
-    logos-design-system.url = "github:xAlisher/logos-design-system/708d52eadab7e5524a83757fd253499597febbad";
+    logos-design-system.url = "github:xAlisher/logos-design-system/9de0363dd8ef78862bdbe6f855ff4f7a2e9d5b56";
     # It passes Qt SVG on, so it must build with our Qt: its own logos-nix gives
     # another Windows Qt ("detected mismatched Qt dependencies").
     logos-design-system.inputs.logos-nix.follows = "logos-nix";

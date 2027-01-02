@@ -1165,6 +1165,48 @@ private slots:
         QCOMPARE(OpenAppsStore(kept.path()).apps().order, (QStringList{"notes_ui", "calc_ui", "chat_ui"}));
     }
 
+    // Of the apps on their way the one that starts has the ring, those that
+    // wait their turn don't; nor a tab whose app is here.
+    void onlyTheAppThatStartsHasTheRing()
+    {
+        const Session kept;
+        {
+            Shell shell(false);
+            kept.begin(shell);
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        }
+        Shell shell(false);
+        FakeFrameHost* host = shell.basecamp.host;
+        host->onLoad = [host](const QString& name) { host->loading << name; };
+        const auto ringed = [&shell] {
+            QStringList names;
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) {
+                const QQuickItem* tab = shell.tab(QLatin1String("basecampium.tab.") + QLatin1String(name));
+                if (tab && tab->property("busy").toBool()) names << name;
+            }
+            return names.join(QLatin1Char(' '));
+        };
+        kept.start(shell);
+        QCOMPARE(shell.tabs(), (QStringList{"Chat", "Notes", "calc_ui"}));
+        QCOMPARE(ringed(), QString());
+        host->appsKnown();
+        for (const char* name : {"calc_ui", "chat_ui", "notes_ui"}) {
+            QTRY_COMPARE(ringed(), QLatin1String(name));
+            shell.arrives(name);
+            emit shell.service().loadingAppsChanged();
+        }
+        QTRY_COMPARE(ringed(), QString());
+
+        // Started again, it is on its way again.
+        QVERIFY(shell.service().reopen("chat_ui"));
+        shell.restartAsked();
+        emit shell.service().loadingAppsChanged();
+        QCOMPARE(ringed(), QString("chat_ui"));
+        shell.arrives("chat_ui");
+        emit shell.service().loadingAppsChanged();
+        QCOMPARE(ringed(), QString());
+    }
+
     // None, or a file by hand with what isn't a tab: the New tab, and nothing
     // to warn of.
     void withNothingKeptTheNewTabShows()

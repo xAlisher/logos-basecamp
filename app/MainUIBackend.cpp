@@ -82,14 +82,20 @@ void reemit(Sender* sender, Signal signal, Receiver* receiver, Reemitted reemitt
 // The frame's service on UIPluginManager.
 class BackendFrameHost final : public FrameHost {
 public:
-    BackendFrameHost(MainUIBackend* backend, UIPluginManager* ui) : m_backend(backend), m_ui(ui) {}
+    // `starting`: told as an app's turn to start has come.
+    BackendFrameHost(MainUIBackend* backend, UIPluginManager* ui, std::function<void(const QString&)> starting)
+        : m_backend(backend), m_ui(ui), m_starting(std::move(starting)) {}
 
     QVariantList launcherApps() const override { return m_ui->launcherApps(); }
     QStringList loadingApps() const override { return m_ui->loadingModules(); }
     QString displayNameFor(const QString& name) const override { return m_backend->displayNameFor(name); }
     QString iconPathFor(const QString& name) const override { return m_ui->pluginIconUrl(name); }
     int sectionOf(const QString& name) const override { return m_ui->sectionOfApp(name); }
-    void load(const QString& name) override { m_ui->loadUiModule(name); }
+    void load(const QString& name) override
+    {
+        m_starting(name);
+        m_ui->loadUiModule(name);
+    }
     bool closing() const override { return m_ui->isTakingAppsDown(); }
     // Both wait a turn themselves.
     void unload(const QString& name) override { m_ui->unloadUiModule(name); }
@@ -100,6 +106,7 @@ public:
 private:
     MainUIBackend* const m_backend;
     UIPluginManager* const m_ui;
+    const std::function<void(const QString&)> m_starting;
 };
 
 // Home's service on the backend: what the Welcome page asked of it before.
@@ -535,7 +542,12 @@ void MainUIBackend::wireFrame()
                             {QStringLiteral("standalone"), m_hostProfile.devHost},
                             {QStringLiteral("mocked"), isMockBackend()}};
     m_frame = new FrameService(m_hostProfile.availableSections(), build,
-                               std::make_unique<BackendFrameHost>(this, m_uiPluginManager), this);
+                               std::make_unique<BackendFrameHost>(this, m_uiPluginManager,
+                                                                  [this](const QString& name) {
+        // A request to it has its time from now, not from when it was asked.
+        m_intentBroker->onAppStarting(name);
+        if (m_intentsHost) m_intentsHost->appStarting(name);
+    }), this);
     // The open apps, for a shell that reopens them at start: not in standalone
     // mode, nor beside another instance (LOGOS_NEW_INSTANCE=1), whose they are.
     if (!m_hostProfile.devHost && qEnvironmentVariableIntValue("LOGOS_NEW_INSTANCE") != 1)

@@ -243,6 +243,7 @@ private slots:
     void testProviderThatNeverAnswersTimesOut();
     void testProviderWithNoHandlerAlsoTimesOut();
     void testActivationThatNeverCompletesEndsUnavailable();
+    void testActivationHasItsTimeFromWhenTheAppStarts();
     void testInstallableProviderIsOfferedNotDispatched();
     void testNothingInstallableTellsTheInstaller();
     void testAnOfferIsIndistinguishableFromNoProviderAtAll();
@@ -1603,6 +1604,23 @@ void TestIntentBroker::testActivationThatNeverCompletesEndsUnavailable()
     QCOMPARE(rig.wallet.requests.size(), 0);   // never dispatched
     spin(500);
 
+    QCOMPARE(rig.chat.results.size(), 1);
+    QCOMPARE(rig.chat.error(), QStringLiteral("unavailable"));
+}
+
+// The app waited its turn behind others: that isn't taken off its time.
+void TestIntentBroker::testActivationHasItsTimeFromWhenTheAppStarts()
+{
+    TimeoutRig rig;
+    rig.presenter.loaded.clear();
+    rig.broker->setTimeouts(/*activationMs=*/600, /*responseMs=*/2000, /*errorFloorMs=*/20);
+    rig.dispatch();
+    spin(400);
+    rig.broker->onAppStarting(QStringLiteral("another"));
+    rig.broker->onAppStarting(QStringLiteral("wallet_ui"));
+    spin(400);
+    QCOMPARE(rig.chat.results.size(), 0);
+    spin(700);
     QCOMPARE(rig.chat.results.size(), 1);
     QCOMPARE(rig.chat.error(), QStringLiteral("unavailable"));
 }

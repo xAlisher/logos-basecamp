@@ -136,6 +136,8 @@ public:
     // nothing was sent anywhere.
     bool choose(const QString& id, const QString& provider);
     void cancelChoice(const QString& id);
+    // It may have waited its turn behind others: the pick's wait starts anew.
+    void appStarting(const QString& app);
     // An app started for a pick didn't load: the pick is answered, and
     // delivering to it fails as `unavailable`.
     void appLoadFailed(const QString& app);

@@ -129,6 +129,8 @@ public:
     void cancelChooser(const QString& dispatchId);
 
     // ── Called by the presenter when an app finishes loading ────────────
+    // It may have waited its turn behind others: the deadline starts anew.
+    void onAppStarting(const QString& appName);
     void onAppReady(const QString& appName);
     void onAppUnavailable(const QString& appName);
 

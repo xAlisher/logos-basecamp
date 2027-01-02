@@ -550,6 +550,11 @@ void IntentsModuleHost::cancelChoice(const QString& id)
     answer(id, {{QStringLiteral("action"), QStringLiteral("cancel")}});
 }
 
+void IntentsModuleHost::appStarting(const QString& app)
+{
+    if (QTimer* timer = m_startTimers.value(app)) timer->start();
+}
+
 void IntentsModuleHost::appLoadFailed(const QString& app)
 {
     finishStart(app);

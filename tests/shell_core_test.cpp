@@ -42,9 +42,11 @@ public:
     ShellFrameParts given;
     QWidget* area;
     QPointer<QQuickWidget> front;
+    QPointer<QQuickWidget> over;
     QString closesOnItsWayOut;
 
     QQuickWidget* viewInFront() const override { return front; }
+    QQuickWidget* viewOver() const override { return over; }
     QWidget* contentArea() const override { return area; }
     int tooltipListeners() const { return receivers(SIGNAL(tooltipRequested(QString,QPointF))); }
 };
@@ -252,6 +254,27 @@ private slots:
         shell.frame->front = nullptr;
         emit shell.frame->viewInFrontChanged();
         QTRY_COMPARE(shell.core.findChildren<QShortcut*>().size(), 0);
+    }
+
+    // Nor does the frame have its keys under what it shows over itself, a
+    // menu: as under a dialog.
+    void theFramesKeysWaitForWhatItShowsOverItself()
+    {
+        Shell shell;
+        shell.core.show();
+        QVERIFY(QTest::qWaitForWindowActive(&shell.core));
+        auto* menu = new QQuickWidget(shell.frame);
+        QShortcut key(Qt::CTRL | Qt::Key_J, shell.frame);
+        QSignalSpy ran(&key, &QShortcut::activated);
+        const auto press = [&shell] { QTest::keyClick(shell.core.windowHandle(), Qt::Key_J, Qt::ControlModifier); };
+        press();
+        QCOMPARE(ran.size(), 1);
+        shell.frame->over = menu;
+        press();
+        QCOMPARE(ran.size(), 1);
+        shell.frame->over = nullptr;
+        press();
+        QCOMPARE(ran.size(), 2);
     }
 
     // A stopped app's shortcuts go with its view, whether or not the frame

@@ -1616,11 +1616,12 @@ void TestIntentBroker::testActivationHasItsTimeFromWhenTheAppStarts()
     rig.broker->setTimeouts(/*activationMs=*/600, /*responseMs=*/2000, /*errorFloorMs=*/20);
     rig.dispatch();
     spin(400);
-    rig.broker->onAppStarting(QStringLiteral("another"));
     rig.broker->onAppStarting(QStringLiteral("wallet_ui"));
     spin(400);
     QCOMPARE(rig.chat.results.size(), 0);
-    spin(700);
+    // Another's start gives it none.
+    rig.broker->onAppStarting(QStringLiteral("another"));
+    spin(500);
     QCOMPARE(rig.chat.results.size(), 1);
     QCOMPARE(rig.chat.error(), QStringLiteral("unavailable"));
 }

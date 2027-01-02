@@ -1037,11 +1037,13 @@ void TestIntentsModuleHost::aPickHasItsTimeFromWhenTheAppStarts()
     QVERIFY(!app.isEmpty());
 
     QTest::qWait(400);
-    host.appStarting(QStringLiteral("another"));
     host.appStarting(app);
     QTest::qWait(400);
     QVERIFY(m.calls(QStringLiteral("answer")).isEmpty());
-    QTRY_COMPARE_WITH_TIMEOUT(m.calls(QStringLiteral("answer")).size(), 1, 1000);
+    // Another's start gives it none.
+    host.appStarting(QStringLiteral("another"));
+    QTest::qWait(400);
+    QCOMPARE(m.calls(QStringLiteral("answer")).size(), 1);
     // Nothing waits for it any more.
     host.appStarting(app);
 }

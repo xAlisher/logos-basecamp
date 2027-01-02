@@ -339,6 +339,7 @@ private slots:
     void aClosedAppIsStartedAgainWhenPicked();
     void picksOfOneAppShareItsStart();
     void aPickStopsWaitingForAnAppThatNeverComes();
+    void aPickHasItsTimeFromWhenTheAppStarts();
     void aRestartDropsPicksWaitingForAnApp();
 
     void presentRaisesTheBackendsApp();
@@ -1017,6 +1018,32 @@ void TestIntentsModuleHost::aPickStopsWaitingForAnAppThatNeverComes()
     QTRY_COMPARE_WITH_TIMEOUT(m.calls(QStringLiteral("answer")).size(), 1, 1000);
     host.registerBackend(QStringLiteral("signer"), QStringLiteral("signer_backend"));
     QCOMPARE(m.calls(QStringLiteral("answer")).size(), 1);
+}
+
+// The app waited its turn behind others: that isn't taken off the pick's time.
+void TestIntentsModuleHost::aPickHasItsTimeFromWhenTheAppStarts()
+{
+    FakeModule m;
+    FakePresenter p;
+    IntentsModuleHost host(m.call());
+    host.setPresenter(&p);
+    host.setAppOfModule(appOfBackend);
+    host.setStartTimeoutMs(600);
+    makeReady(host);
+    m.work.append(chooseSigner("w1"));
+    host.pullWork();
+    host.choose(QStringLiteral("w1"), QStringLiteral("signer"));
+    const QString app = p.ensured.value(0);
+    QVERIFY(!app.isEmpty());
+
+    QTest::qWait(400);
+    host.appStarting(QStringLiteral("another"));
+    host.appStarting(app);
+    QTest::qWait(400);
+    QVERIFY(m.calls(QStringLiteral("answer")).isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(m.calls(QStringLiteral("answer")).size(), 1, 1000);
+    // Nothing waits for it any more.
+    host.appStarting(app);
 }
 
 // The pick was the old instance's: the new one is not answered for it.

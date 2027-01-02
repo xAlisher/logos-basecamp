@@ -450,6 +450,12 @@ void IntentBroker::chooseProvider(const QString& dispatchId, const QString& prov
         m_presenter->ensureAppLoaded(providerName);
 }
 
+void IntentBroker::onAppStarting(const QString& appName)
+{
+    for (const QString& dispatchId : m_activationQueue.value(appName))
+        if (const auto it = m_pending.find(dispatchId); it != m_pending.end()) it->phaseSinceMs = nowMs();
+}
+
 void IntentBroker::onAppReady(const QString& appName)
 {
     drainActivationQueue(appName, /*ready=*/true);

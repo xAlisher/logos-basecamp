@@ -6,7 +6,8 @@
 // brokers through it. A load replaced while it waited for the installed
 // packages reached only the frame, so a pick of that app waited 45 s; and a
 // replaced load of an app asked for again reached the brokers, which answered
-// "unavailable" although it came.
+// "unavailable" although it came. MainUIBackend telling both brokers that an
+// app's turn to start has come is held here too.
 
 #include "boundary_check.h"
 #include "fake_frame_host.h"
@@ -134,6 +135,20 @@ private slots:
         const auto matches = direct.globalMatch(backend);
         QVERIFY2(!matches.hasNext(), qPrintable(matches.hasNext() ? matches.peekNext().captured(0)
                                                                    : QString()));
+    }
+
+    // An app's turn to start, told before it loads, reaches both brokers: a
+    // request to it has its time from then.
+    void basecampsBrokersHearAnAppsTurn()
+    {
+        const QString backend = source("MainUIBackend.cpp");
+        const QRegularExpression told("m_starting\\(name\\);\\s*m_ui->loadUiModule\\(name\\);");
+        QVERIFY(told.match(backend).hasMatch());
+        const QRegularExpression wired("make_unique<BackendFrameHost>\\(([^}]*)\\}");
+        const QString link = wired.match(backend).captured(1);
+        for (const char* broker : {"m_intentBroker->onAppStarting(name);",
+                                   "m_intentsHost->appStarting(name);"})
+            QVERIFY2(link.contains(QLatin1String(broker)), broker);
     }
 };
 

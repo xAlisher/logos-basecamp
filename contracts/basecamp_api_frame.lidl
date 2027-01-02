@@ -24,7 +24,8 @@ module basecamp_api_frame {
   ; displayName, iconPath, isLoaded, hasMissingDeps, …
   method launcherApps() -> tstr
   ; Loading, from when Basecamp is asked to start them. One starts at a time:
-  ; the others wait for it, for 15 s at most.
+  ; the others wait for it, for 15 s at most. The one that starts now is first:
+  ; the last started of those not closed meanwhile.
   method loadingApps() -> [tstr]
   method stoppedApps() -> [tstr]
   ; What the build is, for the frame to say: version, kind ("portable",

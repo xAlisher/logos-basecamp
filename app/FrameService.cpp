@@ -120,6 +120,8 @@ FrameService::FrameService(QList<int> sections, QVariantMap build,
     connect(this, &FrameService::frontChanged, this, &FrameService::keepOpenAppsNow);
     connect(this, &FrameService::sectionChanged, this, &FrameService::keepOpenAppsNow);
 
+    // First, for whoever reads loadingApps as it hears this.
+    connect(this, &FrameService::loadingAppsChanged, this, &FrameService::noteStarts);
     // The host's too: a load of its own came or didn't.
     connect(this, &FrameService::loadingAppsChanged, this, &FrameService::startNext, Qt::QueuedConnection);
     m_startLimit.setSingleShot(true);
@@ -141,11 +143,27 @@ QAbstractItemModel* FrameService::apps() const { return m_apps; }
 QVariantList FrameService::launcherApps() const { return m_host->launcherApps(); }
 QStringList FrameService::loadingApps() const
 {
-    QStringList names = m_host->loadingApps();
+    // The one started last is the one that starts now, unless it was closed
+    // meanwhile or is a section's.
+    QStringList names, others;
+    for (const QString& name : m_host->loadingApps())
+        (m_unwanted.contains(name) || m_host->sectionOf(name) >= 0 ? others : names) << name;
+    std::stable_sort(names.begin(), names.end(), [this](const QString& a, const QString& b) {
+        return m_started.indexOf(a) > m_started.indexOf(b);
+    });
+    names += others;
     for (const QString& name : m_asked) {
         if (!names.contains(name)) names << name;
     }
     return names;
+}
+
+void FrameService::noteStarts()
+{
+    const QStringList loading = m_host->loadingApps();
+    m_started.removeIf([&loading](const QString& name) { return !loading.contains(name); });
+    for (const QString& name : loading)
+        if (!m_started.contains(name)) m_started << name;
 }
 QStringList FrameService::stoppedApps() const { return m_apps->stopped(); }
 

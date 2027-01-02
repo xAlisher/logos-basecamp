@@ -924,6 +924,42 @@ private slots:
         QTRY_COMPARE(frame.host->calls.last(), QString("load a_ui"));
     }
 
+    // Two slow ones start side by side: the one started last is first, as the
+    // one that starts now. One closed meanwhile, or a section's app, isn't,
+    // but is before those that wait.
+    void theOneThatStartsNowIsFirst()
+    {
+        const QString packages = sectionApp(ShellSection::PackageManager);
+        // The host has them in an order of its own.
+        for (const bool reversed : {false, true}) {
+            SlowFrame frame;
+            frame.host->onLoad = [&frame, reversed](const QString& name) {
+                reversed ? frame.host->loading.prepend(name) : frame.host->loading.append(name);
+                emit frame.service->loadingAppsChanged();
+            };
+            frame.service->setStartLimitMs(30);
+            const auto starting = [&frame] { return frame.service->loadingApps(); };
+            QVERIFY(frame.service->open("slow_ui"));
+            QTRY_COMPARE(frame.host->calls.size(), 1);
+            QVERIFY(frame.service->open("chat_ui"));
+            QTRY_COMPARE(frame.host->calls.size(), 2);
+            QCOMPARE(starting(), (QStringList{"chat_ui", "slow_ui"}));
+            QVERIFY(frame.service->close("chat_ui"));
+            QCOMPARE(starting(), (QStringList{"slow_ui", "chat_ui"}));
+            frame.ends("chat_ui");
+            frame.service->setStartLimitMs(15000);
+            QVERIFY(frame.service->open("notes_ui"));
+            QTRY_COMPARE(starting(), (QStringList{"notes_ui", "slow_ui"}));
+            frame.host->onLoad(packages);
+            QCOMPARE(starting(), (QStringList{"notes_ui", "slow_ui", packages}));
+            frame.ends(packages);
+            frame.ends("slow_ui");
+            QVERIFY(frame.service->open("calc_ui"));
+            QVERIFY(frame.service->close("notes_ui"));
+            QCOMPARE(starting(), (QStringList{"notes_ui", "calc_ui"}));
+        }
+    }
+
     // Asked for while they wait: next, and never beside the one starting. The
     // last one first: it is in front, and a request to it runs out of time.
     void whatIsAskedForStartsNext()

@@ -1164,6 +1164,37 @@ private slots:
         QCOMPARE(OpenAppsStore(kept.path()).apps().order, (QStringList{"notes_ui", "calc_ui", "chat_ui"}));
     }
 
+    // Two slow apps start side by side: the one started last has the ring; its
+    // tab closed, the other has it, not the one that waits.
+    void theRingIsOnTheAppStartedLast()
+    {
+        Shell shell;
+        FakeFrameHost* host = shell.basecamp.host;
+        host->onLoad = [host](const QString& name) { host->loading << name; };
+        const auto ringed = [&shell] {
+            QStringList names;
+            for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) {
+                const QQuickItem* tab = shell.tab(QLatin1String("basecampium.tab.") + QLatin1String(name));
+                if (tab && tab->property("busy").toBool()) names << name;
+            }
+            return names.join(QLatin1Char(' '));
+        };
+        shell.service().setStartLimitMs(30);
+        QVERIFY(shell.service().open("chat_ui"));
+        QTRY_COMPARE(ringed(), QString("chat_ui"));
+        QVERIFY(shell.service().open("notes_ui"));
+        QTRY_COMPARE(host->loading.size(), 2);
+        shell.service().setStartLimitMs(15000);
+        QTRY_COMPARE(ringed(), QString("notes_ui"));
+        QVERIFY(shell.service().open("calc_ui"));
+        QVERIFY(shell.click(shell.closeOf("basecampium.tab.notes_ui")));
+        QCOMPARE(ringed(), QString("chat_ui"));
+        QCOMPARE(host->loading.size(), 2);
+        shell.arrives("chat_ui");
+        emit shell.service().loadingAppsChanged();
+        QCOMPARE(ringed(), QString());
+    }
+
     // Of the apps on their way the one that starts has the ring, those that
     // wait their turn don't; nor a tab whose app is here.
     void onlyTheAppThatStartsHasTheRing()

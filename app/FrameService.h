@@ -212,6 +212,7 @@ private:
     // asks for goes first, the last of it before the rest.
     void load(const QString& name);
     void startNext();
+    void noteStarts();
     bool isLoading(const QString& name) const;
     bool isOnItsWay(const QString& name) const;
     void setFront(const QString& name);
@@ -244,6 +245,8 @@ private:
     QString m_opened;
     // The shell has comingApps to show.
     bool m_showsComing = false;
+    // Those the host loads, in the order they started.
+    QStringList m_started;
     // To load, not asked of the host yet: the next one first.
     QStringList m_asked;
     // Closed on their way, past stopping: they close as they come.

@@ -105,6 +105,13 @@ void addWaysToHaveAKey()
     add("a button's letter", "Button { text: \"&Save\"; onClicked: ++root.hits }", Qt::AltModifier);
 }
 
+// Qt gives a button's text no Alt+letter on macOS (QKeySequence::mnemonic()).
+#ifdef Q_OS_MACOS
+constexpr bool kButtonsHaveLetters = false;
+#else
+constexpr bool kButtonsHaveLetters = true;
+#endif
+
 // A key as the window gets it: first a shortcut's, or it is typed.
 void press(QWidget* window, Qt::Key key, bool repeated = false)
 {
@@ -727,6 +734,7 @@ private slots:
     {
         QFETCH(QString, body);
         QFETCH(int, modifier);
+        if (modifier == Qt::AltModifier && !kButtonsHaveLetters) QSKIP("macOS: no Alt+letter for a button");
         QMainWindow window;
         auto* stack = new QStackedWidget(&window);
         window.setCentralWidget(stack);
@@ -760,6 +768,7 @@ private slots:
     {
         QFETCH(QString, body);
         QFETCH(int, modifier);
+        if (modifier == Qt::AltModifier && !kButtonsHaveLetters) QSKIP("macOS: no Alt+letter for a button");
         QMainWindow window;
         auto* stack = new QStackedWidget(&window);
         window.setCentralWidget(stack);
@@ -782,6 +791,7 @@ private slots:
     {
         QFETCH(QString, body);
         QFETCH(int, modifier);
+        if (modifier == Qt::AltModifier && !kButtonsHaveLetters) QSKIP("macOS: no Alt+letter for a button");
         Docks docks;
         auto* pane = makeCountingPane(body, &docks.window);
         auto* same = makeCountingPane(modifier == Qt::AltModifier ? QString() : body, &docks.window);
@@ -834,6 +844,7 @@ private slots:
     {
         QFETCH(QString, body);
         QFETCH(int, modifier);
+        if (modifier == Qt::AltModifier && !kButtonsHaveLetters) QSKIP("macOS: no Alt+letter for a button");
         Docks docks;
         auto* left = makeCountingPane(body, &docks.window);
         auto* right = makeCountingPane(body, &docks.window);

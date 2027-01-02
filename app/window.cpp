@@ -180,6 +180,7 @@ void Window::setupUi(const LogosBasecamp::HostProfile& hostProfile, IntentsModul
 #ifdef Q_OS_MAC
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
     setupMacOSDockReopen();
+    macKeepKeysOverFullScreen();
     // Create title bar after resize() so it gets full width from the start
     m_trafficLightsTitleBar = new TrafficLightsTitleBar(this);
     m_trafficLightsTitleBar->setGeometry(0, 0, width(), TrafficLightsTitleBar::kTitleBarHeight);

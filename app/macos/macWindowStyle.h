@@ -22,4 +22,9 @@ bool macAppIsHidden();
 // doesn't reach NSWindow (e.g. it was ordered out while still miniaturized).
 void macDeminiaturize(QMainWindow* w);
 
+// From now on, a window that enters or leaves full screen keeps the keyboard.
+// The switch takes it from Qt's view and leaves it with the bare NSWindow,
+// where every key is lost until a click. Call once.
+void macKeepKeysOverFullScreen();
+
 #endif // MACWINDOWSTYLE_H

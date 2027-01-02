@@ -81,3 +81,18 @@ void macDeminiaturize(QMainWindow* w)
     Q_UNUSED(w);
 #endif
 }
+
+void macKeepKeysOverFullScreen()
+{
+#ifdef Q_OS_MAC
+    for (NSNotificationName name in @[ NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification ]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+                                                    usingBlock:^(NSNotification* note) {
+            NSWindow* window = note.object;
+            // Only if nothing else has the keys by now.
+            if (window.firstResponder == window)
+                [window makeFirstResponder:window.contentView];
+        }];
+    }
+#endif
+}

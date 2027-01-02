@@ -2,6 +2,7 @@
 
 #include "ShellSections.h"
 
+#include <algorithm>
 #include <QAbstractItemModel>
 #include <QDebug>
 #include <QMetaObject>
@@ -96,6 +97,12 @@ QList<FrameClient::App> FrameClient::comingApps() const
                     ShellSection::Workspace, false, app.value(QStringLiteral("iconPath")).toString()};
     }
     return apps;
+}
+
+bool FrameClient::isComing(const QString& name) const
+{
+    const QList<App> apps = comingApps();
+    return std::any_of(apps.cbegin(), apps.cend(), [&name](const App& app) { return app.name == name; });
 }
 
 bool FrameClient::isLoading(const QString& name) const

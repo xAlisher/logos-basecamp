@@ -2204,6 +2204,29 @@ private slots:
         }
     }
 
+    // Nor does it lose its place when it restarts behind another.
+    void anAppRestartingBehindAnotherKeepsItsPlace()
+    {
+        Shell shell;
+        for (const char* name : {"chat_ui", "notes_ui", "calc_ui"}) shell.open(name);
+        const QStringList tabs{"Chat", "Notes", "calc_ui"};
+        QVERIFY(shell.service().reopen("chat_ui"));
+        shell.restartAsked();
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+        shell.arrives("chat_ui");
+        QCOMPARE(shell.tabs(), tabs);
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+
+        // It doesn't come back: its tab goes.
+        QVERIFY(shell.service().reopen("chat_ui"));
+        shell.restartAsked();
+        shell.basecamp.host->loading.clear();
+        shell.service().appFailed("chat_ui");
+        QCOMPARE(shell.tabs(), (QStringList{"Notes", "calc_ui"}));
+        QCOMPARE(shell.marked(), QString("calc_ui"));
+    }
+
     // Another app opened while the only one reopens: the first keeps its tab.
     void anAppOpensWhileTheOnlyOneReopens()
     {

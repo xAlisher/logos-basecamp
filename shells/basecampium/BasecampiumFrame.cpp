@@ -229,7 +229,7 @@ void BasecampiumFrame::takeOutApps(int first, int last)
         // One still in front may be on its way again, reopened or its view
         // replaced: its tab goes once Basecamp takes it from the front.
         if (api()->front() == app.name) m_back = app.name;
-        else dropTab(app.name);
+        else if (!api()->isComing(app.name)) dropTab(app.name);
         QStackedWidget* stack = stackFor(app.section);
         for (QWidget* widget : {views().view(app.name), views().stoppedPanel(app.name)}) {
             if (!widget) continue;

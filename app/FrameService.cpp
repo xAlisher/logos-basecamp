@@ -353,16 +353,19 @@ void FrameService::appGoing(const QString& name)
 
 void FrameService::appClosed(const QString& name)
 {
+    const bool restarts = m_restarting.removeOne(name);
+    const bool comes = restarts && m_host->sectionOf(name) < 0;
+    // Before it goes, so that a shell knows it comes back.
+    if (comes && !m_opening.contains(name)) m_opening << name;
     appGoing(name);
-    if (!m_restarting.removeOne(name)) {
+    if (!restarts) {
         if (m_front == name) setFront({});
         return;
     }
     // On its way again at once, as one opened, unless it only closed.
     if (m_front == name) m_behind.clear();
-    if (m_host->sectionOf(name) < 0) {
+    if (comes) {
         if (m_front == name && m_section == ShellSection::Workspace) m_opened = name;
-        if (!m_opening.contains(name)) m_opening << name;
         emit comingAppsChanged();
     }
     QMetaObject::invokeMethod(this, [this, name] {

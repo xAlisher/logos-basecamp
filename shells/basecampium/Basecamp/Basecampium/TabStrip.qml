@@ -87,6 +87,8 @@ LogosSurface {
                 iconSource: own ? own.icon : iconPath
                 iconColor: !own || !own.glyph ? "transparent"
                          : current ? Theme.controls.browserTab.textCurrent : Theme.controls.browserTab.text
+                // The one app that starts now, or next; those in the queue wait.
+                busy: !own && frame.loadingApps[0] === key
                 // The last tab stays: a window has one.
                 closable: !isNewTab || openTabs.count > 1
                 onClicked: root.tabClicked(key)

@@ -120,6 +120,8 @@ FrameService::FrameService(QList<int> sections, QVariantMap build,
     connect(this, &FrameService::frontChanged, this, &FrameService::keepOpenAppsNow);
     connect(this, &FrameService::sectionChanged, this, &FrameService::keepOpenAppsNow);
 
+    // First, for whoever reads loadingApps as it hears this.
+    connect(this, &FrameService::loadingAppsChanged, this, &FrameService::noteStarts);
     // The host's too: a load of its own came or didn't.
     connect(this, &FrameService::loadingAppsChanged, this, &FrameService::startNext, Qt::QueuedConnection);
     m_startLimit.setSingleShot(true);
@@ -141,11 +143,27 @@ QAbstractItemModel* FrameService::apps() const { return m_apps; }
 QVariantList FrameService::launcherApps() const { return m_host->launcherApps(); }
 QStringList FrameService::loadingApps() const
 {
-    QStringList names = m_host->loadingApps();
+    // The one started last is the one that starts now, unless it was closed
+    // meanwhile or is a section's.
+    QStringList names, others;
+    for (const QString& name : m_host->loadingApps())
+        (m_unwanted.contains(name) || m_host->sectionOf(name) >= 0 ? others : names) << name;
+    std::stable_sort(names.begin(), names.end(), [this](const QString& a, const QString& b) {
+        return m_started.indexOf(a) > m_started.indexOf(b);
+    });
+    names += others;
     for (const QString& name : m_asked) {
         if (!names.contains(name)) names << name;
     }
     return names;
+}
+
+void FrameService::noteStarts()
+{
+    const QStringList loading = m_host->loadingApps();
+    m_started.removeIf([&loading](const QString& name) { return !loading.contains(name); });
+    for (const QString& name : loading)
+        if (!m_started.contains(name)) m_started << name;
 }
 QStringList FrameService::stoppedApps() const { return m_apps->stopped(); }
 
@@ -355,8 +373,12 @@ void FrameService::appClosed(const QString& name)
 {
     const bool restarts = m_restarting.removeOne(name);
     const bool comes = restarts && m_host->sectionOf(name) < 0;
-    // Before it goes, so that a shell knows it comes back.
-    if (comes && !m_opening.contains(name)) m_opening << name;
+    // Before it goes, so that a shell knows it comes back, and a quit
+    // meanwhile keeps it.
+    if (comes) {
+        if (!m_opening.contains(name)) m_opening << name;
+        m_restarted << name;
+    }
     appGoing(name);
     if (!restarts) {
         if (m_front == name) setFront({});
@@ -571,6 +593,7 @@ QString FrameService::iconPathOf(const QString& name) const
 
 void FrameService::comingEnded(const QString& name)
 {
+    if (m_restarted.removeOne(name)) keepOpenAppsNow();
     if (m_opening.removeOne(name)) emit comingAppsChanged();
     if (!m_reopening.removeOne(name)) return;
     emit comingAppsChanged();
@@ -598,7 +621,7 @@ void FrameService::keepOpenAppsNow()
     if (!m_kept || m_quitting) return;
     OpenAppsStore::Apps apps;
     apps.names = m_apps->inWorkspace();
-    for (const QString& name : std::as_const(m_reopening))
+    for (const QString& name : m_reopening + m_restarted)
         if (!apps.names.contains(name)) apps.names.insert(keptPlace(apps.names, name), name);
     // One on its way isn't open yet: what it is in front of.
     const QString front = m_front.isEmpty() || apps.names.contains(m_front) ? m_front : m_behind;

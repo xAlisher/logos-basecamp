@@ -212,6 +212,7 @@ private:
     // asks for goes first, the last of it before the rest.
     void load(const QString& name);
     void startNext();
+    void noteStarts();
     bool isLoading(const QString& name) const;
     bool isOnItsWay(const QString& name) const;
     void setFront(const QString& name);
@@ -244,6 +245,8 @@ private:
     QString m_opened;
     // The shell has comingApps to show.
     bool m_showsComing = false;
+    // Those the host loads, in the order they started.
+    QStringList m_started;
     // To load, not asked of the host yet: the next one first.
     QStringList m_asked;
     // Closed on their way, past stopping: they close as they come.
@@ -253,6 +256,8 @@ private:
     QTimer m_startLimit;
     // Asked to reopen, and not closed for it yet.
     QStringList m_restarting;
+    // Closed for it, and not here again: kept with the open apps.
+    QStringList m_restarted;
     int m_section = ShellSection::Workspace;
 
     // The apps open at the last quit (OpenAppsStore), as this start found them.

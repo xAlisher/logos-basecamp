@@ -924,6 +924,42 @@ private slots:
         QTRY_COMPARE(frame.host->calls.last(), QString("load a_ui"));
     }
 
+    // Two slow ones start side by side: the one started last is first, as the
+    // one that starts now. One closed meanwhile, or a section's app, isn't,
+    // but is before those that wait.
+    void theOneThatStartsNowIsFirst()
+    {
+        const QString packages = sectionApp(ShellSection::PackageManager);
+        // The host has them in an order of its own.
+        for (const bool reversed : {false, true}) {
+            SlowFrame frame;
+            frame.host->onLoad = [&frame, reversed](const QString& name) {
+                reversed ? frame.host->loading.prepend(name) : frame.host->loading.append(name);
+                emit frame.service->loadingAppsChanged();
+            };
+            frame.service->setStartLimitMs(30);
+            const auto starting = [&frame] { return frame.service->loadingApps(); };
+            QVERIFY(frame.service->open("slow_ui"));
+            QTRY_COMPARE(frame.host->calls.size(), 1);
+            QVERIFY(frame.service->open("chat_ui"));
+            QTRY_COMPARE(frame.host->calls.size(), 2);
+            QCOMPARE(starting(), (QStringList{"chat_ui", "slow_ui"}));
+            QVERIFY(frame.service->close("chat_ui"));
+            QCOMPARE(starting(), (QStringList{"slow_ui", "chat_ui"}));
+            frame.ends("chat_ui");
+            frame.service->setStartLimitMs(15000);
+            QVERIFY(frame.service->open("notes_ui"));
+            QTRY_COMPARE(starting(), (QStringList{"notes_ui", "slow_ui"}));
+            frame.host->onLoad(packages);
+            QCOMPARE(starting(), (QStringList{"notes_ui", "slow_ui", packages}));
+            frame.ends(packages);
+            frame.ends("slow_ui");
+            QVERIFY(frame.service->open("calc_ui"));
+            QVERIFY(frame.service->close("notes_ui"));
+            QCOMPARE(starting(), (QStringList{"notes_ui", "calc_ui"}));
+        }
+    }
+
     // Asked for while they wait: next, and never beside the one starting. The
     // last one first: it is in front, and a request to it runs out of time.
     void whatIsAskedForStartsNext()
@@ -1506,6 +1542,42 @@ private slots:
         QCOMPARE(OpenAppsStore(path).apps().order, order);
         QCOMPARE(OpenAppsStore(path).apps().names, (QStringList{"chat_ui", "notes_ui", "calc_ui"}));
         QCOMPARE(OpenAppsStore(path).apps().front, QString("chat_ui"));
+    }
+
+    // Nor is one that restarts lost to a quit, or a crash, meanwhile; one that
+    // doesn't come back is.
+    void anAppRestartingIsKept()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        SlowFrame frame;
+        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+        for (const char* name : {"chat_ui", "notes_ui"}) frame.service->appOpened(name);
+        const auto kept = [&path] {
+            QStringList apps = OpenAppsStore(path).apps().names;
+            apps.sort();
+            return apps;
+        };
+        const QStringList both{"chat_ui", "notes_ui"};
+        const auto restart = [&frame](const QString& name) {
+            QVERIFY(frame.service->reopen(name));
+            frame.service->appClosed(name);
+            frame.host->loading << name;
+        };
+        // In front, and behind another.
+        for (const QString name : {"notes_ui", "chat_ui"}) {
+            restart(name);
+            QCOMPARE(kept(), both);
+            QCOMPARE(OpenAppsStore(path).apps().front, QString("notes_ui"));
+            frame.comes(name);
+            QCOMPARE(kept(), both);
+        }
+        restart("chat_ui");
+        frame.fails("chat_ui");
+        QCOMPARE(kept(), QStringList{"notes_ui"});
+        restart("notes_ui");
+        QVERIFY(frame.service->close("notes_ui"));
+        QCOMPARE(kept(), QStringList());
     }
 
     // The section on screen at the quit is again, at once, with the one in

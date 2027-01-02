@@ -1508,6 +1508,42 @@ private slots:
         QCOMPARE(OpenAppsStore(path).apps().front, QString("chat_ui"));
     }
 
+    // Nor is one that restarts lost to a quit, or a crash, meanwhile; one that
+    // doesn't come back is.
+    void anAppRestartingIsKept()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("open-apps.ini");
+        SlowFrame frame;
+        frame.service->keepOpenApps(std::make_unique<OpenAppsStore>(path));
+        for (const char* name : {"chat_ui", "notes_ui"}) frame.service->appOpened(name);
+        const auto kept = [&path] {
+            QStringList apps = OpenAppsStore(path).apps().names;
+            apps.sort();
+            return apps;
+        };
+        const QStringList both{"chat_ui", "notes_ui"};
+        const auto restart = [&frame](const QString& name) {
+            QVERIFY(frame.service->reopen(name));
+            frame.service->appClosed(name);
+            frame.host->loading << name;
+        };
+        // In front, and behind another.
+        for (const QString name : {"notes_ui", "chat_ui"}) {
+            restart(name);
+            QCOMPARE(kept(), both);
+            QCOMPARE(OpenAppsStore(path).apps().front, QString("notes_ui"));
+            frame.comes(name);
+            QCOMPARE(kept(), both);
+        }
+        restart("chat_ui");
+        frame.fails("chat_ui");
+        QCOMPARE(kept(), QStringList{"notes_ui"});
+        restart("notes_ui");
+        QVERIFY(frame.service->close("notes_ui"));
+        QCOMPARE(kept(), QStringList());
+    }
+
     // The section on screen at the quit is again, at once, with the one in
     // front behind it, which comes without showing.
     void theSectionShownAtTheQuitShowsAgain()

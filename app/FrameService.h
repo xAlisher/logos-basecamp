@@ -253,6 +253,8 @@ private:
     QTimer m_startLimit;
     // Asked to reopen, and not closed for it yet.
     QStringList m_restarting;
+    // Closed for it, and not here again: kept with the open apps.
+    QStringList m_restarted;
     int m_section = ShellSection::Workspace;
 
     // The apps open at the last quit (OpenAppsStore), as this start found them.

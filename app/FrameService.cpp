@@ -355,8 +355,12 @@ void FrameService::appClosed(const QString& name)
 {
     const bool restarts = m_restarting.removeOne(name);
     const bool comes = restarts && m_host->sectionOf(name) < 0;
-    // Before it goes, so that a shell knows it comes back.
-    if (comes && !m_opening.contains(name)) m_opening << name;
+    // Before it goes, so that a shell knows it comes back, and a quit
+    // meanwhile keeps it.
+    if (comes) {
+        if (!m_opening.contains(name)) m_opening << name;
+        m_restarted << name;
+    }
     appGoing(name);
     if (!restarts) {
         if (m_front == name) setFront({});
@@ -571,6 +575,7 @@ QString FrameService::iconPathOf(const QString& name) const
 
 void FrameService::comingEnded(const QString& name)
 {
+    if (m_restarted.removeOne(name)) keepOpenAppsNow();
     if (m_opening.removeOne(name)) emit comingAppsChanged();
     if (!m_reopening.removeOne(name)) return;
     emit comingAppsChanged();
@@ -598,7 +603,7 @@ void FrameService::keepOpenAppsNow()
     if (!m_kept || m_quitting) return;
     OpenAppsStore::Apps apps;
     apps.names = m_apps->inWorkspace();
-    for (const QString& name : std::as_const(m_reopening))
+    for (const QString& name : m_reopening + m_restarted)
         if (!apps.names.contains(name)) apps.names.insert(keptPlace(apps.names, name), name);
     // One on its way isn't open yet: what it is in front of.
     const QString front = m_front.isEmpty() || apps.names.contains(m_front) ? m_front : m_behind;
